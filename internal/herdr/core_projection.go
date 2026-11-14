@@ -287,6 +287,18 @@ func tileUnplaced(plan *coreTabPlan) {
 		}
 		last := len(plan.panes) - 1
 		plan.panes[last].rect.Width = uint16(coreLayoutWidth - last*width)
+		// A divider between neighbours of an adopted row. The first drag writes
+		// the row into the document (ensureCoreTab: equal weights, the tab id
+		// as the row id), so these ids are the ones the document will give.
+		if !isOrphanSpace(plan.spaceID) {
+			for i := 0; i < last; i++ {
+				plan.splits = append(plan.splits, LayoutSplit{
+					ID: plan.tabID + ":" + strconv.Itoa(i), Direction: "right",
+					Ratio: float64(plan.panes[i].rect.X+plan.panes[i].rect.Width) / float64(coreLayoutWidth),
+					Rect:  LayoutRect{Width: coreLayoutWidth, Height: coreLayoutHeight},
+				})
+			}
+		}
 		return
 	}
 	// A mixed tab (some placed by the document, some adopted): the adopted

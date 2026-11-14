@@ -69,6 +69,14 @@ func TestProjectCoreAdoptsByLabelsAndTilesTheTab(t *testing.T) {
 	if left.X != 0 || right.X != left.Width || left.Width+right.Width != coreLayoutWidth {
 		t.Fatalf("a row of two: left=%+v right=%+v", left, right)
 	}
+	// The adopted row has a divider too: its first drag writes it into the document.
+	if splits := p.Layouts[0].Splits; len(splits) != 1 || splits[0].ID != "tb1:0" || splits[0].Direction != "right" || splits[0].Ratio != 0.5 {
+		t.Fatalf("adopted row splits = %+v", splits)
+	}
+	// Terminals gathered under "Terminals" are separate Tabs: nothing to divide.
+	if q := projectCore([]coreTerminal{term("t1", "a", nil), term("t2", "b", nil)}, nil); len(q.Layouts[0].Splits) != 0 {
+		t.Fatalf("unlabelled terminals have splits: %+v", q.Layouts)
+	}
 }
 
 const sharedDoc = `{"spaces":[{"id":"sp1","name":"solco","folder":"/work/solco","future":1,"tabs":[

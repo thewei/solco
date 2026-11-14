@@ -1,6 +1,7 @@
 package herdr
 
 import (
+	"encoding/json"
 	"math"
 	"testing"
 )
@@ -206,5 +207,47 @@ func TestCoreResizeSkipsAFinishedNeighbour(t *testing.T) {
 	}
 	if layoutRect(p, first).Width <= before {
 		t.Fatal("first pane did not grow")
+	}
+}
+
+// A row of terminals adopted by labels has no place in the document yet: its
+// divider is already there, and the first drag writes the row and moves it.
+func TestCoreResizeOfAnAdoptedRowWritesTheDocument(t *testing.T) {
+	run := liveCore(t)
+	run("server", "status")
+	for _, name := range []string{"a", "b"} {
+		run("run", "--bg", "--name", name, "--", "sleep", "60")
+	}
+	var ls struct {
+		Terminals []struct {
+			Address string `json:"address"`
+		} `json:"terminals"`
+	}
+	if err := json.Unmarshal([]byte(run("ls", "--json")), &ls); err != nil || len(ls.Terminals) != 2 {
+		t.Fatalf("ls = %v, %+v", err, ls)
+	}
+	for _, term := range ls.Terminals {
+		run("label", term.Address, "herdr.space=sx", "herdr.tab=tx")
+	}
+	m := NewManager()
+	const key = "core/default"
+	p, err := m.Projection(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Layouts) != 1 || len(p.Layouts[0].Splits) != 1 {
+		t.Fatalf("adopted row: %+v", p.Layouts)
+	}
+	first := p.Layouts[0].Panes[0].PaneID
+	before := layoutRect(p, first).Width
+	if p, err = m.ResizePane(key, first, "right", 0.2); err != nil {
+		t.Fatal(err)
+	}
+	if after := layoutRect(p, first).Width; after <= before+30 {
+		t.Fatalf("width %d → %d, want about 40 more", before, after)
+	}
+	// Now the document places them: still one divider, same id.
+	if len(p.Layouts[0].Splits) != 1 || p.Layouts[0].Splits[0].ID != "tx:0" {
+		t.Fatalf("after the first drag: %+v", p.Layouts[0].Splits)
 	}
 }
