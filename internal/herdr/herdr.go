@@ -77,6 +77,8 @@ type Manager struct {
 
 	// coreFacts holds what the hooks said about herdr-core terminals (core_launch.go).
 	coreFacts coreFactStore
+	// coreFinds remembers the find bar's current match per terminal (core_history.go).
+	coreFinds coreFindStore
 }
 
 func NewManager() *Manager { return &Manager{} }

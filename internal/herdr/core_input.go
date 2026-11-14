@@ -23,29 +23,74 @@ import (
 // coreStopText is the ETX byte the Stop button writes.
 const coreStopText = "\x03"
 
+// coreKeyOfRune names the key that types r, for the characters `terminal.keys`
+// can say. In a program's legacy keyboard mode a shifted symbol cannot be
+// pressed (`shift+5` types 5), and a character outside ASCII has no key at all,
+// so those are not here: `%`, `(`, `_`, `:`, `"`, `日` and the like.
+func coreKeyOfRune(r rune) (string, bool) {
+	switch {
+	case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+		return string(r), true
+	case strings.ContainsRune(",./-;'=[]\\`", r):
+		return string(r), true
+	}
+	switch r {
+	case ' ':
+		return "space", true
+	case '\t':
+		return "tab", true
+	case '\r', '\n':
+		return "enter", true
+	case 0x7f, 0x08:
+		return "backspace", true
+	case 0x1b:
+		return "esc", true
+	}
+	return "", false
+}
+
+// coreKeysOfText names the keys that type text, or false when any character has none.
+func coreKeysOfText(text string) ([]string, bool) {
+	keys := make([]string, 0, len(text))
+	for _, r := range text {
+		k, ok := coreKeyOfRune(r)
+		if !ok {
+			return nil, false
+		}
+		keys = append(keys, k)
+	}
+	return keys, len(keys) > 0
+}
+
 // coreSendText maps what Solco writes into a Pane onto the core's deliveries:
-// a lone ETX is Ctrl+C, a text ending in a line break is one pasted line that
-// is submitted; anything else is ErrCoreUnsupported.
+// a lone ETX is Ctrl+C; a text ending in a line break is one pasted line that
+// is submitted; any other text is typed key by key when every character has a
+// key (a phone's typing: letters, digits, space, unshifted punctuation, Enter,
+// Backspace); the rest is ErrCoreUnsupported — a core takes no partial paste
+// and no raw bytes, so a symbol it cannot press is refused, never approximated.
 func (m *Manager) coreSendText(session, address, text string) error {
 	name, _ := coreSessionOf(session)
 	socket := CoreSocketPath(name)
-	switch {
-	case text == coreStopText:
-		return coreCall(socket, "terminal.keys", map[string]any{
-			"terminal": address,
-			"keys":     []string{"ctrl+c"},
-		}, nil)
-	case strings.HasSuffix(text, "\n") || strings.HasSuffix(text, "\r"):
+	typeKeys := func(keys []string) error {
+		return coreCallMutating(socket, "terminal.keys", map[string]any{"terminal": address, "keys": keys}, nil, coreSendTimeout)
+	}
+	if text == coreStopText {
+		return typeKeys([]string{"ctrl+c"})
+	}
+	if strings.HasSuffix(text, "\n") || strings.HasSuffix(text, "\r") {
 		line := strings.TrimRight(text, "\r\n")
-		if line == "" || strings.ContainsRune(line, '\x1b') {
+		switch {
+		case line == "":
+			return typeKeys([]string{"enter"})
+		case strings.ContainsRune(line, '\x1b'):
 			return fmt.Errorf("%w: only a plain line of text can be sent", ErrCoreUnsupported)
 		}
-		return coreCall(socket, "terminal.send", map[string]any{
-			"terminal": address,
-			"text":     line,
-		}, nil)
+		return coreCallMutating(socket, "terminal.send", map[string]any{"terminal": address, "text": line}, nil, coreSendTimeout)
 	}
-	return fmt.Errorf("%w: raw input", ErrCoreUnsupported)
+	if keys, ok := coreKeysOfText(text); ok {
+		return typeKeys(keys)
+	}
+	return fmt.Errorf("%w: a core can type letters, digits, space and unshifted punctuation, not this text", ErrCoreUnsupported)
 }
 
 // coreShellReady is the core's reading of ShellReady: the terminal is live, its

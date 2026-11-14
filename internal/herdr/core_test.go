@@ -422,7 +422,26 @@ func TestCoreInputAgainstARealCore(t *testing.T) {
 	}
 	waitReady(true)
 
-	for _, raw := range []string{"abc", "\x1b[<64;1;1M", "\x1b[A\n"} {
+	// Typed as keys: a phone's letters, space and unshifted punctuation, then Enter.
+	typed := "/tmp/solco-typed-ok"
+	_ = os.Remove(typed)
+	t.Cleanup(func() { _ = os.Remove(typed) })
+	for _, part := range []string{"touch", " ", "/tmp/solco-typed-ok", "\r"} {
+		if err := m.SendPaneText(key, "t1", part); err != nil {
+			t.Fatalf("SendPaneText(%q): %v", part, err)
+		}
+	}
+	for i := 0; ; i++ {
+		if _, err := os.Stat(typed); err == nil {
+			break
+		}
+		if i > 100 {
+			t.Fatal("typed keys never ran the command")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+
+	for _, raw := range []string{"50%", "日本", "\x1b[<64;1;1M", "\x1b[A\n"} {
 		if err := m.SendPaneText(key, "t1", raw); !errors.Is(err, ErrCoreUnsupported) {
 			t.Fatalf("SendPaneText(%q) err = %v, want ErrCoreUnsupported", raw, err)
 		}

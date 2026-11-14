@@ -916,7 +916,11 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request, _ Devic
 	instances := []instance{}
 	for _, n := range names {
 		if !isDeviceInstance(n) { // a live bridge is listed below with its status
-			instances = append(instances, instance{ID: n})
+			item := instance{ID: n}
+			if herdr.ParseRef(n).Core {
+				item.Kind, item.Label = "core", "herdr-core" // no takeover there: the phone watches at the terminal's own grid
+			}
+			instances = append(instances, item)
 		}
 	}
 	for _, m := range s.machineEntries() {

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/thewei/solco/internal/herdr"
 )
 
 /**
@@ -102,6 +103,9 @@ func (s *Server) handleTerminal(w http.ResponseWriter, r *http.Request, dev Devi
 	var control ControlBackend
 	if r.URL.Query().Get("mode") == "control" {
 		cb, ok := s.opts.Backend.(ControlBackend)
+		if !ok || herdr.ParseRef(instance).Core { // a core attach has no takeover
+			ok = false
+		}
 		if !ok {
 			writeError(w, http.StatusBadRequest, "control_unsupported", "")
 			return

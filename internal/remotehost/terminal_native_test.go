@@ -2,6 +2,7 @@ package remotehost
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"strings"
 	"sync/atomic"
@@ -94,4 +95,36 @@ func TestTerminalOfACoreInstanceUsesTheNativeObserver(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+}
+
+// A core instance has no takeover: its terminal refuses ?mode=control, and the
+// bootstrap marks it kind "core" so the phone keeps typing on the observe
+// stream instead of asking for control.
+func TestCoreInstanceHasNoTakeoverAndIsMarked(t *testing.T) {
+	h, cb, _ := controlHarness(t)
+	h.srv.opts.Backend = &coreControlBackend{controlBackend: cb}
+
+	_, resp, err := h.dial("/api/v3/terminals/term_a/stream?instance=core%2Fdefault&mode=control&cols=60&rows=30", true)
+	if err == nil || resp == nil || resp.StatusCode != 400 {
+		t.Fatalf("takeover of a core terminal must be refused: err=%v resp=%v", err, resp)
+	}
+	var body struct {
+		Instances []struct{ ID, Kind string } `json:"instances"`
+	}
+	if err := json.NewDecoder(h.get("/api/v3/bootstrap", h.token, nil).Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	kinds := map[string]string{}
+	for _, in := range body.Instances {
+		kinds[in.ID] = in.Kind
+	}
+	if kinds["core/default"] != "core" || kinds["default"] != "" {
+		t.Fatalf("instance kinds = %v", kinds)
+	}
+}
+
+type coreControlBackend struct{ *controlBackend }
+
+func (c *coreControlBackend) Instances() ([]string, error) {
+	return []string{"default", "core/default"}, nil
 }

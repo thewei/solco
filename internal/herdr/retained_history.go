@@ -39,6 +39,9 @@ func (m *Manager) ReadPaneRetainedText(ctx context.Context, session, paneID stri
 	if strings.TrimSpace(paneID) == "" {
 		return nil, errors.New("pane id is required")
 	}
+	if _, ok := coreSessionOf(session); ok {
+		return m.coreRetainedText(ctx, session, strings.TrimSpace(paneID))
+	}
 	socket, err := m.reachableSocket(session)
 	if err != nil {
 		return nil, err

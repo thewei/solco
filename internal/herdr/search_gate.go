@@ -54,6 +54,9 @@ func (m *Manager) CopySearch(ctx context.Context, session string, params PaneCop
 		params.Direction = "forward"
 	}
 
+	if _, ok := coreSessionOf(session); ok {
+		return m.coreCopySearch(ctx, session, params)
+	}
 	socket, err := m.reachableSocket(session)
 	if err != nil {
 		return nil, err
