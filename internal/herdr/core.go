@@ -194,12 +194,34 @@ func coreReadReply(reader *bufio.Reader, id int) (json.RawMessage, error) {
 
 // coreCall is one request on a fresh connection (plain mode needs no hello).
 func coreCall(socket, method string, params any, out any) error {
+	return coreCallFor(socket, method, params, out, coreCallTimeout)
+}
+
+// coreAfterWrite marks a failure after the request was written: the core may
+// well have acted on it. coreCallMutating turns it into DeliveryUncertainError.
+type coreAfterWrite struct{ err error }
+
+func (e *coreAfterWrite) Error() string { return e.err.Error() }
+func (e *coreAfterWrite) Unwrap() error { return e.err }
+
+// coreCallMutating is coreCall for a call that changes something: a reply that
+// never arrived is uncertain, not failed — the caller reconciles, never repeats.
+func coreCallMutating(socket, method string, params any, out any, timeout time.Duration) error {
+	err := coreCallFor(socket, method, params, out, timeout)
+	var after *coreAfterWrite
+	if errors.As(err, &after) {
+		return &DeliveryUncertainError{Cause: err}
+	}
+	return err
+}
+
+func coreCallFor(socket, method string, params any, out any, timeout time.Duration) error {
 	conn, err := coreDial(socket)
 	if err != nil {
 		return err
 	}
 	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(coreCallTimeout))
+	_ = conn.SetDeadline(time.Now().Add(timeout))
 	if params == nil {
 		params = map[string]any{}
 	}
@@ -212,13 +234,13 @@ func coreCall(socket, method string, params any, out any) error {
 		if errors.As(err, &rpc) {
 			return err
 		}
-		return fmt.Errorf("read herdr-core %s: %w", method, err)
+		return &coreAfterWrite{fmt.Errorf("read herdr-core %s: %w", method, err)}
 	}
 	if out == nil {
 		return nil
 	}
 	if err := json.Unmarshal(result, out); err != nil {
-		return fmt.Errorf("decode herdr-core %s: %w", method, err)
+		return &coreAfterWrite{fmt.Errorf("decode herdr-core %s: %w", method, err)}
 	}
 	return nil
 }

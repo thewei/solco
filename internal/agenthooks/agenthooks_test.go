@@ -882,3 +882,53 @@ func TestTrustWorktreesHandlesEmptyProjectsAndAbsentFile(t *testing.T) {
 		t.Fatalf("invalid JSON: %s", got)
 	}
 }
+
+// A herdr-core terminal has no HERDR_PANE_ID: the program there knows only
+// HC_TERMINAL_ID, which is also Solco's pane id for a core instance (the
+// terminal's address). The hook names the pane by it.
+func TestHookScriptNamesAHerdrCorePaneByItsTerminalID(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 unavailable")
+	}
+	dir, err := os.MkdirTemp("/tmp", "solco-hook")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	sock := filepath.Join(dir, "s.sock")
+	listener, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	script := filepath.Join(dir, "hook.sh")
+	if err := os.WriteFile(script, []byte(hookScriptTemplate), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan map[string]any, 1)
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		var payload map[string]any
+		_ = json.NewDecoder(conn).Decode(&payload)
+		got <- payload
+	}()
+	cmd := exec.Command("sh", script, "cursor")
+	cmd.Stdin = strings.NewReader(`{"hook_event_name":"stop","conversation_id":"chat-1"}`)
+	env := []string{"HC_TERMINAL_ID=t7", "SOLCO_SOCKET_PATH=" + sock, "HERDR_ENV=0", "PATH=" + os.Getenv("PATH"), "HOME=" + dir}
+	cmd.Env = env
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	select {
+	case payload := <-got:
+		if payload["pane_id"] != "t7" || payload["status"] != "idle" || payload["session_id"] != "chat-1" {
+			t.Fatalf("payload = %v, want pane t7, idle, chat-1", payload)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("nothing reached the socket")
+	}
+}

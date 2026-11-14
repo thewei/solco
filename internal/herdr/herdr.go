@@ -74,6 +74,9 @@ type Manager struct {
 	machineMu      sync.Mutex
 	machineCache   []Machine
 	machineCacheAt time.Time
+
+	// coreFacts holds what the hooks said about herdr-core terminals (core_launch.go).
+	coreFacts coreFactStore
 }
 
 func NewManager() *Manager { return &Manager{} }

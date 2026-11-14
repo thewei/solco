@@ -27,6 +27,7 @@ const recentLaunchKindsKept = 8
 // app.LaunchService.Sessions(), tests inject a fake.
 type newTabStarter interface {
 	Kinds() []app.SessionKind
+	KindsFor(instance string) []app.SessionKind
 	StartSession(ctx context.Context, instance string, spec app.SessionSpec) (app.SessionResult, error)
 }
 
@@ -94,6 +95,12 @@ func (s *Shell) newTabLauncher() newTabStarter {
 // ensureLaunchKinds reads the launchable kinds once, off the render path
 // (Kinds may run `herdr agent start --help`).
 func (s *Shell) ensureLaunchKinds() {
+	// The list belongs to an instance (a herdr-core one starts a different set
+	// of agents): a switch drops it, and an answer for the old one is ignored.
+	instance := s.activeInstance
+	if s.launchKindsFor != instance {
+		s.launchKinds, s.launchKindsLoading, s.launchKindsFor = nil, false, instance
+	}
 	if s.launchKinds != nil || s.launchKindsLoading {
 		return
 	}
@@ -103,8 +110,11 @@ func (s *Shell) ensureLaunchKinds() {
 	}
 	s.launchKindsLoading = true
 	s.dispatch(func() {
-		kinds := starter.Kinds()
+		kinds := starter.KindsFor(instance)
 		s.applyOnWindow(func() {
+			if s.launchKindsFor != instance {
+				return
+			}
 			s.launchKinds = kinds
 			s.launchKindsLoading = false
 		})

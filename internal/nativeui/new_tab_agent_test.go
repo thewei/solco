@@ -25,7 +25,8 @@ type fakeStarter struct {
 	err   error
 }
 
-func (f *fakeStarter) Kinds() []app.SessionKind { return f.kinds }
+func (f *fakeStarter) Kinds() []app.SessionKind          { return f.kinds }
+func (f *fakeStarter) KindsFor(string) []app.SessionKind { return f.kinds }
 func (f *fakeStarter) StartSession(_ context.Context, _ string, spec app.SessionSpec) (app.SessionResult, error) {
 	f.specs = append(f.specs, spec)
 	return app.SessionResult{PaneID: f.pane}, f.err

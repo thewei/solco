@@ -143,9 +143,33 @@ func (l *SessionStarter) Kinds() []SessionKind {
 		}
 	}
 	l.kinds, l.kindsAt = kinds, l.now()
-	// The exit applies the Settings → Agents toggles so every enumeration
-	// site (Tab menus, the sidebar, the phone) sees one gate; the cache
-	// keeps the full list and Terminal always passes.
+	return l.enabledKinds(kinds)
+}
+
+// KindsFor is Kinds for one instance: a herdr-core instance has no
+// `agent start`, so it offers exactly the agents Solco has a command line for
+// (herdr.CoreAgentKinds); every other instance answers as Kinds does.
+func (l *SessionStarter) KindsFor(instance string) []SessionKind {
+	if !herdr.ParseRef(instance).Core {
+		return l.Kinds()
+	}
+	startable := map[string]bool{}
+	for _, kind := range herdr.CoreAgentKinds() {
+		startable[kind] = true
+	}
+	kinds := []SessionKind{{ID: TerminalKind, Label: "Terminal"}}
+	for _, id := range history.AllAgents {
+		if startable[agent.HerdrAgentKind(id)] {
+			kinds = append(kinds, SessionKind{ID: string(id), Label: id.DisplayName()})
+		}
+	}
+	return l.enabledKinds(kinds)
+}
+
+// enabledKinds applies the Settings → Agents toggles so every enumeration
+// site (Tab menus, the sidebar, the phone) sees one gate; a cache keeps the
+// full list and Terminal always passes.
+func (l *SessionStarter) enabledKinds(kinds []SessionKind) []SessionKind {
 	enabled := make([]SessionKind, 0, len(kinds))
 	for _, kind := range kinds {
 		if kind.ID == TerminalKind || l.service.agentEnabled(history.AgentID(kind.ID)) {

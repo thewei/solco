@@ -266,6 +266,11 @@ func (s *Shell) restampHookIdentities() {
 // pane ID), it remaps to the pane in the projection that actually hosts
 // agentName and matches cwd.
 func (s *Shell) resolveHookPaneID(paneID, agentName, cwd string) string {
+	if paneID != "" && herdr.ParseRef(s.activeInstance).Core {
+		// The hook named its terminal by HC_TERMINAL_ID, exactly; guessing a
+		// look-alike pane by agent and directory would move the report.
+		return paneID
+	}
 	wantAgent, wantOK := history.ParseAgentID(agentName)
 	matchesAgent := func(kind, name string) bool {
 		haveAgent, haveOK := history.ParseAgentID(kind)
@@ -309,6 +314,11 @@ func (s *Shell) handleAppHookStatus(evt apphook.StatusEvent) {
 		return
 	}
 	paneID := s.resolveHookPaneID(evt.PaneID, evt.Agent, evt.CWD)
+	if herdr.ParseRef(s.activeInstance).Core {
+		// A core terminal has no runtime-side agent record: what the hook says
+		// is what a launch waits on (herdr.Manager.NoteCoreHook).
+		s.runtime.NoteCoreHook(paneID, evt.Agent, evt.Status)
+	}
 	slog.Debug("hook status event", "pane", paneID, "status", evt.Status, "agent", evt.Agent)
 
 	// The status lane is arbitrated per pane (OSC 7501 vs hooks); the

@@ -1,7 +1,7 @@
 package agenthooks
 
 /**
- * [INPUT]: 内嵌的通用 Agent hook 脚本（v10：支持 Antigravity CLI 完整生命周期 SessionStart/PreInvocation/PreToolUse/PostToolUse/Stop 与 JSON stdout 应答，支持 Cursor camelCase 与 Codex 子线程闸；支持基于 PTY/TTY 交互进程拓扑与 Herdr 权威源双层解析 Codex 跨 pane daemon）
+ * [INPUT]: 内嵌的通用 Agent hook 脚本（v11：herdr-core 终端无 HERDR_PANE_ID，以 HC_TERMINAL_ID 作 pane 标识回退，且不向 Herdr TUI socket 中继会话；v10：支持 Antigravity CLI 完整生命周期 SessionStart/PreInvocation/PreToolUse/PostToolUse/Stop 与 JSON stdout 应答，支持 Cursor camelCase 与 Codex 子线程闸；支持基于 PTY/TTY 交互进程拓扑与 Herdr 权威源双层解析 Codex 跨 pane daemon）
  * [OUTPUT]: 对外提供 hookScriptTemplate、hookScriptMarker、hookScriptVersion
  * [POS]: agenthooks 的脚本供给源；install 原子写入 ~/.solco/hooks/ 下的 provider 副本
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
@@ -9,7 +9,7 @@ package agenthooks
 
 // hookScriptVersion is the version this build provisions; the marker line
 // inside the template must match.
-const hookScriptVersion = 10
+const hookScriptVersion = 11
 
 // hookScriptMarker identifies files installed by Solco; foreign files
 // at our install paths are never overwritten.
@@ -18,13 +18,13 @@ const hookScriptMarker = "installed by Solco"
 // hookScriptTemplate is the universal direct-connect hook script shared by
 // every provider copy. It reads stdin hook payloads, normalizes the event
 // into a status, then (1) reports to the Solco apphook socket when
-// HERDR_PANE_ID/TMUX_PANE identify a managed pane, (2) reports session
+// HERDR_PANE_ID/TMUX_PANE/HC_TERMINAL_ID (a herdr-core terminal) identify a managed pane, (2) reports session
 // identity to Herdr's pane.report_agent_session, and (3) emits an OSC 1337
 // status escape for inline sniffing. It never logs content and fails open.
 const hookScriptTemplate = `#!/bin/sh
 # installed by Solco
 # managed by Solco; reinstalling or updating the hook overwrites this file.
-# SOLCO_HOOK_VERSION=10
+# SOLCO_HOOK_VERSION=11
 
 set -eu
 
@@ -36,7 +36,7 @@ if [ "$AGENT" = "agy" ] || [ "$AGENT" = "antigravity" ]; then
     trap 'exit_code=$?; [ $exit_code -ne 0 ] && printf "{}\n"; exit $exit_code' EXIT
 fi
 
-PANE_ID="${HERDR_PANE_ID:-${TMUX_PANE:-}}"
+PANE_ID="${HERDR_PANE_ID:-${TMUX_PANE:-${HC_TERMINAL_ID:-}}}"
 if [ -z "$PANE_ID" ]; then
     if [ "$AGENT" = "agy" ] || [ "$AGENT" = "antigravity" ]; then
         if [ "$EVENT_ARG" = "PreToolUse" ]; then
@@ -160,7 +160,7 @@ if agent == "codex":
                 _candidates.append(_parts[0])
         for _cpid in _candidates:
             _env_out = _sp.run(["ps", "ewww", "-p", _cpid], capture_output=True, text=True, timeout=1).stdout
-            _m_pane = _re.search(r'HERDR_PANE_ID=([^\s]+)', _env_out)
+            _m_pane = _re.search(r'(?:HERDR_PANE_ID|HC_TERMINAL_ID)=([^\s]+)', _env_out)
             _m_pwd = _re.search(r'PWD=([^\s]+)', _env_out)
             if _m_pane:
                 _c_pane = _m_pane.group(1)
@@ -257,7 +257,9 @@ if os.path.exists(sock_path):
 # 载荷/父进程参数拿到会话 id 后，直接向 Herdr socket 报 pane.report_agent_session
 # 使用各 Agent 对应的权威 source (herdr:<agent>)。
 _herdr_sock = os.environ.get("HERDR_SOCKET_PATH") or os.path.expanduser("~/.config/herdr/herdr.sock")
-if session_id and pane_id and os.path.exists(_herdr_sock):
+# herdr-core 终端（只有 HC_TERMINAL_ID）的 pane id 不是 Herdr TUI 的 pane：不中继。
+_core_pane = bool(os.environ.get("HC_TERMINAL_ID")) and not (os.environ.get("HERDR_PANE_ID") or os.environ.get("TMUX_PANE"))
+if session_id and pane_id and not _core_pane and os.path.exists(_herdr_sock):
     try:
         _seq = time.time_ns()
         _source = f"herdr:{agent}" if agent in ("codex", "cursor", "omp", "pi", "claude") else ("herdr:antigravity_cli" if agent in ("agy", "antigravity") else "solco")

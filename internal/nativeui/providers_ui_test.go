@@ -21,7 +21,8 @@ import (
 // never touch the real herdr CLI.
 type toggleKindsStarter struct{ kinds []app.SessionKind }
 
-func (f toggleKindsStarter) Kinds() []app.SessionKind { return f.kinds }
+func (f toggleKindsStarter) Kinds() []app.SessionKind          { return f.kinds }
+func (f toggleKindsStarter) KindsFor(string) []app.SessionKind { return f.kinds }
 func (f toggleKindsStarter) StartSession(context.Context, string, app.SessionSpec) (app.SessionResult, error) {
 	return app.SessionResult{}, nil
 }

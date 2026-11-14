@@ -80,6 +80,9 @@ func decodeTypedResult(raw json.RawMessage, wantType string, payload any) error 
 // protocol default for `focus` is false and Solco never sends true:
 // navigation stays client-local.
 func (m *Manager) CreateTabWithoutFocus(ctx context.Context, session, workspaceID, cwd string) (tabID, paneID string, err error) {
+	if _, ok := coreSessionOf(session); ok {
+		return m.coreLaunchTab(session, workspaceID, cwd)
+	}
 	socket, err := m.reachableSocket(session)
 	if err != nil {
 		return "", "", err
@@ -102,6 +105,9 @@ func (m *Manager) CreateTabWithoutFocus(ctx context.Context, session, workspaceI
 // CreateWorkspaceWithoutFocus creates one runtime workspace plus its root
 // tab/pane without moving global focus.
 func (m *Manager) CreateWorkspaceWithoutFocus(ctx context.Context, session, cwd string) (workspaceID, tabID, paneID string, err error) {
+	if _, ok := coreSessionOf(session); ok {
+		return m.coreLaunchWorkspace(session, cwd)
+	}
 	socket, err := m.reachableSocket(session)
 	if err != nil {
 		return "", "", "", err
@@ -142,6 +148,9 @@ type AgentStarted struct {
 // unwritable/unreadable exchange surfaces as DeliveryUncertainError, which
 // the transaction reconciles instead of repeating.
 func (m *Manager) StartAgent(ctx context.Context, session string, params AgentStartParams) (AgentStarted, error) {
+	if _, ok := coreSessionOf(session); ok {
+		return m.coreStartAgent(session, params)
+	}
 	socket, err := m.reachableSocket(session)
 	if err != nil {
 		return AgentStarted{}, err
@@ -177,6 +186,9 @@ func (m *Manager) StartAgent(ctx context.Context, session string, params AgentSt
 // (agent.prompt {target, text}).
 func (m *Manager) PromptAgent(ctx context.Context, session, target, text string) error {
 	text = submitText(text)
+	if _, ok := coreSessionOf(session); ok {
+		return m.coreDeliverLine(session, strings.TrimSpace(target), text)
+	}
 	socket, err := m.reachableSocket(session)
 	if err != nil {
 		return err
@@ -214,6 +226,9 @@ func submitText(text string) string {
 // answer path of an interactive prompt: the agent is blocked on that very
 // prompt, which agent.prompt refuses by design.
 func (m *Manager) SendPaneInput(ctx context.Context, session, paneID, text string, keys []string) error {
+	if _, ok := coreSessionOf(session); ok {
+		return m.coreSendInput(session, strings.TrimSpace(paneID), text, keys)
+	}
 	socket, err := m.reachableSocket(session)
 	if err != nil {
 		return err
@@ -244,6 +259,9 @@ func agentIdentityMismatch(err error) bool {
 // WaitAgentState blocks until the agent target reaches one of the requested
 // Herdr statuses (agent.wait {target, until, timeout_ms}).
 func (m *Manager) WaitAgentState(ctx context.Context, session, target string, until []string, timeoutMS int64) error {
+	if _, ok := coreSessionOf(session); ok {
+		return m.coreWaitAgentState(ctx, session, strings.TrimSpace(target), until, timeoutMS)
+	}
 	socket, err := m.reachableSocket(session)
 	if err != nil {
 		return err
@@ -266,6 +284,9 @@ func (m *Manager) WaitAgentState(ctx context.Context, session, target string, un
 // A missing agent decodes to (nil, nil) — the launch transaction treats that
 // as "not present yet" inside its bounded identity window.
 func (m *Manager) AgentByPane(ctx context.Context, session, paneID string) (*AgentInfo, error) {
+	if _, ok := coreSessionOf(session); ok {
+		return m.coreAgentInfo(session, strings.TrimSpace(paneID))
+	}
 	socket, err := m.reachableSocket(session)
 	if err != nil {
 		return nil, err
@@ -352,6 +373,9 @@ func (m *Manager) ShellReady(ctx context.Context, session, paneID string) (bool,
 // Herdr 0.9.5 with a slow-starting zsh; the `herdr agent start` CLI avoids it
 // by retrying while the pane is busy.
 func (m *Manager) ShellSettled(ctx context.Context, session, paneID string) (bool, error) {
+	if _, ok := coreSessionOf(session); ok {
+		return m.coreSettled(ctx, session, strings.TrimSpace(paneID))
+	}
 	if ready, err := m.ShellReady(ctx, session, paneID); err != nil || !ready {
 		return false, err
 	}
@@ -385,6 +409,9 @@ func (m *Manager) ShellSettled(ctx context.Context, session, paneID string) (boo
 // (agent.send_keys {target, keys}) — the Plan-mode post-ready operation, a
 // named-key operation on an exact Agent target, never raw terminal text.
 func (m *Manager) SendAgentKeys(ctx context.Context, session, target string, keys []string) error {
+	if _, ok := coreSessionOf(session); ok {
+		return m.coreSendKeys(session, strings.TrimSpace(target), keys)
+	}
 	socket, err := m.reachableSocket(session)
 	if err != nil {
 		return err
@@ -403,6 +430,9 @@ func (m *Manager) SendAgentKeys(ctx context.Context, session, target string, key
 // hook layer's screen input for interaction detection. The success payload
 // carries the window under the "read" key.
 func (m *Manager) ReadPane(ctx context.Context, session, paneID, source string) (string, error) {
+	if _, ok := coreSessionOf(session); ok {
+		return m.coreRead(session, strings.TrimSpace(paneID))
+	}
 	socket, err := m.reachableSocket(session)
 	if err != nil {
 		return "", err

@@ -307,6 +307,7 @@ type Shell struct {
 	recentLaunchKinds         []string // Tab-bar "+ ▾": launch kinds used, newest first (persisted in the session)
 	launchKinds               []app.SessionKind
 	launchKindsLoading        bool
+	launchKindsFor            string        // the instance launchKinds was read for
 	newTabStarter             newTabStarter // tests inject; nil = launch.Sessions()
 	recentHosts               []string      // ssh aliases last connected from Hosts, newest first (persisted in the session)
 	commandCenterSelected     int
