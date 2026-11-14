@@ -208,6 +208,12 @@ func (s *Server) streamTerminal(ctx context.Context, conn *websocket.Conn, insta
 // paneGrid is the Mac pane's cell size from Herdr's layout rect, clamped into the stream's grid limits;
 // ok is false while Herdr has no layout for the pane.
 func (s *Server) paneGrid(instance, paneID string) (grid, bool) {
+	if no, ok := s.opts.Backend.(NativeObserver); ok {
+		// herdr-core has no layout rects: the terminal's own grid is the pane's.
+		if cols, rows, known := no.TerminalGrid(instance, paneID); known {
+			return grid{cols: min(max(cols, minCols), maxCols), rows: min(max(rows, minRows), maxRows)}, true
+		}
+	}
 	p, err := s.opts.Backend.Projection(instance)
 	if err != nil {
 		return grid{}, false
@@ -274,6 +280,19 @@ func coalesceResize(first grid, more <-chan grid) grid {
 // runObserve runs one observe child to its end, forwarding frames. It returns
 // the close reason when Herdr ended the stream, "" for a cancelled context.
 func (s *Server) runObserve(ctx context.Context, conn *websocket.Conn, instance, terminalID string, g grid) string {
+	if no, ok := s.opts.Backend.(NativeObserver); ok {
+		stream, handled, err := no.ObserveStream(ctx, instance, terminalID)
+		if handled {
+			if err != nil {
+				slog.Warn("remote host native observe failed", "error", err)
+				return "terminal_unavailable"
+			}
+			// Closing the stream is what ends a blocked read: a cancelled ctx must not wait for the runtime to speak.
+			defer context.AfterFunc(ctx, func() { _ = stream.Close() })()
+			defer stream.Close()
+			return pumpFrames(ctx, conn, stream)
+		}
+	}
 	argv, err := s.opts.Backend.ObserveCommand(instance, terminalID, g.cols, g.rows)
 	if err != nil {
 		slog.Warn("remote host observe command failed", "error", err)

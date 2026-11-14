@@ -49,5 +49,7 @@ core_doc_test.go: split 同轴/跨轴/根即块、remove 折叠、ensure 领养�
 core_projection_test.go: 无文档/label 领养/共享文档布局（权重、hidden、mod 块、unknown 字段）/stack/状态规则/汇总的纯函数回归
 core_test.go: 对真实 hc 的回归（含 Run/Stop 输入、shell-ready 与前台进程）（`HC_TEST_BIN=<hc 二进制>` 才跑，全部落在 /tmp 临时 state/socket）：被动探测不拉起 core 且不留 socket、label 领养与 doc.set 后的布局、attach argv 钉 socket 且无 --takeover、Herdr 专用调用拒绝 core 实例、事件到流、mutation 全流程（建 Workspace/分栏/新 Tab/改名/移动/关 Pane·Tab·Workspace，文档未知字段保留、label 正确）、`doc.set` 旧版本的错误措辞被识别、竞争写入重试后两方改动都在
 core_launch_test.go: 状态折叠表、种类别名、argv 引号、hook 事实的记忆与遗忘、无命令行的种类被拒；`HC_TEST_BIN` 下对真实 hc：StartAgent 打进 shell（Agent 用 shell 函数代身——用户的 shell rc 可能重建 PATH，真 `claude` 会盖住假的）、hook 一句话使 AgentByPane 有身份与就绪、WaitAgentState 对 idle 返回对 blocked 超时
+core_observe.go: 手机对 core 终端的只读观察（P3a）——ObserveCoreFrames 在 pty（尺寸取 `terminal.get` 的 cols/rows）里跑 `hc attach --observe`（永不输入、永不改尺寸；core 无论观察者多大都按终端自身栅格出画面，实测 40 与 120 列观察者收到同一串字节，所以它和 Herdr 的 observe 一样只是 Mac 屏幕的左上窗口），把 VT 字节重新封成与 `herdr terminal session observe` 相同的 `terminal.frame` JSON 行（首帧 full、seq 自 1 起、宽高=终端栅格，结束时 `terminal.closed`），Host 的帧泵与手机线协议因此不变；关闭读端或取消 ctx 即结束 hc 子进程；CoreTerminalSize 是终端自身栅格（Host 据此发 `{t:pane}`）；ListLocalInstances＝ListInstances＋运行中的 core（缺 Herdr TUI 不遮住 core），供手机 Host 的实例列表；`creack/pty` 因此是直接依赖
+core_observe_test.go: 非 core 实例被拒；`HC_TEST_BIN` 下对真实 hc：帧含终端画面、首帧 full 且宽高=终端栅格、seq 连续、读端关闭后 hc 子进程退出（`ps -E` 按本次 core 的 HC_SOCKET 计数）、终端被杀得 `terminal.closed`
 
 [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md

@@ -2,6 +2,7 @@ package remotehost
 
 import (
 	"context"
+	"io"
 
 	"github.com/thewei/solco/internal/herdr"
 )
@@ -45,13 +46,24 @@ type Backend interface {
 	ObserveCommand(instance, terminalID string, cols, rows int) ([]string, error)
 }
 
+// NativeObserver is the optional seam of a runtime whose observer does not speak
+// Herdr's `terminal session observe` JSON lines (herdr-core: raw VT from
+// `hc attach --observe`, re-wrapped into the same lines). handled is false for
+// an instance the backend does not serve this way; the Host then uses
+// ObserveCommand. TerminalGrid is the terminal's own cell size, which the
+// observer paints at whatever the viewer's size is; ok is false when unknown.
+type NativeObserver interface {
+	ObserveStream(ctx context.Context, instance, terminalID string) (stream io.ReadCloser, handled bool, err error)
+	TerminalGrid(instance, terminalID string) (cols, rows int, ok bool)
+}
+
 type managerBackend struct{ m *herdr.Manager }
 
 // NewManagerBackend adapts the app's Herdr Manager to Backend.
 func NewManagerBackend(m *herdr.Manager) Backend { return managerBackend{m: m} }
 
 func (b managerBackend) Instances() ([]string, error) {
-	all, err := b.m.ListInstances()
+	all, err := b.m.ListLocalInstances()
 	if err != nil {
 		return nil, err
 	}
@@ -83,6 +95,23 @@ func (b managerBackend) SendPaneText(instance, paneID, text string) error {
 
 func (b managerBackend) ObserveCommand(instance, terminalID string, cols, rows int) ([]string, error) {
 	return b.m.TerminalObserveCommand(instance, terminalID, cols, rows)
+}
+
+// ObserveStream and TerminalGrid make the Manager backend a NativeObserver for herdr-core instances.
+func (b managerBackend) ObserveStream(ctx context.Context, instance, terminalID string) (io.ReadCloser, bool, error) {
+	if !herdr.ParseRef(instance).Core {
+		return nil, false, nil
+	}
+	rc, err := b.m.ObserveCoreFrames(ctx, instance, terminalID)
+	return rc, true, err
+}
+
+func (b managerBackend) TerminalGrid(instance, terminalID string) (int, int, bool) {
+	if !herdr.ParseRef(instance).Core {
+		return 0, 0, false
+	}
+	cols, rows, err := b.m.CoreTerminalSize(instance, terminalID)
+	return cols, rows, err == nil && cols > 0 && rows > 0
 }
 
 // ControlCommand makes the Manager backend a ControlBackend (the phone's takeover).
