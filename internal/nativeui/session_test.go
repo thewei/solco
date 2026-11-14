@@ -261,6 +261,32 @@ func TestPreferredInstanceName(t *testing.T) {
 	}
 }
 
+// A running herdr-core is the default runtime: an empty or stale hint opens it
+// ahead of the Herdr TUI's default, while a hint naming a Herdr session still
+// wins (the user chose it).
+func TestPreferredInstanceNamePrefersARunningCore(t *testing.T) {
+	core := herdr.Instance{Name: "core/default", Kind: herdr.InstanceKindCore, Running: true}
+	instances := []herdr.Instance{{Name: "aux"}, {Name: "main", Default: true}, core}
+	if got := preferredInstanceName(instances, ""); got != core.Name {
+		t.Fatalf("empty hint = %q, want the core", got)
+	}
+	if got := preferredInstanceName(instances, "gone"); got != core.Name {
+		t.Fatalf("stale hint = %q, want the core", got)
+	}
+	if got := preferredInstanceName(instances, "aux"); got != "aux" {
+		t.Fatalf("a listed hint = %q, want aux", got)
+	}
+	if got := preferredInstanceName(instances, "main"); got != core.Name {
+		t.Fatalf("the Herdr default as a saved hint = %q, want the core: it was never a choice", got)
+	}
+	if got := preferredInstanceName(instances[:2], "main"); got != "main" {
+		t.Fatalf("without a core the hint stands = %q", got)
+	}
+	if got := preferredInstanceName(instances[:2], ""); got != "main" {
+		t.Fatalf("no core running = %q, want the Herdr default", got)
+	}
+}
+
 // Startup always opens this Mac: a saved device is never the launch instance,
 // whether the session hint names it or Herdr lists it first.
 func TestPreferredInstanceNameSkipsDevices(t *testing.T) {

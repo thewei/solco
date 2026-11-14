@@ -278,17 +278,32 @@ func (s *Shell) restoreSession() {
 }
 
 // preferredInstanceName resolves the startup instance: the session hint when
-// it is still a listed session of this Mac, else the Herdr-flagged default,
-// else the first local instance. Startup always opens this Mac — a hint that
+// it is still a listed session of this Mac (except the Herdr default while a
+// core runs: older launches saved it unasked), else a running herdr-core (the
+// default runtime since 2026-11-14; it is listed only while its socket
+// answers, and Solco never starts it), else the Herdr-flagged default, else
+// the first local instance. Startup always opens this Mac — a hint that
 // names a saved device is ignored, because switching to a device is a
 // deliberate act (device_switch.go) that must never wait on the network at
 // launch — and a stale hint (renamed or removed instance) never blocks it.
 func preferredInstanceName(instances []herdr.Instance, hint string) string {
+	coreRunning := false
+	for _, instance := range instances {
+		coreRunning = coreRunning || instance.Kind == herdr.InstanceKindCore && instance.Machine == nil
+	}
 	if hint != "" {
 		for _, instance := range instances {
-			if instance.Name == hint && instance.Machine == nil {
+			// Before herdr-core was the default, every launch saved the Herdr
+			// default session as the hint: that was never a choice, so it does
+			// not outrank a running core. Any other listed session does.
+			if instance.Name == hint && instance.Machine == nil && !(coreRunning && instance.Default) {
 				return hint
 			}
+		}
+	}
+	for _, instance := range instances {
+		if instance.Kind == herdr.InstanceKindCore && instance.Machine == nil {
+			return instance.Name
 		}
 	}
 	for _, instance := range instances {

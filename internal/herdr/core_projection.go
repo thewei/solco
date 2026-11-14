@@ -209,12 +209,14 @@ func projectCore(terminals []coreTerminal, doc *coreDocument) Projection {
 			for _, tab := range space.Tabs {
 				plan := coreTabPlan{spaceID: space.ID, spaceLabel: space.Name, spaceCWD: space.Folder, tabID: tab.ID, tabLabel: tab.Name}
 				area := LayoutRect{Width: coreLayoutWidth, Height: coreLayoutHeight}
-				layoutCoreNode(tab.Root, area, func(address string, rect LayoutRect) {
-					if _, ok := live[address]; ok && !placed[address] {
-						placed[address] = true
-						plan.panes = append(plan.panes, corePanePlan{address: address, rect: rect})
-					}
-				}, &plan.splits)
+				if root, ok := pruneCoreNode(tab.Root, live); ok {
+					layoutCoreNode(root, area, func(address string, rect LayoutRect) {
+						if !placed[address] {
+							placed[address] = true
+							plan.panes = append(plan.panes, corePanePlan{address: address, rect: rect})
+						}
+					}, &plan.splits)
+				}
 				plans = append(plans, plan)
 			}
 		}
@@ -297,6 +299,37 @@ func tileUnplaced(plan *coreTabPlan) {
 	for n, i := range missing {
 		plan.panes[i].rect = LayoutRect{X: uint16(n * width), Y: uint16(coreLayoutHeight - height), Width: uint16(width), Height: uint16(height)}
 	}
+}
+
+// pruneCoreNode drops the blocks that draw no Pane: a terminal that is not live (the
+// document keeps a finished terminal's block until it is removed): a block that
+// draws nothing must not keep its share of the row. A container left without
+// children goes too. The document itself is never touched.
+func pruneCoreNode(node coreNode, live map[string]coreTerminal) (coreNode, bool) {
+	switch node.Type {
+	case "block":
+		var content struct {
+			Terminal string `json:"terminal"`
+		}
+		if json.Unmarshal(node.Content, &content) != nil || content.Terminal == "" {
+			return node, false // mod / context / agent blocks are not Panes here
+		}
+		_, ok := live[content.Terminal]
+		return node, ok
+	case "row", "column", "stack":
+		kept := make([]coreNode, 0, len(node.Children))
+		for _, child := range node.Children {
+			if c, ok := pruneCoreNode(child, live); ok {
+				kept = append(kept, c)
+			}
+		}
+		if len(kept) == 0 {
+			return node, false
+		}
+		node.Children = kept
+		return node, true
+	}
+	return node, true
 }
 
 // layoutCoreNode walks the tree handing each Terminal block its rectangle.

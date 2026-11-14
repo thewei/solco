@@ -244,7 +244,7 @@ device_recover.go: 设备状态变坏之后的出路——signInDevice（Termina
 device_add.go: Add Device 面板与流程——SSH target + ~/.ssh/config 别名快捷项（别名原样交给 Herdr，其 ssh 配置 Include 用户 ~/.ssh/config，Port/IdentityFile/ProxyJump 随别名走）、Remote session Auto/Named、可选名称；本地先校验（空值/缺会话名/重名/非法目标），错误只在草稿未变时显示（编辑即撤销）；提交后 Terminal 接力 `herdr machine add`，Solco 轮询本地 `machine list`（不走 SSH）等档案出现，Waiting for Herdr… + Stop Waiting，失败态 Try Again 保留已填值；成功只出 toast「Added X · Switch」，不自动切换
 machines.go: 已保存设备的 UI 侧动作——machineInstances/refreshMachineStatus（节流的后台 `machine status` + 共享连接活体读取）、reloadInstanceList（只换列表，不动 offline）、renameMachine（本地先拒重名）、setDeviceEnabled（停用在用设备回本机）、forgetMachine（只断该设备；共享 SSH 连接除非另一档案指向同目标才关）；被停用/忘记设备的 SSH 桥在窗口离开它之后才由 herdr.CloseBridge 收掉（先收桥会让还在看它的 watcher 误报掉线）
 watcher.go: 事件订阅循环；远程实例的首次订阅失败即 noteDeviceLost（窗口变暗并给恢复动作），重试 600 ms 起翻倍封顶 30 s（remoteRetryDelay，免得每秒两次拨一个要登录的主机），首次成功回读新投影并 noteDeviceRecovered
-session.go: 会话快照的捕获/恢复；preferredInstanceName 启动永远落 This Mac 的会话（快照里指向设备的提示被忽略——切设备是刻意动作，启动不等网络）；右侧面板的开合·页·宽度随快照（SidePanelOpen/Page/Width）；persistableRoute 不收 /files（整页已退役，旧快照里的 /files 落回 Workspace）
+session.go: 会话快照的捕获/恢复；preferredInstanceName 启动永远落 This Mac 的会话（快照里指向设备的提示被忽略——切设备是刻意动作，启动不等网络）；本机已有运行中的 herdr-core 时优先落它（P4：core 为默认形态，Herdr 默认实例的提示在 core 运行时视为未选；Solco 不自动起 core）；右侧面板的开合·页·宽度随快照（SidePanelOpen/Page/Width）；persistableRoute 不收 /files（整页已退役，旧快照里的 /files 落回 Workspace）
 device_state_test.go: 状态优先级表、Herdr 判定词汇、deviceUI 懒 map 与 forget 完整性、firstLineBounded、Shell 派生事实与 localInstances 查找
 device_switcher_test.go: 芯片读数（最窄侧栏上 This Mac 不被截、会话先让位）、宽侧栏上面板行撑满、面板内容（会话+设备+Add）、≥10 项出搜索、状态词与 tooltip、菜单随状态给出对应恢复动作、点击停用设备只解释不拨号、Add 行开面板
 device_switch_test.go: 切换拒绝条件、失败不动当前窗口、成功才进入设备、过期结果丢弃、取消停拨、失败分类、watcher 掉线记录与恢复、重试退避与封顶、无本机会话时的回落、横幅与遮罩、Command Center 设备动作及其执行

@@ -142,3 +142,69 @@ func TestCoreResizeSwapMoveRenameZoomAgainstARealCore(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A finished terminal keeps its block in the document, but draws nothing: the
+// others must fill the row, and a drag must not trade width with the hole.
+func TestCoreFinishedTerminalTakesNoRoom(t *testing.T) {
+	live := map[string]coreTerminal{"t1": {Address: "t1"}, "t2": {Address: "t2"}}
+	root := coreNode{ID: "r", Type: "row", Children: []coreNode{
+		{ID: "a", Type: "block", Content: []byte(`{"terminal":"t1"}`)},
+		{ID: "b", Type: "block", Content: []byte(`{"terminal":"t2"}`)},
+		{ID: "c", Type: "block", Content: []byte(`{"terminal":"t3"}`)},
+		{ID: "m", Type: "block", Content: []byte(`{"mod":"x"}`)},
+	}}
+	pruned, ok := pruneCoreNode(root, live)
+	if !ok || len(pruned.Children) != 2 {
+		t.Fatalf("pruned = %+v, %v", pruned, ok)
+	}
+	var splits []LayoutSplit
+	widths := map[string]uint16{}
+	layoutCoreNode(pruned, LayoutRect{Width: 100, Height: 40}, func(a string, r LayoutRect) { widths[a] = r.Width }, &splits)
+	if widths["t1"] != 50 || widths["t2"] != 50 || len(splits) != 1 {
+		t.Fatalf("widths = %v, splits = %+v", widths, splits)
+	}
+	if _, ok := pruneCoreNode(coreNode{ID: "r", Type: "row", Children: root.Children[2:3]}, live); ok {
+		t.Fatal("a container with nothing drawn must go")
+	}
+}
+
+func TestCoreResizeSkipsAFinishedNeighbour(t *testing.T) {
+	run := liveCore(t)
+	run("server", "status")
+	m := NewManager()
+	const key = "core/default"
+	p, err := m.CreateProject(key, t.TempDir(), "Alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := p.FocusedPaneID
+	if p, err = m.SplitPane(key, first, "right"); err != nil {
+		t.Fatal(err)
+	}
+	second := p.FocusedPaneID
+	if p, err = m.SplitPane(key, second, "right"); err != nil {
+		t.Fatal(err)
+	}
+	third := p.FocusedPaneID
+	run("kill", third)
+	if p, err = m.Projection(key); err != nil {
+		t.Fatal(err)
+	}
+	if paneOf(p, third) != nil {
+		t.Fatalf("a killed terminal is still a pane: %+v", p.Panes)
+	}
+	if w := layoutRect(p, first).Width + layoutRect(p, second).Width; w != coreLayoutWidth {
+		t.Fatalf("two live panes fill %d of %d", w, coreLayoutWidth)
+	}
+	// Right of the second pane there is only the hole: no boundary.
+	if _, err = m.ResizePane(key, second, "right", 0.1); err == nil {
+		t.Fatal("resize toward a finished terminal must fail")
+	}
+	before := layoutRect(p, first).Width
+	if p, err = m.ResizePane(key, first, "right", 0.1); err != nil {
+		t.Fatal(err)
+	}
+	if layoutRect(p, first).Width <= before {
+		t.Fatal("first pane did not grow")
+	}
+}

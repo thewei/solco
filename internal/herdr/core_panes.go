@@ -126,6 +126,22 @@ func coreBlockPath(root jsonObject, address string) []coreStep {
 	return nil
 }
 
+// coreShowsPane: the block, or something under it, is a Pane of the projection.
+func coreShowsPane(o jsonObject, p Projection) bool {
+	if o == nil {
+		return false
+	}
+	if t := blockTerminal(o); t != "" {
+		return paneOf(p, t) != nil
+	}
+	for _, kid := range objChildren(o) {
+		if coreShowsPane(asObject(kid), p) {
+			return true
+		}
+	}
+	return false
+}
+
 func setWeight(o jsonObject, weight float64) {
 	size := asObject(o["size"])
 	if size == nil {
@@ -173,9 +189,15 @@ func coreResizePane(socket string, p Projection, paneID, direction string, amoun
 				continue
 			}
 			kids := objChildren(step.container)
-			neighbour := step.index + 1
+			// The nearest neighbour that is drawn: a finished terminal's block
+			// stays in the document but takes no room on screen.
+			delta := 1
 			if !forward {
-				neighbour = step.index - 1
+				delta = -1
+			}
+			neighbour := step.index + delta
+			for neighbour >= 0 && neighbour < len(kids) && !coreShowsPane(asObject(kids[neighbour]), p) {
+				neighbour += delta
 			}
 			if neighbour < 0 || neighbour >= len(kids) {
 				continue // no boundary on that side here: look one level up
@@ -188,7 +210,7 @@ func coreResizePane(socket string, p Projection, paneID, direction string, amoun
 			}
 			total := 0.0
 			for _, kid := range kids {
-				if o := asObject(kid); o != nil {
+				if o := asObject(kid); o != nil && coreShowsPane(o, p) {
 					w, _ := sizeWeight(o)
 					total += w
 				}
