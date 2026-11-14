@@ -332,7 +332,7 @@ func ensureCoreTab(d *coreDocHandle, p Projection, tabID string) (jsonObject, js
 	if tab == nil {
 		return nil, nil, fmt.Errorf("herdr-core has no tab %q", tabID)
 	}
-	if tab.ProjectID == coreOrphanSpace {
+	if isOrphanSpace(tab.ProjectID) {
 		return nil, nil, ErrCoreUnplaced
 	}
 	var project *Project

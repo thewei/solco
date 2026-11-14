@@ -219,7 +219,7 @@ func coreCreateTab(socket string, p Projection, params map[string]any) (string, 
 	if project == nil {
 		return "", "", fmt.Errorf("herdr-core has no workspace %q", projectID)
 	}
-	if project.ID == coreOrphanSpace {
+	if isOrphanSpace(project.ID) {
 		return "", "", ErrCoreUnplaced
 	}
 	cwd := paramString(params, "cwd")
@@ -252,7 +252,7 @@ func coreSplitPane(socket string, p Projection, params map[string]any) (string, 
 	if paramString(params, "direction") == "down" {
 		axis = "column"
 	}
-	if target.ProjectID == coreOrphanSpace {
+	if isOrphanSpace(target.ProjectID) {
 		return "", "", ErrCoreUnplaced
 	}
 	address, err := coreSpawn(socket, defaultCoreCWD(target.CWD), target.ProjectID, target.TabID)
@@ -399,13 +399,13 @@ func coreMoveProject(socket string, p Projection, projectID string, slot int) er
 	if projectOf(p, projectID) == nil {
 		return fmt.Errorf("herdr-core has no workspace %q", projectID)
 	}
-	if projectID == coreOrphanSpace {
+	if isOrphanSpace(projectID) {
 		return ErrCoreUnplaced
 	}
 	order = moveInOrder(order, projectID, slot)
 	return editCoreDocument(socket, func(d *coreDocHandle) error {
 		for _, project := range p.Projects {
-			if project.ID == coreOrphanSpace {
+			if isOrphanSpace(project.ID) {
 				continue
 			}
 			if _, err := ensureCoreProject(d, p, project.ID); err != nil {

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"strconv"
+	"strings"
 )
 
 // The herdr-core form's Projection (docs/product-decisions.md, 2026-11-14):
@@ -23,6 +24,22 @@ const (
 	coreLayoutWidth  = 200
 	coreLayoutHeight = 50
 )
+
+// isOrphanSpace says whether a Project id is one of Solco's own gatherings of
+// terminals no document places: "Terminals" for this machine's, and one per
+// machine added with `hc machine add` ("terminals@<machine>", labelled with the
+// machine's name) for the terminals whose address is `machine/t7`.
+func isOrphanSpace(id string) bool {
+	return id == coreOrphanSpace || strings.HasPrefix(id, coreOrphanSpace+"@")
+}
+
+// orphanSpaceFor is the gathering an unplaced terminal falls into.
+func orphanSpaceFor(address string) (id, label string) {
+	if machine, _, ok := strings.Cut(address, "/"); ok && machine != "" {
+		return coreOrphanSpace + "@" + machine, machine
+	}
+	return coreOrphanSpace, coreOrphanLabel
+}
 
 type coreTerminal struct {
 	Address string            `json:"address"`
@@ -219,8 +236,10 @@ func projectCore(terminals []coreTerminal, doc *coreDocument) Projection {
 		}
 		t := live[address]
 		spaceID, tabID := t.Labels[coreSpaceLabel], t.Labels[coreTabLabel]
+		orphanLabel := ""
 		if spaceID == "" {
-			spaceID, tabID = coreOrphanSpace, address
+			spaceID, orphanLabel = orphanSpaceFor(address)
+			tabID = address
 		} else if tabID == "" {
 			tabID = spaceID
 		}
@@ -228,8 +247,8 @@ func projectCore(terminals []coreTerminal, doc *coreDocument) Projection {
 		i, ok := tabAt[key]
 		if !ok {
 			label := spaceIndex[spaceID]
-			if spaceID == coreOrphanSpace {
-				label = coreOrphanLabel
+			if orphanLabel != "" {
+				label = orphanLabel
 			}
 			if label == "" {
 				label = spaceID

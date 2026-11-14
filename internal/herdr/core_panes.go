@@ -250,7 +250,7 @@ func coreMovePane(socket string, p Projection, paneID string, dest map[string]an
 	if pane == nil {
 		return "", fmt.Errorf("herdr-core has no terminal %q", paneID)
 	}
-	if pane.ProjectID == coreOrphanSpace {
+	if isOrphanSpace(pane.ProjectID) {
 		return "", ErrCoreUnplaced
 	}
 	destType := paramString(dest, "type")
