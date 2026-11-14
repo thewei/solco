@@ -314,6 +314,9 @@ func (m *Manager) SendPaneText(session, paneID, text string) error {
 	if text == "" {
 		return nil
 	}
+	if _, ok := coreSessionOf(session); ok {
+		return m.coreSendText(session, strings.TrimSpace(paneID), text)
+	}
 	socket, err := m.reachableSocket(session)
 	if err != nil {
 		return err

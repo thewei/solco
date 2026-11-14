@@ -36,6 +36,9 @@ type paneProcessInfoResult struct {
 // their own cadence. Unlike the projection calls it skips reachability work —
 // it only makes sense right after a live projection arrived.
 func (m *Manager) PaneProcessInfo(session, paneID string) (*PaneProcessInfo, error) {
+	if _, ok := coreSessionOf(session); ok {
+		return m.corePaneProcessInfo(session, paneID)
+	}
 	socket, err := m.socketFor(session)
 	if err != nil {
 		return nil, err

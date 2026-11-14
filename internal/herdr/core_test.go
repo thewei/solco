@@ -1,6 +1,7 @@
 package herdr
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -353,5 +354,77 @@ func TestEditCoreDocumentRetriesOnALostRace(t *testing.T) {
 	spaces := readDoc(t, socket).spaces()
 	if len(spaces) != 2 || objString(asObject(spaces[0]), "id") != "app" || objString(asObject(spaces[1]), "id") != "solco" {
 		t.Fatalf("document = %s", compactDoc(readDoc(t, socket)))
+	}
+}
+
+// Run and Stop reach a real core: a line is pasted and submitted, ETX is
+// Ctrl+C, the shell-ready reading follows the foreground process, and what the
+// core cannot say is refused.
+func TestCoreInputAgainstARealCore(t *testing.T) {
+	run := liveCore(t)
+	run("run", "--bg", "--name", "sh")
+	m := NewManager()
+	const key = "core/default"
+	ctx := context.Background()
+	waitReady := func(want bool) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			ready, err := m.ShellReady(ctx, key, "t1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ready == want {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("ShellReady stayed %v, want %v", ready, want)
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+	waitReady(true)
+
+	marker := filepath.Join(t.TempDir(), "ran")
+	if err := m.SendPaneText(key, "t1", "echo ok > "+marker+"\n"); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := os.Stat(marker); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the pasted line never ran")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+
+	if err := m.SendPaneText(key, "t1", "sleep 60\n"); err != nil {
+		t.Fatal(err)
+	}
+	waitReady(false)
+	info, err := m.PaneProcessInfo(key, "t1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var running []string
+	for _, p := range info.ForegroundProcesses {
+		if p.PID != info.ShellPID {
+			running = append(running, p.Name)
+		}
+	}
+	if info.ShellPID == 0 || len(running) != 1 || running[0] != "sleep" {
+		t.Fatalf("process info = %+v, running %v; want one foreground process, sleep", info, running)
+	}
+	if err := m.SendPaneText(key, "t1", "\x03"); err != nil {
+		t.Fatal(err)
+	}
+	waitReady(true)
+
+	for _, raw := range []string{"abc", "\x1b[<64;1;1M", "\x1b[A\n"} {
+		if err := m.SendPaneText(key, "t1", raw); !errors.Is(err, ErrCoreUnsupported) {
+			t.Fatalf("SendPaneText(%q) err = %v, want ErrCoreUnsupported", raw, err)
+		}
 	}
 }

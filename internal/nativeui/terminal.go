@@ -894,7 +894,11 @@ func (s *Shell) syncTerminals(projection herdr.Projection) error {
 				}
 			})
 		}
-		if conn != nil {
+		// herdr-core's attach is a plain terminal stream: the program's own mouse
+		// modes reach the view and its pointer reports go back through Write to
+		// the program, so there is nothing to route (the router exists because
+		// the Herdr TUI's attach drops mouse bytes).
+		if conn != nil && !herdr.ParseRef(s.activeInstance).Core {
 			conn.onMouse = func(seq string) {
 				s.applyOnWindow(func() { s.routeAttachMouse(surface, seq) })
 			}

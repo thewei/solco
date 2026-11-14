@@ -305,6 +305,9 @@ func (m *Manager) AgentByPane(ctx context.Context, session, paneID string) (*Age
 // process and no foreground process beyond it — the verified
 // pane.process_info projection.
 func (m *Manager) ShellReady(ctx context.Context, session, paneID string) (bool, error) {
+	if _, ok := coreSessionOf(session); ok {
+		return m.coreShellReady(ctx, session, strings.TrimSpace(paneID))
+	}
 	socket, err := m.reachableSocket(session)
 	if err != nil {
 		return false, err
