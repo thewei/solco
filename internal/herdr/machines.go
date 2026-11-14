@@ -163,7 +163,16 @@ func (m *Manager) runMachineCommand(command string, args ...string) error {
 func (m *Manager) ListAllInstances() ([]Instance, error) {
 	instances, err := m.ListInstances()
 	if err != nil {
+		// No Herdr TUI (or its CLI failed) must not hide a running core.
+		if core, ok := coreInstance(); ok {
+			return []Instance{core}, nil
+		}
 		return nil, err
+	}
+	// A running herdr-core joins as one more instance (2026-11-14 decision);
+	// it is found by dialing its socket, never by starting it.
+	if core, ok := coreInstance(); ok {
+		instances = append(instances, core)
 	}
 	machines, err := m.ListMachines()
 	if err != nil {

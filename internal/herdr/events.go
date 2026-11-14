@@ -42,6 +42,9 @@ func (s *EventStream) Close() {
 // scoped Agent status events are added for the materialized Pane set. Callers
 // recreate the stream after pane membership changes.
 func (m *Manager) SubscribeEvents(session string, paneIDs []string) (*EventStream, error) {
+	if name, ok := coreSessionOf(session); ok {
+		return coreSubscribe(CoreSocketPath(name))
+	}
 	socket, err := m.reachableSocket(session)
 	if err != nil {
 		return nil, err

@@ -42,8 +42,8 @@ git diff --cached --check
 ## Scope and ownership
 
 - `internal/history` is the read-only history catalog/transcript/live-tailing domain; `internal/sessiontrash` is the only package that moves Provider session files (the Sessions Trash: provider root ⇄ `<userDataDir>/SessionTrash/`, never overwriting, no conversation content in its manifest); `internal/agent` owns Agent product semantics; the `gitworkbench` package of the sibling `solco-gitkit` repository (shared with Solco Git, required at a tagged version; an uncommitted `go.work` links the local checkout, `scripts/sandbox.sh` mirrors it; 2026-11-07 decision) owns the local Git review model and its `filesview` the Files data layer; `internal/applog` owns bounded structured logging.
-- Herdr `session.snapshot.layouts` remains the Pane topology authority; native UI only maps visible Pane rectangles to official MyGo Terminal elements running supported `herdr terminal attach <terminal_id>`. No client-owned PTY/layout/runtime may appear.
-- Automatic attach must never use `--takeover`; hidden Tabs keep no attachment fleet.
+- (Herdr TUI form; the herdr-core form follows the 2026-11-14 entry: the shared `herdr-app` document.) Herdr `session.snapshot.layouts` remains the Pane topology authority; native UI only maps visible Pane rectangles to official MyGo Terminal elements running supported `herdr terminal attach <terminal_id>`. No client-owned PTY/layout/runtime may appear.
+- Automatic attach must never use `--takeover` (Herdr TUI form; `hc attach` has no takeover); hidden Tabs keep no attachment fleet.
 - Shell shape (Lazygit retired; `/workspace` has one primary surface; no right sidebar except the Changes / Files list panel; heavier Git and Files work lives in the Solco Git app): read `docs/client-product-architecture.md` §6 before changing the sidebar, the panel or the Detail card.
 - Before changing how a window closes or is titled, read "Window contracts" in `.agents/skills/solco-development/references/nativeui.md`.
 - Logs are structured and size-bounded under MyGo `PathLogs` (2 MiB active + 3 backups by default). Never log terminal bytes/output, prompt or conversation bodies, credentials, auth headers, provider secrets, or environment dumps; log operation names, stable runtime IDs, errors, state counts, and timing.
@@ -147,6 +147,7 @@ The user-approved decisions behind the rules above are kept word for word in `do
 - 2026-11-14 · Solco Git UX pass: one split handle, remembered pane sizes, token cleanup
 - 2026-11-14 · Solco Git: zero statistics stay hidden, one count badge
 - 2026-11-14 · Solco Git: workspaces reorder by dragging
+- 2026-11-14 · herdr-core becomes the default runtime; Herdr TUI is the second form
 - 2026-11-14 · Solco Git: search and Refresh move to the band, smaller card corners, an unframed Viewed
 
 ## Git safety

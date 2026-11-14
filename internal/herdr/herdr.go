@@ -52,6 +52,9 @@ type Instance struct {
 	Running     bool     `json:"running"`
 	Default     bool     `json:"default"`
 	Machine     *Machine `json:"machine,omitempty"`
+	// Kind is InstanceKindCore for a herdr-core instance; empty for a Herdr
+	// TUI session or a saved machine.
+	Kind string `json:"kind,omitempty"`
 }
 
 type sessionListResponse struct {
@@ -125,6 +128,9 @@ func (m *Manager) ListInstances() ([]Instance, error) {
 // accepting connections. Starting Herdr is still delegated to the Herdr CLI.
 // Machine (remote) refs never reach here — the bridge never starts servers.
 func (m *Manager) EnsureRunning(session string) error {
+	if ParseRef(session).Core {
+		return ErrCoreUnsupported // Solco never starts a core
+	}
 	if err := guardLocalInstance(session, "starting a Herdr session"); err != nil {
 		return err
 	}
@@ -175,6 +181,9 @@ func (m *Manager) TerminalAttachCommand(session, terminalID string) ([]string, e
 	terminalID = strings.TrimSpace(terminalID)
 	if terminalID == "" {
 		return nil, errors.New("Herdr terminal id is empty")
+	}
+	if name, ok := coreSessionOf(session); ok {
+		return coreAttachCommand(name, terminalID)
 	}
 	socket, err := m.socketFor(session)
 	if err != nil {

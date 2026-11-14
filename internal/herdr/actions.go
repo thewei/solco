@@ -326,6 +326,9 @@ func (m *Manager) SendPaneText(session, paneID, text string) error {
 }
 
 func (m *Manager) mutateAndProject(session, method string, params map[string]any) (Projection, error) {
+	if _, ok := coreSessionOf(session); ok {
+		return m.coreMutate(session, method, params)
+	}
 	socket, err := m.reachableSocket(session)
 	if err != nil {
 		return Projection{}, err

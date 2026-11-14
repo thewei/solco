@@ -18,6 +18,11 @@ type Ref struct {
 	Session string
 	// Machine is the saved SSH machine profile ID; non-empty means remote.
 	Machine string
+	// Core marks a herdr-core instance; Session then holds the whole instance
+	// key ("core/<session>"), which no Herdr TUI session can be named, so a
+	// Herdr-only call that forgets to check Core fails instead of acting on a
+	// TUI session of the same name.
+	Core bool
 }
 
 const machineKeyPrefix = "machine/"
@@ -29,6 +34,9 @@ func MachineInstanceKey(profileID string) string {
 
 // ParseRef splits an instance key into its local/remote target.
 func ParseRef(key string) Ref {
+	if _, ok := coreSessionOf(key); ok {
+		return Ref{Session: strings.TrimSpace(key), Core: true}
+	}
 	if id, ok := strings.CutPrefix(strings.TrimSpace(key), machineKeyPrefix); ok && id != "" {
 		return Ref{Machine: id}
 	}
@@ -45,6 +53,9 @@ func (r Ref) IsRemote() bool { return r.Machine != "" }
 // already running (the bridge never installs, starts, or restarts servers).
 func (m *Manager) reachableSocket(key string) (string, error) {
 	ref := ParseRef(key)
+	if ref.Core {
+		return "", ErrCoreUnsupported
+	}
 	if !ref.IsRemote() {
 		if err := m.EnsureRunning(ref.Session); err != nil {
 			return "", err
@@ -63,6 +74,9 @@ func (m *Manager) reachableSocket(key string) (string, error) {
 // machine key (bringing the bridge up when it is not connected yet).
 func (m *Manager) socketFor(key string) (string, error) {
 	ref := ParseRef(key)
+	if ref.Core {
+		return "", ErrCoreUnsupported
+	}
 	if !ref.IsRemote() {
 		return SocketPath(ref.Session), nil
 	}

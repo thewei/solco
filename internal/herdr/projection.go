@@ -222,6 +222,9 @@ type agentInfo struct {
 }
 
 func (m *Manager) Projection(session string) (Projection, error) {
+	if name, ok := coreSessionOf(session); ok {
+		return m.coreProjection(name)
+	}
 	socket, err := m.reachableSocket(session)
 	if err != nil {
 		return Projection{}, err
