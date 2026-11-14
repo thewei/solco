@@ -54,6 +54,6 @@ core_panes_test.go: 分割线几何（纯）；`HC_TEST_BIN` 下 resize/外边�
 core_history.go: core 终端的历史与查找（P2b-3）——只有一个文本读 `terminal.read lines=50000`：ReadPaneRetainedText = 它的全文 + 行数 + 文本的 FNV 哈希当 revision（core 无内容计数器，手机只比较）；CopySearch = 同一读 + 智能大小写（查询含大写才精确）的不重叠匹配，当前项由 `coreFindStore` 按（终端，查询）记，前进/后退循环，条只显示“n of m”所以够用；不留 scrollback 副本，每次重读
 core_history_test.go: 匹配/大小写/列按字符数、步进回绕、键映射（纯）；`HC_TEST_BIN` 下 300 行输出的历史含首行、搜索总数与步进
 core_observe.go: 手机对 core 终端的只读观察（P3a）——ObserveCoreFrames 在 pty（尺寸取 `terminal.get` 的 cols/rows）里跑 `hc attach --observe`（永不输入、永不改尺寸；core 无论观察者多大都按终端自身栅格出画面，实测 40 与 120 列观察者收到同一串字节，所以它和 Herdr 的 observe 一样只是 Mac 屏幕的左上窗口），把 VT 字节重新封成与 `herdr terminal session observe` 相同的 `terminal.frame` JSON 行（首帧 full、seq 自 1 起、宽高=终端栅格，结束时 `terminal.closed`），Host 的帧泵与手机线协议因此不变；关闭读端或取消 ctx 即结束 hc 子进程；CoreTerminalSize 是终端自身栅格（Host 据此发 `{t:pane}`）；ListLocalInstances＝ListInstances＋运行中的 core（缺 Herdr TUI 不遮住 core），供手机 Host 的实例列表；`creack/pty` 因此是直接依赖
-core_observe_test.go: 非 core 实例被拒；`HC_TEST_BIN` 下对真实 hc：帧含终端画面、首帧 full 且宽高=终端栅格、seq 连续、读端关闭后 hc 子进程退出（`ps -E` 按本次 core 的 HC_SOCKET 计数）、终端被杀得 `terminal.closed`
+core_observe_test.go: 桌面 attach 改尺寸后观察流继续、CoreTerminalSize 更新（TestCoreObserverFollowsAResize）；非 core 实例被拒；`HC_TEST_BIN` 下对真实 hc：帧含终端画面、首帧 full 且宽高=终端栅格、seq 连续、读端关闭后 hc 子进程退出（`ps -E` 按本次 core 的 HC_SOCKET 计数）、终端被杀得 `terminal.closed`
 
 [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md

@@ -7,11 +7,14 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/creack/pty"
 )
 
 func TestCoreObserveRefusesAHerdrInstance(t *testing.T) {
@@ -146,4 +149,73 @@ func TestCoreObserveFramesAgainstARealCore(t *testing.T) {
 	case <-time.After(8 * time.Second):
 		t.Fatal("no terminal.closed after the terminal was killed")
 	}
+}
+
+// When the desktop's attach resizes the terminal, the observer keeps streaming:
+// the program draws at the new grid and the Host's next `pane` announcement
+// (CoreTerminalSize) tells the phone the new size. No repaint is added.
+func TestCoreObserverFollowsAResize(t *testing.T) {
+	run := liveCore(t)
+	run("run", "--bg", "--name", "w", "--", "sh", "-c", `while true; do printf 'WIDTH:%s;' "$(tput cols)"; sleep 0.3; done`)
+	m := NewManager()
+	const key = "core/default"
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	rc, err := m.ObserveCoreFrames(ctx, key, "t1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rc.Close()
+	seen := make(chan string, 64)
+	go func() {
+		sc := bufio.NewScanner(rc)
+		sc.Buffer(make([]byte, 0, 64<<10), 8<<20)
+		for sc.Scan() {
+			var l coreFrameLine
+			if json.Unmarshal(sc.Bytes(), &l) == nil && l.Type == "terminal.frame" {
+				raw, _ := base64.StdEncoding.DecodeString(l.Bytes)
+				seen <- string(raw)
+			}
+		}
+	}()
+	waitFor := func(want string) {
+		t.Helper()
+		deadline := time.After(10 * time.Second)
+		var got strings.Builder
+		for {
+			select {
+			case s := <-seen:
+				got.WriteString(s)
+				if strings.Contains(got.String(), want) {
+					return
+				}
+			case <-deadline:
+				t.Fatalf("never saw %q in %q", want, got.String())
+			}
+		}
+	}
+	waitFor("WIDTH:200")
+
+	// A real viewer at another size takes the terminal's grid.
+	hc, err := ResolveHC()
+	if err != nil {
+		t.Fatal(err)
+	}
+	argv := hcChildArgs(hc, CoreSocketPath("default"), "attach", "t1")
+	cmd := exec.Command(argv[0], argv[1:]...)
+	ptmx, err := ptyStart(cmd, 130, 40)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cmd.Process.Kill(); _ = ptmx.Close() }()
+	go func() { _, _ = io.Copy(io.Discard, ptmx) }()
+
+	waitFor("WIDTH:130")
+	if cols, _, err := m.CoreTerminalSize(key, "t1"); err != nil || cols != 130 {
+		t.Fatalf("CoreTerminalSize after the resize = %d, %v", cols, err)
+	}
+}
+
+func ptyStart(cmd *exec.Cmd, cols, rows uint16) (*os.File, error) {
+	return pty.StartWithSize(cmd, &pty.Winsize{Cols: cols, Rows: rows})
 }
