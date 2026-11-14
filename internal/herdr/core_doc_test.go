@@ -212,7 +212,7 @@ func TestMutationsOfACoreInstanceNeverReachTheTUI(t *testing.T) {
 		t.Fatalf("CloseTab err = %v, want ErrCoreNotRunning", err)
 	}
 	// What the core has no meaning for yet still fails loudly.
-	if _, err := m.ZoomPane("core/default", "t1", "toggle"); !errors.Is(err, ErrCoreUnsupported) {
-		t.Fatalf("ZoomPane err = %v", err)
+	if _, err := m.mutateAndProject("core/default", "pane.focus", map[string]any{"pane_id": "t1"}); !errors.Is(err, ErrCoreUnsupported) {
+		t.Fatalf("pane.focus err = %v", err)
 	}
 }

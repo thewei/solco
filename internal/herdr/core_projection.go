@@ -100,7 +100,9 @@ func (m *Manager) coreProjection(session string) (Projection, error) {
 	if err := coreCall(socket, "doc.get", map[string]any{"name": coreDocName}, &doc); err != nil {
 		doc = coreDocResult{}
 	}
-	return projectCore(list.Terminals, doc.Value), nil
+	projection := projectCore(list.Terminals, doc.Value)
+	m.applyCoreZoom(session, &projection)
+	return projection, nil
 }
 
 func (t coreTerminal) live() bool { return t.State == "" || t.State == "live" }
@@ -125,7 +127,7 @@ func (t coreTerminal) agentStatus() string {
 }
 
 func (t coreTerminal) paneLabel() string {
-	label := firstString(stringPtr(t.Name), stringPtr(t.Title))
+	label := firstString(stringPtr(t.Labels[coreTitleLabel]), stringPtr(t.Name), stringPtr(t.Title))
 	if label == "" && t.Foreground != nil {
 		label = t.Foreground.Name
 	}
@@ -164,6 +166,7 @@ type coreTabPlan struct {
 	spaceID, spaceLabel, spaceCWD string
 	tabID, tabLabel               string
 	panes                         []corePanePlan
+	splits                        []LayoutSplit
 }
 
 type corePanePlan struct {
@@ -194,7 +197,7 @@ func projectCore(terminals []coreTerminal, doc *coreDocument) Projection {
 						placed[address] = true
 						plan.panes = append(plan.panes, corePanePlan{address: address, rect: rect})
 					}
-				})
+				}, &plan.splits)
 				plans = append(plans, plan)
 			}
 		}
@@ -281,7 +284,12 @@ func tileUnplaced(plan *coreTabPlan) {
 // Rows and columns divide their extent by `size.weight` (default 1); a stack
 // shows its active (else first visible) child over the whole rectangle; mod,
 // context and agent blocks are not Panes here.
-func layoutCoreNode(node coreNode, rect LayoutRect, emit func(address string, rect LayoutRect)) {
+//
+// Each boundary between two neighbours of a row or column is one LayoutSplit:
+// its Rect is the whole container and its Ratio the boundary's place in it, so
+// the divider the UI draws lands on the cell where the two panes meet. splits
+// may be nil.
+func layoutCoreNode(node coreNode, rect LayoutRect, emit func(address string, rect LayoutRect), splits *[]LayoutSplit) {
 	if node.Hidden || rect.Width == 0 || rect.Height == 0 {
 		return
 	}
@@ -321,9 +329,18 @@ func layoutCoreNode(node coreNode, rect LayoutRect, emit func(address string, re
 			length := uint16(end+0.5) - start
 			child := child
 			if node.Type == "row" {
-				layoutCoreNode(child, LayoutRect{X: rect.X + start, Y: rect.Y, Width: length, Height: rect.Height}, emit)
+				layoutCoreNode(child, LayoutRect{X: rect.X + start, Y: rect.Y, Width: length, Height: rect.Height}, emit, splits)
 			} else {
-				layoutCoreNode(child, LayoutRect{X: rect.X, Y: rect.Y + start, Width: rect.Width, Height: length}, emit)
+				layoutCoreNode(child, LayoutRect{X: rect.X, Y: rect.Y + start, Width: rect.Width, Height: length}, emit, splits)
+			}
+			if splits != nil && i < len(kids)-1 {
+				direction := "right"
+				if node.Type == "column" {
+					direction = "down"
+				}
+				*splits = append(*splits, LayoutSplit{
+					ID: node.ID + ":" + strconv.Itoa(i), Direction: direction, Ratio: end / extent, Rect: rect,
+				})
 			}
 			offset = end
 		}
@@ -343,7 +360,7 @@ func layoutCoreNode(node coreNode, rect LayoutRect, emit func(address string, re
 			}
 		}
 		if shown != nil {
-			layoutCoreNode(*shown, rect, emit)
+			layoutCoreNode(*shown, rect, emit, splits)
 		}
 	}
 }
@@ -382,7 +399,7 @@ func buildCoreProjection(plans []coreTabPlan, live map[string]coreTerminal) Proj
 			ProjectID: plan.spaceID, TabID: plan.tabID,
 			Area:   LayoutRect{Width: coreLayoutWidth, Height: coreLayoutHeight},
 			Panes:  make([]LayoutPane, 0, len(plan.panes)),
-			Splits: []LayoutSplit{},
+			Splits: append([]LayoutSplit{}, plan.splits...),
 		}
 		statuses := make([]string, 0, len(plan.panes))
 		for _, p := range plan.panes {

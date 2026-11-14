@@ -142,8 +142,8 @@ func TestCoreInstanceRefusesHerdrOnlyCalls(t *testing.T) {
 	if !ref.Core || ref.IsRemote() || ref.Session != "core/default" {
 		t.Fatalf("ref = %+v", ref)
 	}
-	if _, err := m.ZoomPane("core/default", "t1", "toggle"); !errors.Is(err, ErrCoreUnsupported) {
-		t.Fatalf("ZoomPane err = %v, want ErrCoreUnsupported", err)
+	if err := m.ScrollPane("core/default", "t1", 0); !errors.Is(err, ErrCoreUnsupported) {
+		t.Fatalf("ScrollPane err = %v, want ErrCoreUnsupported", err)
 	}
 	if err := m.EnsureRunning("core/default"); !errors.Is(err, ErrCoreUnsupported) {
 		t.Fatalf("EnsureRunning err = %v", err)

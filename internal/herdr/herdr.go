@@ -79,6 +79,8 @@ type Manager struct {
 	coreFacts coreFactStore
 	// coreFinds remembers the find bar's current match per terminal (core_history.go).
 	coreFinds coreFindStore
+	// coreZoom is which Pane of each core Tab is maximized (core_panes.go).
+	coreZoom coreZoomStore
 }
 
 func NewManager() *Manager { return &Manager{} }

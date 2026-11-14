@@ -12,14 +12,17 @@ import (
 // the core can do: start or end a terminal (`terminal.run` / `terminal.kill`,
 // labelled `herdr.space` / `herdr.tab` as the Herdr app labels them) and edit
 // the shared `herdr-app` document (core_doc.go). A method with no core meaning
-// yet — resize, zoom, swap, move, rename of a Pane, agent release — still
-// returns ErrCoreUnsupported rather than approximating.
+// yet still returns ErrCoreUnsupported rather than approximating; resize, swap
+// and move are document edits, a Pane's title is a label, zoom is Solco's own
+// presentation state (core_panes.go).
 
 // coreMethods are the Herdr-shaped mutations the core form implements.
 var coreMethods = map[string]bool{
 	"workspace.create": true, "workspace.rename": true, "workspace.close": true, "workspace.move": true,
 	"tab.create": true, "tab.rename": true, "tab.close": true, "tab.move": true,
 	"pane.split": true, "pane.close": true,
+	"pane.resize": true, "pane.swap": true, "pane.move": true, "pane.rename": true,
+	"pane.zoom": true, "pane.release_agent": true,
 }
 
 func (m *Manager) coreMutate(session, method string, params map[string]any) (Projection, error) {
@@ -40,6 +43,27 @@ func (m *Manager) coreMutate(session, method string, params map[string]any) (Pro
 		focusTab, focusPane, err = coreCreateTab(socket, current, params)
 	case "pane.split":
 		focusTab, focusPane, err = coreSplitPane(socket, current, params)
+	case "pane.resize":
+		amount, _ := params["amount"].(float64)
+		err = coreResizePane(socket, current, paramString(params, "pane_id"), paramString(params, "direction"), amount)
+	case "pane.swap":
+		err = coreSwapPanes(socket, current, paramString(params, "source_pane_id"), paramString(params, "target_pane_id"))
+	case "pane.move":
+		dest, _ := params["destination"].(map[string]any)
+		focusTab, err = coreMovePane(socket, current, paramString(params, "pane_id"), dest)
+		focusPane = paramString(params, "pane_id")
+		if focus, _ := params["focus"].(bool); !focus {
+			focusTab, focusPane = "", ""
+		}
+	case "pane.rename":
+		label, _ := params["label"].(string)
+		err = coreRenamePane(socket, current, paramString(params, "pane_id"), label)
+	case "pane.zoom":
+		err = m.coreZoomPane(name, current, paramString(params, "pane_id"), paramString(params, "mode"))
+	case "pane.release_agent":
+		// A core keeps no Agent registry: what Solco can drop is its own hook
+		// fact. An Agent that still reports its status shows again.
+		m.NoteCoreHook(paramString(params, "pane_id"), "", "released")
 	case "pane.close":
 		err = coreClosePane(socket, current, paramString(params, "pane_id"))
 	case "tab.close":
