@@ -2,7 +2,7 @@ package nativeui
 
 /**
  * [INPUT]: 依赖 feedback_ui.go 的 feedbackState（broker 客户端与落点）、internal/feedback 的模型、solco_git_link.go 的 openInSolcoGit、script_actions.go 的 revealInFinder
- * [OUTPUT]: FeedbackBridge（`mygo.BindAs("feedback", …)`）——Snapshot（线程列表[可按 query 搜索] + 选中线程的时间线 + 一次性落点 + MCPBin：随 App 的 solco-hostd 路径，供「Connect an Agent」 + CanManage/RetentionDays）、Answer（可带 ContextRef：用户指给 Agent 的文件/文件夹/Skill）、PickContext（选择器候选）、End、DeleteThreads、Cleanup（dryRun 先数后删）、SetRetention、OpenProject
+ * [OUTPUT]: FeedbackBridge（`mygo.BindAs("feedback", …)`）——Snapshot（线程列表[可按 query 搜索] + 选中线程的时间线 + 一次性落点 + MCPBin：随 App 的 solco-hostd 路径，供「Connect an Agent」 + CanManage/RetentionDays）、Answer（可带 ContextRef：用户指给 Agent 的文件/文件夹/Skill）、PickContext（选择器候选）、End、Nav（页面报告当前线程，供标题栏「在浏览器中打开」；手机用它设原生标题栏）、DeleteThreads、Cleanup（dryRun 先数后删）、SetRetention、OpenProject；feedbackBack 事件（手机后退键叫页面回到列表）
  * [POS]: Feedback WebView 页（2026-11-09 决策）的唯一数据与命令口：全部读写走 broker 的回环 HTTP（线程/Ask 状态的唯一所有者在进程外），Solco 不缓存也不重算；broker 不在时返回 online=false 而不是错误；IO 在桥 goroutine 上，窗口线程只被借来读落点与发起 Solco Git 打开；日志不记问题、答案与路径
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -13,6 +13,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/thewei/solco/internal/feedback"
 	"github.com/thewei/solco/internal/hostd"
 	"github.com/thewei/solco/internal/solcogit"
@@ -20,6 +21,10 @@ import (
 
 // feedbackCallTimeout bounds one bridge call (a loopback read or write).
 const feedbackCallTimeout = 10 * time.Second
+
+// feedbackBack asks the page to leave its open thread for the list. The phone's bar sends it when Back is pressed
+// inside a thread; the desktop has no such bar and never sends it (the generated client still declares it).
+var feedbackBack = mygo.NewEvent[string]("feedback:back")
 
 // FeedbackBridge is the page's bound service.
 type FeedbackBridge struct{ shell *Shell }
@@ -140,6 +145,15 @@ func (b *FeedbackBridge) End(ctx context.Context, askID string) error {
 	return b.call(ctx, func(ctx context.Context, c *feedback.Client) error {
 		return c.End(ctx, askID)
 	})
+}
+
+// Nav is the page's report of the thread it shows ("" = the list) and its title. The desktop keeps the thread id for
+// the title bar's "open in browser" button; the phone's controller answers the same call by setting its native bar.
+func (b *FeedbackBridge) Nav(_ context.Context, thread, title string) error {
+	_ = title
+	s := b.shell
+	s.applyOnWindow(func() { s.feedback.current = thread })
+	return nil
 }
 
 // CancelQueued takes a phone-queued answer back for editing. The desktop sends at once and queues nothing, so this is

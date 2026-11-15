@@ -3,10 +3,13 @@ package nativeui
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/thewei/solco/internal/commandcenter"
 	"github.com/thewei/solco/internal/feedback"
 )
@@ -152,6 +155,52 @@ func TestFeedbackBridgeReadsAnswersAndDeliversFocusOnce(t *testing.T) {
 	// A thread the broker no longer has is not an error: the page falls back to the list.
 	if view, err := b.Snapshot(ctx, "th_gone", ""); err != nil || view.Detail != nil || view.Selected != "" {
 		t.Errorf("gone thread: %+v, %v", view, err)
+	}
+}
+
+func TestFeedbackTitleBarOffersTheBrowserOnlyWithAnAddress(t *testing.T) {
+	s, _ := feedbackShell(t)
+	s.router.Replace(routeFeedback)
+	spec, ok := s.routeHeader()
+	if !ok || spec.title != "Feedback" || spec.tools == nil {
+		t.Fatalf("the Feedback title bar carries the browser tool: %+v", spec)
+	}
+	if s.feedbackWebReady() {
+		t.Fatal("no web.json, no browser button")
+	}
+	dir := s.feedback.dir
+	write := func(body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, "web.json"), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		s.feedback.webAt = time.Time{} // the title bar re-reads at most every two seconds
+	}
+	write(`{"password":"pw"}`)
+	if s.feedbackWebReady() {
+		t.Fatal("a password without a public address has nothing to open")
+	}
+	write(`{"password":"pw","url":"https://fb.example.com"}`)
+	if !s.feedbackWebReady() {
+		t.Fatal("password + address: the button shows")
+	}
+	// Drawing it must not panic, with or without the address.
+	tester := ui.NewTester(func(c *ui.Context) { s.feedbackWebTool(c) }, 300, 60)
+	settleFrames(tester, 2)
+	write(`{}`)
+	if s.feedbackWebReady() {
+		t.Fatal("the button follows the file")
+	}
+}
+
+func TestFeedbackNavRemembersTheThreadTheTitleBarOpens(t *testing.T) {
+	s, _ := feedbackShell(t)
+	b := NewFeedbackBridge(s)
+	if err := b.Nav(context.Background(), "th_7", "Some title"); err != nil || s.feedback.current != "th_7" {
+		t.Fatalf("nav: %v current=%q", err, s.feedback.current)
+	}
+	if err := b.Nav(context.Background(), "", ""); err != nil || s.feedback.current != "" {
+		t.Fatalf("back to the list: %v current=%q", err, s.feedback.current)
 	}
 }
 

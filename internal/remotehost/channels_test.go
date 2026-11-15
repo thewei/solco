@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -78,6 +79,37 @@ func TestChannelCalledAtOnceWhenNoPhoneIsConnected(t *testing.T) {
 	}
 	if c.auth != "Bearer tok" {
 		t.Errorf("auth %q", c.auth)
+	}
+}
+
+func TestChannelEventCarriesTheWebLinkWithoutAPassword(t *testing.T) {
+	h, f := feedbackHarness(t)
+	f.detail.Asks = []*feedback.Ask{{ID: "a_1", ThreadID: "t_1"}}
+	c := newHookCatcher(t)
+	useChannel(h, c, time.Hour)
+	h.srv.opts.FeedbackWebURL = func() string { return "https://fb.example.com" }
+	h.srv.startFeedbackWatch()
+	defer h.srv.stopFeedbackWatch()
+	f.events <- askEvent
+	ev := c.waitFor(t, 1)[0]
+	if ev.WebURL != "https://fb.example.com/#ask=a_1&thread=t_1" || strings.Contains(ev.WebURL, "token") {
+		t.Fatalf("web link %q", ev.WebURL)
+	}
+	if ev.Link != "solco://feedback?ask=a_1&thread=t_1" {
+		t.Fatalf("the Solco link stays: %q", ev.Link)
+	}
+}
+
+func TestChannelEventHasNoWebLinkWithoutAnAddress(t *testing.T) {
+	h, f := feedbackHarness(t)
+	f.detail.Asks = []*feedback.Ask{{ID: "a_1", ThreadID: "t_1"}}
+	c := newHookCatcher(t)
+	useChannel(h, c, time.Hour)
+	h.srv.startFeedbackWatch()
+	defer h.srv.stopFeedbackWatch()
+	f.events <- askEvent
+	if ev := c.waitFor(t, 1)[0]; ev.WebURL != "" {
+		t.Fatalf("web link %q", ev.WebURL)
 	}
 }
 

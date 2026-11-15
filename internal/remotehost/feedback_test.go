@@ -201,6 +201,18 @@ func TestFeedbackSnapshotHidesTheMacPath(t *testing.T) {
 	}
 }
 
+func TestFeedbackSnapshotCarriesTheWebAddressWhenThereIsOne(t *testing.T) {
+	h, _ := feedbackHarness(t)
+	var snap feedback.Snapshot
+	if err := json.Unmarshal(bodyOf(t, h.get("/api/v3/feedback", h.token, nil)), &snap); err != nil || snap.WebURL != "" {
+		t.Fatalf("no address configured: %v %q", err, snap.WebURL)
+	}
+	h.srv.opts.FeedbackWebURL = func() string { return "https://fb.example.com" }
+	if err := json.Unmarshal(bodyOf(t, h.get("/api/v3/feedback", h.token, nil)), &snap); err != nil || snap.WebURL != "https://fb.example.com" {
+		t.Fatalf("the phone's \"open in browser\" needs the address: %v %q", err, snap.WebURL)
+	}
+}
+
 func TestFeedbackOfflineAndGoneThreadAreStatesNotErrors(t *testing.T) {
 	h, f := feedbackHarness(t)
 	var snap feedback.Snapshot

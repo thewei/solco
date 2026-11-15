@@ -37,8 +37,12 @@ type Broker struct {
 // UIAttached reports whether a Solco window is subscribed to the event stream.
 func (b *Broker) UIAttached() bool { return b.streams.Load() > 0 }
 
-// NewHandler returns the broker's http.Handler.
-func NewHandler(b *Broker) http.Handler {
+// NewHandler returns the broker's http.Handler: every route behind the loopback / token / no-Origin guard.
+func NewHandler(b *Broker) http.Handler { return b.guard(b.routes()) }
+
+// routes is the broker's route table without a guard. The loopback listener wraps it in guard; the web entry
+// (web.go) wraps a whitelist of it in its own token check and never exposes the rest.
+func (b *Broker) routes() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"ok": true, "version": b.Version})
@@ -128,7 +132,7 @@ func NewHandler(b *Broker) http.Handler {
 		replyErr(w, b.Store.SetRetentionDays(in.Days))
 	})
 	mux.HandleFunc("GET /v1/inbox/stream", b.handleStream)
-	return b.guard(mux)
+	return mux
 }
 
 func nonNil[T any](v []T) []T {

@@ -126,6 +126,9 @@ type Options struct {
 	// Feedback is the Feedback inbox's broker (GET /feedback, POST /feedback/asks/{id}/answer|end):
 	// nil = no such view and bootstrap does not advertise feedback. The broker is the state's only owner.
 	Feedback FeedbackSource
+	// FeedbackWebURL returns the Feedback web entry's public address (feedback.WebBaseURL), "" = none. It is read per
+	// use, so editing web.json needs no restart; nil = none.
+	FeedbackWebURL func() string
 	// Vault is the Solco Vault app's phone bridge (GET /vault, /vault/items, POST /vault/approvals/{id}/answer,
 	// /vault/reveal): nil = no such view and bootstrap does not advertise vault. The app is the state's only owner.
 	Vault VaultSource

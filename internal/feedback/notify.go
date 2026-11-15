@@ -74,13 +74,15 @@ func LoadWorkerConfig(dir string) (WorkerConfig, bool) {
 type WorkerNotifier struct {
 	Config WorkerConfig
 	Client *http.Client
+	// WebBase is the Feedback web entry's public address ("" = no browser button on the card).
+	WebBase string
 }
 
 func (w WorkerNotifier) Notify(ctx context.Context, n Notice) {
 	if len(n.Ask.Questions) == 0 {
 		return
 	}
-	body, _ := json.Marshal(map[string]string{
+	fields := map[string]string{
 		"event":   "question",
 		"title":   n.Thread.Title,
 		"text":    firstLine(n.Ask.Questions[0].Text),
@@ -88,7 +90,11 @@ func (w WorkerNotifier) Notify(ctx context.Context, n Notice) {
 		"agent":   n.Thread.Client,
 		"thread":  n.Thread.ID,
 		"item":    n.Ask.ID,
-	})
+	}
+	if link := WebLink(w.WebBase, n.Thread.ID, n.Ask.ID); link != "" {
+		fields["webUrl"] = link
+	}
+	body, _ := json.Marshal(fields)
 	cl := w.Client
 	if cl == nil {
 		cl = &http.Client{Timeout: 10 * time.Second}
@@ -133,7 +139,7 @@ type configNotifier struct{ dir string }
 func (c configNotifier) Notify(ctx context.Context, n Notice) {
 	LocalNotifier{}.Notify(ctx, n)
 	if cfg, ok := LoadWorkerConfig(c.dir); ok && !channelsConfigured(c.dir) {
-		WorkerNotifier{Config: cfg}.Notify(ctx, n)
+		WorkerNotifier{Config: cfg, WebBase: WebBaseURL(c.dir)}.Notify(ctx, n)
 	}
 }
 

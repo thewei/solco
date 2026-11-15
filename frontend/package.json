@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
-    "build:mobile": "vite build --config vite.mobile.config.ts"
+    "build:mobile": "vite build --config vite.mobile.config.ts",
+    "build:web": "vite build --config vite.web.config.ts && mkdir -p ../internal/feedback/web && gzip -9 -n -c dist-web/web.html > ../internal/feedback/web/index.html.gz"
   },
   "dependencies": {
     "@tanstack/react-virtual": "^3.14.24",

@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../icons";
-import { feedback, type Answer, type Ask, type ContextRef, type FeedbackView, type Question, type Thread, type ThreadSummary } from "../mygo";
+import { events, feedback, type Answer, type Ask, type ContextRef, type FeedbackView, type Question, type Thread, type ThreadSummary } from "../mygo";
 import { Markdown } from "../turn";
 import { ConnectDialog } from "./Connect";
 import { QuickReplies } from "./QuickReplies";
@@ -44,8 +44,16 @@ const GAP_MIN_MS = 10 * 60_000;
 
 const POLL_MS = 1500;
 const narrowQuery = window.matchMedia("(max-width: 700px)");
-/** The phone has no Mac path to hand out, so it never draws "Connect an Agent". */
-const isPhone = document.documentElement.dataset.host === "phone";
+const host = document.documentElement.dataset.host;
+const isPhone = host === "phone";
+/**
+ * The phone app's native bar owns the thread title and Back (2026-11-15): the page reports which thread is open and
+ * goes back to its list on the host's `feedback:back`, and draws neither itself. A phone-sized browser (`data-shell="web"`)
+ * has no such bar, so it keeps both.
+ */
+const hostBar = isPhone && document.documentElement.dataset.shell !== "web";
+/** The phone and the browser have no Mac path to hand out, so they never draw "Connect an Agent". */
+const noMac = isPhone || host === "web";
 
 type ProjectCount = { name: string; count: number; waiting: number };
 
@@ -278,6 +286,17 @@ export function FeedbackPage() {
   }, [threads, activeLens]);
   const visible = threads.filter((t) => (activeLens === "all" || t.waiting > 0) && (!project || t.project === project));
   const current = view?.selected && view.detail ? view.detail : null;
+  // Tell the host which thread the user is looking at: the phone's bar shows its title, the desktop's "open in browser"
+  // button opens it. On a narrow screen that is only while the thread screen is up. Fire and forget: a host without a
+  // use for it answers nothing.
+  const shown = current && (!narrow || screen === "thread") ? current : null;
+  const shownId = shown?.id ?? "";
+  const shownTitle = shown?.title ?? "";
+  useEffect(() => {
+    feedback.nav(shownId, shownTitle).catch(() => undefined);
+  }, [shownId, shownTitle]);
+  // The phone bar's Back: leave the thread for the list first (the host leaves the screen only from the list).
+  useEffect(() => events.feedbackBack.on(() => setScreen("list")), []);
   // With nothing chosen yet, the first visible thread is the one shown.
   useEffect(() => {
     if (!view?.online || selected || !visible.length || narrow) return;
@@ -396,7 +415,7 @@ export function FeedbackPage() {
           </button>
         </div>
       )}
-      {!isPhone && !picking && (
+      {!noMac && !picking && (
         <div className="fb-foot">
           <button className="fb-connect" onClick={() => setConnect(true)}>
             <Icon name="plus" size={14} />
@@ -417,7 +436,8 @@ export function FeedbackPage() {
       canPick={view.canPick}
       onDelete={(id) => removeThreads([id])}
       flash={flash}
-      onBack={narrow ? () => setScreen("list") : undefined}
+      onBack={narrow && !hostBar ? () => setScreen("list") : undefined}
+      hideTitle={hostBar}
       onChanged={pull}
       onError={setError}
     />
@@ -448,7 +468,7 @@ export function FeedbackPage() {
         </div>
       )}
       {view.online && threads.length === 0 ? (
-        <Empty onConnect={isPhone ? undefined : () => setConnect(true)} />
+        <Empty onConnect={noMac ? undefined : () => setConnect(true)} />
       ) : narrow ? (
         screen === "thread" && current ? detail : list
       ) : (
@@ -600,10 +620,12 @@ function ThreadView(props: {
   onDelete: (id: string) => void;
   flash: { ask: string; n: number } | null;
   onBack?: () => void;
+  /** The host's bar already shows the title (the phone app): keep the row's spacing, draw no words. */
+  hideTitle?: boolean;
   onChanged: () => void;
   onError: (m: string) => void;
 }) {
-  const { thread, online, canOpenGit, canManage, canPick, onDelete, flash, onBack, onChanged, onError } = props;
+  const { thread, online, canOpenGit, canManage, canPick, onDelete, flash, onBack, hideTitle, onChanged, onError } = props;
   const asks = (thread.asks ?? []).filter((a): a is Ask => !!a);
   const scroller = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState(false);
@@ -695,7 +717,7 @@ function ThreadView(props: {
               </span>
             </button>
           )}
-          <div className="fb-title">{thread.title}</div>
+          <div className="fb-title">{hideTitle ? null : thread.title}</div>
           {isPhone && (
             <button className={`fb-more${details ? " open" : ""}`} aria-label="Thread details" aria-expanded={details} onClick={toggleDetails}>
               <Icon name="down" size={14} />

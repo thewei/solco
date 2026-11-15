@@ -1993,6 +1993,13 @@ export const feedback = {
     return call("feedback.End", askID);
   },
   /**
+   * Nav is the page's report of the thread it shows ("" = the list) and its title. The desktop keeps the thread id for
+   * the title bar's "open in browser" button; the phone's controller answers the same call by setting its native bar.
+   */
+  nav(thread: string, title: string): Promise<void> {
+    return call("feedback.Nav", thread, title);
+  },
+  /**
    * OpenProject hands a thread's project folder to Solco Git ("git") or shows
    * it in Finder ("finder"). The folder comes from the broker's own record of
    * the thread, never from the page.
@@ -2058,4 +2065,9 @@ export const events = {
    * bound one, so the id is always one the current chat lists.
    */
   chatSubagentOpen: event<string>("chat:subagent-open"),
+  /**
+   * feedbackBack asks the page to leave its open thread for the list. The phone's bar sends it when Back is pressed
+   * inside a thread; the desktop has no such bar and never sends it (the generated client still declares it).
+   */
+  feedbackBack: event<string>("feedback:back"),
 } as const;

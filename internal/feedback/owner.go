@@ -140,12 +140,17 @@ func serve(ctx context.Context, o Options, log *slog.Logger) error {
 
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(ln) }()
+	// The web entry (web.go) is opened by whoever owns the broker, and only once web.json holds a password.
+	web := newWebServer(b, o.Dir, log)
+	web.ensure()
+	defer web.close()
 	tick := time.NewTicker(15 * time.Second)
 	defer tick.Stop()
 	for {
 		select {
 		case <-tick.C:
 			store.Tick()
+			web.ensure()
 		case <-ctx.Done():
 			sctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()

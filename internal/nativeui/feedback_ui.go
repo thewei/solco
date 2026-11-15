@@ -2,7 +2,7 @@ package nativeui
 
 /**
  * [INPUT]: 依赖 internal/feedback 的 Client（回环 broker 的唯一读写口）与 Event、mygo.NewNotification、window_actions.go 的 activateWindow、window lane（applyOnWindow）
- * [OUTPUT]: 对外提供 WithFeedback（生产接线）、routeFeedback（/feedback）、Shell.openFeedback（通知/深链/Command Center 的唯一落点）、feedbackNotificationID/parseFeedbackNotificationID、parseFeedbackURL（solco://feedback?thread=&item=）、Shell.startFeedbackWatch（订阅 broker 事件流 → 系统通知）、Shell.feedbackAvailable
+ * [OUTPUT]: 对外提供 feedbackWebTool/openFeedbackWeb（标题栏「在浏览器中打开」：web.json 有口令与外网地址才出现，带口令片段免登录打开当前线程）、WithFeedback（生产接线）、routeFeedback（/feedback）、Shell.openFeedback（通知/深链/Command Center 的唯一落点）、feedbackNotificationID/parseFeedbackNotificationID、parseFeedbackURL（solco://feedback?thread=&item=）、Shell.startFeedbackWatch（订阅 broker 事件流 → 系统通知）、Shell.feedbackAvailable
  * [POS]: Feedback 收件箱（2026-11-09 决策）的桌面一半：只是路由、通知与 WebView 页的宿主，数据与状态全在 broker（进程外、flock 单主）；通知与深链只带 id（thread/item），不带问题正文以外的任何东西——正文只进系统通知本身，从不进日志
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -33,6 +33,13 @@ const (
 // the page's WebView and the one outstanding "land here" request.
 type feedbackState struct {
 	client *feedback.Client
+	// dir is the broker's data directory (web.json lives there); current is the thread the page reports it shows
+	// ("" = the list), which the title bar's "open in browser" button opens. webAt/web cache the web.json read the
+	// title bar needs every frame. Window lane only.
+	dir     string
+	current string
+	webAt   time.Time
+	web     bool
 	// webview is the page's embedded WebView; broken latches a failed creation.
 	webview *mygo.WebView
 	broken  bool
@@ -62,6 +69,7 @@ func WithFeedback(dir string) ShellOption {
 	return func(s *Shell) {
 		if dir != "" {
 			s.feedback.client = feedback.NewClient(dir)
+			s.feedback.dir = dir
 		}
 	}
 }
@@ -365,4 +373,40 @@ func (s *Shell) feedbackCommandActions() []commandcenter.Action {
 		})
 	}
 	return actions
+}
+
+// feedbackWebReady reports whether the web entry has a public address to open. web.json is read at most every
+// two seconds: the title bar asks on every frame. Window lane only.
+func (s *Shell) feedbackWebReady() bool {
+	st := &s.feedback
+	if st.dir == "" {
+		return false
+	}
+	if time.Since(st.webAt) > 2*time.Second {
+		cfg, ok := feedback.LoadWebConfig(st.dir)
+		st.web, st.webAt = ok && cfg.URL != "", time.Now()
+	}
+	return st.web
+}
+
+// openFeedbackWeb opens the thread the page shows (the list when none) in the user's browser, signed in: the link
+// carries the password in its fragment, which only that browser sees. Window lane only.
+func (s *Shell) openFeedbackWeb() {
+	cfg, ok := feedback.LoadWebConfig(s.feedback.dir)
+	if !ok || cfg.URL == "" {
+		return
+	}
+	target := feedback.WebOpenURL(cfg, s.feedback.current, "")
+	go func() { _ = mygo.Shell.OpenExternal(target) }()
+}
+
+// feedbackWebTool is the title bar's "open in browser" button on /feedback (2026-11-15).
+func (s *Shell) feedbackWebTool(c *ui.Context) {
+	if !s.feedbackWebReady() {
+		return
+	}
+	k := gorexColorsOf(c.Theme().Dark)
+	if gorexIconButton(c, k, iconOpen, "Open in Browser", "Open this thread in your browser", false, gorexIconBtn, gorexIconGlyph).Clicked() {
+		s.openFeedbackWeb()
+	}
 }

@@ -45,15 +45,16 @@ func NewServer(userDataDir, version string) func() (Host, error) {
 	return func() (Host, error) {
 		host, _ := os.Hostname()
 		srv, err := remotehost.New(remotehost.Options{
-			Config:        remotehost.Config{Mode: remotehost.ModeOff},
-			Dir:           RemoteDir(userDataDir),
-			Backend:       remotehost.NewManagerBackend(herdr.NewManager()),
-			PersonalAgent: newPluginSeam(),
-			Feedback:      feedback.NewClient(feedback.Dir(userDataDir)),
-			Vault:         vaultlink.New(""),
-			Channels:      func() ([]notifyhook.Target, time.Duration) { return notifyhook.Load(userDataDir) },
-			HostName:      host,
-			Version:       version,
+			Config:         remotehost.Config{Mode: remotehost.ModeOff},
+			Dir:            RemoteDir(userDataDir),
+			Backend:        remotehost.NewManagerBackend(herdr.NewManager()),
+			PersonalAgent:  newPluginSeam(),
+			Feedback:       feedback.NewClient(feedback.Dir(userDataDir)),
+			FeedbackWebURL: func() string { return feedback.WebBaseURL(feedback.Dir(userDataDir)) },
+			Vault:          vaultlink.New(""),
+			Channels:       func() ([]notifyhook.Target, time.Duration) { return notifyhook.Load(userDataDir) },
+			HostName:       host,
+			Version:        version,
 		})
 		if err != nil {
 			return nil, err

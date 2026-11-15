@@ -56,7 +56,7 @@ func (s *Shell) routeHeader() (routeHeaderSpec, bool) {
 	case path == routeAssistants:
 		return routeHeaderSpec{title: "Assistants"}, true
 	case path == routeFeedback:
-		return routeHeaderSpec{title: "Feedback"}, true
+		return routeHeaderSpec{title: "Feedback", tools: s.feedbackWebTool}, true
 	case strings.HasPrefix(path, "/inspector/"):
 		return s.inspectorRouteHeader(strings.TrimPrefix(path, "/inspector/")), true
 	case path == "/chat":

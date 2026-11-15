@@ -1,0 +1,69 @@
+/* The browser entry's sign-in card (Feedback web entry, 2026-11-15). Only the role tokens of tokens.generated.css and the
+   ink ramp of theme.css; the Feedback page itself is feedback.css. */
+
+.wl {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--content);
+  color: var(--text);
+  font-family: var(--ff-ui, system-ui, sans-serif);
+}
+
+.wl-card {
+  width: min(360px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.wl-card h1 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 500;
+}
+
+.wl-card p {
+  margin: 0 0 4px;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.wl-card input {
+  font: inherit;
+  font-size: 16px; /* 16px keeps iOS Safari from zooming the field on focus */
+  padding: 10px 12px;
+  border-radius: var(--r-control);
+  border: 1px solid var(--border-subtle);
+  background: var(--panel);
+  color: var(--text);
+}
+
+.wl-card input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.wl-card button {
+  font: inherit;
+  font-weight: 500;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  color: var(--accent-contrast);
+  cursor: pointer;
+}
+
+.wl-card button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.wl-err {
+  color: var(--danger);
+  font-size: 13px;
+}

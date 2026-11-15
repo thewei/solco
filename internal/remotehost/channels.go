@@ -150,6 +150,9 @@ func (s *Server) channelEventForAsk(ctx context.Context, e feedback.Event) notif
 		Text: notifyhook.Words(e.Preview, feedbackPreviewMax), Project: project, Agent: client,
 		Thread: e.ThreadID, Item: e.AskID, Link: feedbackLink(e.ThreadID, e.AskID),
 	}
+	if s.opts.FeedbackWebURL != nil {
+		ev.WebURL = feedback.WebLink(s.opts.FeedbackWebURL(), e.ThreadID, e.AskID)
+	}
 	if snap, err := feedback.ReadSnapshot(ctx, s.opts.Feedback, e.ThreadID); err == nil && snap.Detail != nil {
 		for _, a := range snap.Detail.Asks {
 			if a.ID == e.AskID {

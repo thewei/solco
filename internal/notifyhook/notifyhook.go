@@ -50,6 +50,9 @@ type Event struct {
 	Item    string `json:"item,omitempty"`
 	// Link is the solco:// deep link the phone opens.
 	Link string `json:"link,omitempty"`
+	// WebURL is the thread in the Feedback web entry (the user's own address, never with a password): a second
+	// button on the Feishu card for a browser that is not Solco. Empty when the entry has no public address.
+	WebURL string `json:"webUrl,omitempty"`
 }
 
 // Target is one enabled channel with its secrets.

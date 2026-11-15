@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/thewei/solco/internal/app"
 	"github.com/thewei/solco/internal/chatattach"
+	"github.com/thewei/solco/internal/feedback"
 	"github.com/thewei/solco/internal/herdr"
 	"github.com/thewei/solco/internal/history"
 	"github.com/thewei/solco/internal/hostd"
@@ -121,6 +122,7 @@ func (s *Shell) remoteServer() *remotehost.Server {
 		Usage:            s.hostUsage,
 		Automations:      s.hostAutomations,
 		Feedback:         feedbackSource,
+		FeedbackWebURL:   func() string { return feedback.WebBaseURL(feedback.Dir(userDataDir)) },
 		Vault:            vaultlink.New(""),
 		Channels:         func() ([]notifyhook.Target, time.Duration) { return notifyhook.Load(userDataDir) },
 		AutomationsAdmin: s.hostAutomationsAdmin(),

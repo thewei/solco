@@ -57,10 +57,10 @@ func (s *Server) handleFeedback(w http.ResponseWriter, r *http.Request, dev Devi
 	if snap.Detail != nil {
 		s.markFeedbackSeen(snap.Detail.ID)
 		// The phone never sees a Mac path: the project is its display name, and "open project" stays on the desktop.
-		d := *snap.Detail
-		d.ProjectKey, d.ProjectRoot, d.CallerInfo = "", "", ""
-		d.Asks = stripContextPaths(d.Asks)
-		snap.Detail = &d
+		snap = snap.Redacted()
+	}
+	if s.opts.FeedbackWebURL != nil {
+		snap.WebURL = s.opts.FeedbackWebURL()
 	}
 	slog.Info("remote host feedback", "device", dev.ID, "threads", len(snap.Threads), "waiting", snap.Waiting)
 	writeJSON(w, http.StatusOK, snap)
@@ -91,23 +91,6 @@ func (s *Server) handleFeedbackEnd(w http.ResponseWriter, r *http.Request, dev D
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), feedbackCallTimeout)
 	defer cancel()
 	s.finishFeedback(w, dev, "end", s.opts.Feedback.End(ctx, r.PathValue("id")))
-}
-
-// stripContextPaths copies the asks without the absolute path of each context reference: a phone sees what the user
-// picked (kind + name), never where it lives on the Mac.
-func stripContextPaths(asks []*feedback.Ask) []*feedback.Ask {
-	out := make([]*feedback.Ask, len(asks))
-	for i, a := range asks {
-		c := *a
-		if len(a.Context) > 0 {
-			c.Context = make([]feedback.ContextRef, len(a.Context))
-			for j, ref := range a.Context {
-				c.Context[j] = feedback.ContextRef{Kind: ref.Kind, Name: ref.Name}
-			}
-		}
-		out[i] = &c
-	}
-	return out
 }
 
 // handleFeedbackContext answers GET /api/v3/feedback/context?thread=&kind=files|skills&q=: the picker's rows for the
