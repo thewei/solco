@@ -295,6 +295,12 @@ func translateEvent(e helperipc.Event) (platform.Event, bool) {
 			return platform.Event{}, false
 		}
 		return platform.Event{Kind: platform.EventDisplaysChanged, Displays: d.Displays}, true
+	case helperipc.EventAppFront:
+		var f helperipc.FrontApp
+		if json.Unmarshal(e.Data, &f) != nil || f.BundleID == "" {
+			return platform.Event{}, false
+		}
+		return platform.Event{Kind: platform.EventFrontApp, BundleID: f.BundleID}, true
 	case helperipc.EventCaptureStopped:
 		var s helperipc.CaptureStopped
 		if json.Unmarshal(e.Data, &s) != nil {
@@ -342,6 +348,8 @@ func translateError(pe *helperipc.ProtocolError) *protocol.Error {
 		return &protocol.Error{Code: protocol.CodeAppOpenFailed, Message: pe.Message}
 	case helperipc.CodeFitUnavailable:
 		return &protocol.Error{Code: protocol.CodeFitUnavailable}
+	case helperipc.CodeStageUnavailable:
+		return &protocol.Error{Code: protocol.CodeStageUnavailable}
 	case helperipc.CodeMenuUnavailable:
 		return &protocol.Error{Code: protocol.CodeMenuUnavailable}
 	case helperipc.CodeMenuItemUnavailable:

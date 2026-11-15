@@ -44,6 +44,7 @@ const (
 	CodeAppOpenFailed       ErrorCode = "app_open_failed"       // the application did not show a window in time
 	CodeWindowsUnavailable  ErrorCode = "windows_unavailable"   // this backend has no window mode
 	CodeFitUnavailable      ErrorCode = "fit_unavailable"       // the window cannot be resized (full screen, fixed size, no Accessibility)
+	CodeStageUnavailable    ErrorCode = "stage_unavailable"     // the Mac cannot make the Stage (never sent to the phone: the fit falls back to a real screen)
 	CodeMenuUnavailable     ErrorCode = "menu_unavailable"      // the app's menu bar cannot be read (no Accessibility, no menu bar)
 	CodeMenuItemUnavailable ErrorCode = "menu_item_unavailable" // the item is disabled, opens a submenu, or the menu changed
 	CodeInternal            ErrorCode = "internal"
@@ -90,7 +91,14 @@ type DisplayInfo struct {
 	PixelHeight int     `json:"pixelHeight"`
 	Scale       float64 `json:"scale"`
 	IsMain      bool    `json:"isMain"`
+	// Stage: the Mac's Stage, a virtual display of the helper's own (2026-11-15), not one of its real screens. The
+	// entry with ID StageDisplayID is the offer of it (nothing exists until it is picked); once it exists it is listed
+	// under its real id with this flag.
+	Stage bool `json:"stage,omitempty"`
 }
+
+// StageDisplayID is the id of the Stage's entry in the display list while the Stage does not exist yet.
+const StageDisplayID = "stage"
 
 // CaptureConfig starts one capture generation. CaptureID tags every frame of the generation so
 // frames still in flight after a restart are recognised and dropped.

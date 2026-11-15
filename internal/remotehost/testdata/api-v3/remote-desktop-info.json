@@ -13,6 +13,8 @@
     "high"
   ],
   "capabilities": {
-    "windows": true
+    "windows": true,
+    "stage": true,
+    "clipboardMedia": true
   }
 }

@@ -100,11 +100,74 @@ type Windows interface {
 	WindowThumbnail(ctx context.Context, windowID string, maxWidth int) (string, error)
 }
 
+// FitOptions says where a window is fitted.
+type FitOptions struct {
+	// Stage puts the window on the Stage (a phone-shaped virtual display only the helper owns).
+	Stage bool
+	// StageWidth is the logical width wanted on the Stage with the phone's proportions (0 = the phone's own width);
+	// the app's minimum width may raise it.
+	StageWidth float64
+}
+
+// FitResult is what the app allowed. Clamped: it needed more room than asked. OnStage: the window sits on the Stage.
+type FitResult struct {
+	Applied protocol.Rect
+	Clamped bool
+	OnStage bool
+}
+
+// Why a clipboard transfer to or from the Mac's clipboard failed (stable, never content).
+var (
+	ErrClipboardEmpty = errors.New("clipboard holds no such thing")
+	ErrTooLarge       = errors.New("clipboard content too large")
+	ErrBadContent     = errors.New("not an image the Mac can read")
+)
+
+// MediaExport is what ExportClipboardMedia wrote: the file, its name (the user's content, never logged), size and type.
+type MediaExport struct {
+	Kind string
+	Path string
+	Name string
+	Size int64
+	Mime string
+}
+
+// ClipboardMedia is the optional capability of a Capturer to move clipboard images and files between the Mac's clipboard
+// and files on disk (2026-11-15). Only ever on the phone's explicit request; the contents are never read otherwise.
+type ClipboardMedia interface {
+	// SetClipboardMedia puts the file at path on the Mac's clipboard: as an image (ErrBadContent when it is not one the
+	// Mac reads) or as a file reference.
+	SetClipboardMedia(ctx context.Context, kind, path string) error
+	// ExportClipboardMedia writes the clipboard's image (as PNG) or its first file into dir. ErrClipboardEmpty when there
+	// is none, ErrTooLarge over maxBytes.
+	ExportClipboardMedia(ctx context.Context, kind, dir string, maxBytes int64) (MediaExport, error)
+}
+
+// MediaSupport is the optional capability of a Backend to say, without opening a helper, that its capturers are ClipboardMedia.
+type MediaSupport interface {
+	ClipboardMediaSupported() bool
+}
+
+// StageSupport is the optional capability of a Backend to say, without opening a helper, that it can make the Stage.
+type StageSupport interface {
+	StageSupported() bool
+}
+
+// StageDisplayer is the optional capability of a Capturer to show the Stage as a whole display: EnsureStage makes it
+// (or finds the live one) and keeps it until ReleaseStage or the end of the helper; the answer is the Stage as a
+// display, with its real id, in the same coordinates as Displays. A refusal is `stage_unavailable`.
+type StageDisplayer interface {
+	EnsureStage(ctx context.Context) (protocol.DisplayInfo, error)
+	ReleaseStage(ctx context.Context) error
+}
+
 // WindowFitter is the optional capability of a Capturer that can resize a window to the phone's screen and
 // give it back. Restore is idempotent and never overwrites a frame the user changed after the fit.
 type WindowFitter interface {
-	// FitWindow resizes the window to w×h points and reports what the app allowed.
-	FitWindow(ctx context.Context, windowID string, w, h float64) (applied protocol.Rect, clamped bool, err error)
+	// FitWindow resizes the window to w×h points and reports what the app allowed. With opt.Stage the window is put
+	// on the Stage instead of being resized on its own screen; a Mac that cannot make the Stage answers
+	// `stage_unavailable` and changes nothing, and the caller asks again without it.
+	FitWindow(ctx context.Context, windowID string, w, h float64, opt FitOptions) (FitResult, error)
 	// RestoreWindow puts the window back; the outcome is restored, skipped, gone or none (nothing journaled).
 	RestoreWindow(ctx context.Context, windowID string) (protocol.RestoreOutcome, error)
 }
@@ -153,6 +216,8 @@ const (
 	EventWindowGeometry
 	// EventWindowGone: the captured window left (closed, app quit, minimized, hidden); WindowID and GoneReason say which and why.
 	EventWindowGone
+	// EventFrontApp: another app came to the front; BundleID is all that is said of it.
+	EventFrontApp
 )
 
 // Event is an asynchronous backend notification.
@@ -164,6 +229,7 @@ type Event struct {
 	Geometry   *protocol.WindowGeometry
 	WindowID   string
 	GoneReason protocol.WindowGoneReason
+	BundleID   string
 }
 
 // Input injects pointer and keyboard events. Pointer positions are global points; Key takes W3C

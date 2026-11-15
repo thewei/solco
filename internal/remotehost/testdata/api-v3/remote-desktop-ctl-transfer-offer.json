@@ -1,0 +1,8 @@
+{
+  "type": "transfer.offer",
+  "id": "m1",
+  "kind": "file",
+  "size": 2048,
+  "name": "notes.txt",
+  "mime": "text/plain"
+}

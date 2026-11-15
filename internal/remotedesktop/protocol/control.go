@@ -159,6 +159,8 @@ type TargetSelect struct {
 type QualitySet struct {
 	Type string `json:"type"`
 	Tier Tier   `json:"tier"`
+	// FPS is the frame rate, 30 or 60; absent or 0 leaves it as it is (a phone that predates it never sends it).
+	FPS int `json:"fps,omitempty"`
 }
 
 // CursorSet shows or hides the Mac's pointer in the video (the phone draws its own in trackpad mode).
@@ -257,6 +259,11 @@ func Marshal(msg any) ([]byte, error) {
 	case ClipboardText:
 		m.Type = TypeClipboardText
 		return json.Marshal(m)
+	case TransferOffer:
+		m.Type = TypeTransferOffer
+		return json.Marshal(m)
+	case TransferNote: // the caller names its kind (ready, ack, end, done, refused, cancel)
+		return json.Marshal(m)
 	case ErrorMsg:
 		m.Type = TypeError
 		return json.Marshal(m)
@@ -316,6 +323,9 @@ func Decode(data []byte) (any, error) {
 	if err := json.Unmarshal(data, &env); err != nil {
 		return nil, Errf(CodeBadRequest, "not json")
 	}
+	if msg, ok, err := decodeTransfer(env.Type, data); ok {
+		return msg, err
+	}
 	var target any
 	switch env.Type {
 	case TypePointerMove:
@@ -347,7 +357,11 @@ func Decode(data []byte) (any, error) {
 	case TypeTargetSelect:
 		target = &TargetSelect{}
 	case TypeWindowFit:
-		target = &WindowFit{}
+		var fit WindowFit
+		if err := json.Unmarshal(data, &fit); err != nil || !fit.StageWidthValid() {
+			return nil, Errf(CodeBadRequest, "malformed %s", env.Type)
+		}
+		return &fit, nil
 	case TypeMenuInvoke:
 		var inv MenuInvoke
 		if err := json.Unmarshal(data, &inv); err != nil || !inv.Valid() {

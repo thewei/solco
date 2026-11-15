@@ -1,0 +1,5 @@
+{
+  "type": "transfer.refused",
+  "id": "t1",
+  "reason": "too_large"
+}

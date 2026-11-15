@@ -34,8 +34,14 @@ func (s *Session) handle(data []byte) {
 		go s.selectDisplay(m.DisplayID)
 	case *protocol.TargetSelect:
 		go s.selectTarget(m.Kind, m.ID)
+	case *protocol.TransferOffer:
+		go s.transferSend(*m)
+	case *protocol.TransferPull:
+		go s.transferPull(m.Kind)
+	case *protocol.TransferNote:
+		s.handleTransferNote(m)
 	case *protocol.WindowFit:
-		go s.fitWindow(m.Viewport)
+		go s.fitWindow(m.Viewport, m.StageWidth)
 	case *protocol.MenuInvoke:
 		go s.invokeMenu(m.Path)
 	case *protocol.BundleRef:
@@ -43,7 +49,7 @@ func (s *Session) handle(data []byte) {
 	case *protocol.ThumbGet:
 		go s.sendThumb(m)
 	case *protocol.QualitySet:
-		go s.setTier(m.Tier)
+		go s.setQuality(m.Tier, m.FPS)
 	case *protocol.CursorSet:
 		go s.setCursor(m.Visible)
 	case *protocol.PrivacySet:
@@ -321,6 +327,13 @@ func (s *Session) selectDisplay(id string) {
 	}
 	all := s.state.Displays
 	s.mu.Unlock()
+	if target.Stage { // the offer or the live Stage: have the helper hold it (before a fitted window is given back), under its real id
+		var err error
+		if target, all, err = s.makeStage(s.ctx, all); err != nil {
+			s.sendError(protocol.CodeOf(err), "")
+			return
+		}
+	}
 	s.leaveWindow("")
 	s.claimPending("")
 	s.mu.Lock()
@@ -332,20 +345,24 @@ func (s *Session) selectDisplay(id string) {
 	s.mu.Unlock()
 	s.releaseAll("display_switch") // a button held on the old display must not follow the pointer
 	s.restartAndAnnounce()
+	s.letStageGoUnlessShown()
 }
 
 // setTier changes the quality tier (new resolution = new capture generation).
-func (s *Session) setTier(t protocol.Tier) {
-	if !t.Valid() {
+func (s *Session) setQuality(t protocol.Tier, fps int) {
+	if !t.Valid() || !protocol.ValidFPS(fps) {
 		s.sendError(protocol.CodeBadRequest, "tier")
 		return
 	}
 	s.mu.Lock()
-	if s.cfg.Tier == t {
+	if fps == 0 {
+		fps = s.fps
+	}
+	if s.cfg.Tier == t && s.fps == fps {
 		s.mu.Unlock()
 		return
 	}
-	s.cfg.Tier = t
+	s.cfg.Tier, s.fps = t, fps
 	s.setDisplayLocked(s.display, s.state.Displays)
 	s.mu.Unlock()
 	s.restartAndAnnounce()
@@ -371,4 +388,19 @@ func (s *Session) restartAndAnnounce() {
 		return
 	}
 	s.sendState()
+}
+
+func (s *Session) handleTransferNote(n *protocol.TransferNote) {
+	switch n.Type {
+	case protocol.TypeTransferEnd:
+		s.transferEnd(*n)
+	case protocol.TypeTransferReady:
+		s.transferReady(*n)
+	case protocol.TypeTransferAck:
+		s.transferAck(*n)
+	case protocol.TypeTransferDone:
+		s.transferDone(*n)
+	case protocol.TypeTransferCancel:
+		s.transferCancel(*n)
+	}
 }

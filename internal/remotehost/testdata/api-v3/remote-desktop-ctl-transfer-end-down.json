@@ -1,0 +1,5 @@
+{
+  "type": "transfer.end",
+  "id": "m1",
+  "bytes": 2048
+}

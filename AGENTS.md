@@ -149,6 +149,7 @@ The user-approved decisions behind the rules above are kept word for word in `do
 - 2026-11-14 · Solco Git: workspaces reorder by dragging
 - 2026-11-14 · herdr-core becomes the default runtime; Herdr TUI is the second form
 - 2026-11-14 · Solco Git: search and Refresh move to the band, smaller card corners, an unframed Viewed
+- 2026-11-15 · Remote Desktop: the Stage (a phone-shaped virtual display) and five follow-ups (amends the virtual-display non-goal)
 - 2026-11-15 · Solco Feedback: an external web page, a second Feishu button, and the app bar owned by the phone
 
 ## Git safety

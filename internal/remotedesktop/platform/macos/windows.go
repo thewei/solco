@@ -14,8 +14,16 @@ func (b *Backend) WindowsSupported() bool {
 	return ok
 }
 
+// StageSupported: a usable helper may be able to make the Stage; whether this macOS lets it is only known when asked,
+// and a refusal falls back to fitting on a real screen.
+func (b *Backend) StageSupported() bool {
+	ok, _ := b.Available()
+	return ok
+}
+
 var (
 	_ platform.WindowSupport   = (*Backend)(nil)
+	_ platform.StageSupport    = (*Backend)(nil)
 	_ platform.Windows         = (*capturer)(nil)
 	_ platform.WindowFitter    = (*capturer)(nil)
 	_ platform.WindowMenu      = (*capturer)(nil)
@@ -78,12 +86,27 @@ func (c *capturer) WindowThumbnail(ctx context.Context, windowID string, maxWidt
 
 // FitWindow resizes the window to w×h points; the helper journals the original frame first and reads the
 // result back, so a refusing app shows as clamped (or fit_unavailable) rather than as success.
-func (c *capturer) FitWindow(ctx context.Context, windowID string, w, h float64) (protocol.Rect, bool, error) {
+func (c *capturer) FitWindow(ctx context.Context, windowID string, w, h float64, opt platform.FitOptions) (platform.FitResult, error) {
 	var out helperipc.FitResult
-	if err := c.conn.Call(ctx, helperipc.OpWindowFit, helperipc.FitArgs{WindowID: windowID, Width: w, Height: h}, &out); err != nil {
-		return protocol.Rect{}, false, asProtocolErr(err)
+	args := helperipc.FitArgs{WindowID: windowID, Width: w, Height: h, Stage: opt.Stage, StageWidth: opt.StageWidth}
+	if err := c.conn.Call(ctx, helperipc.OpWindowFit, args, &out); err != nil {
+		return platform.FitResult{}, asProtocolErr(err)
 	}
-	return out.Applied, out.Clamped, nil
+	return platform.FitResult{Applied: out.Applied, Clamped: out.Clamped, OnStage: out.OnStage}, nil
+}
+
+// EnsureStage makes the Stage and holds it for as long as a session looks at it as a display.
+func (c *capturer) EnsureStage(ctx context.Context) (protocol.DisplayInfo, error) {
+	var out protocol.DisplayInfo
+	if err := c.conn.Call(ctx, helperipc.OpStageEnsure, nil, &out); err != nil {
+		return protocol.DisplayInfo{}, asProtocolErr(err)
+	}
+	return out, nil
+}
+
+// ReleaseStage lets the Stage go when no fitted window is on it either.
+func (c *capturer) ReleaseStage(ctx context.Context) error {
+	return asProtocolErr(c.conn.Call(ctx, helperipc.OpStageRelease, nil, nil))
 }
 
 func (c *capturer) RestoreWindow(ctx context.Context, windowID string) (protocol.RestoreOutcome, error) {

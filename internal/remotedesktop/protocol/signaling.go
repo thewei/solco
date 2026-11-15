@@ -73,6 +73,15 @@ type SessionState struct {
 	// it wider than asked, so the picture is scaled down on the phone.
 	Fitted  bool     `json:"fitted,omitempty"`
 	Clamped *Clamped `json:"clamped,omitempty"`
+	// Stage: the fitted window sits on the Stage, a phone-shaped virtual display of the Mac's own, not on one of
+	// the user's screens (2026-11-15). Absent = fitted on a real screen, or not fitted.
+	Stage bool `json:"stage,omitempty"`
+	// StageWidth: the window's logical width on the Stage in points (what the Display Size came to after the app's
+	// own minimum); the phone divides its width by it for the scale it shows. Present with Stage.
+	StageWidth float64 `json:"stageWidth,omitempty"`
+	// FrontApp: the bundle id of the app in front on the Mac, for the phone's per-app shortcut bar (2026-11-15). Said
+	// only to a Full Control session, and only the bundle id: no name, no title. Absent until the Mac reports it.
+	FrontApp string `json:"frontApp,omitempty"`
 }
 
 // DeviceInfo identifies the phone to the authorizer and the session list. ID is the paired device id.

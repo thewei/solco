@@ -21,7 +21,7 @@ func (s *Session) fitAPI() (platform.WindowFitter, bool) {
 
 // fitWindow is window.fit: resize the shown window to the viewport, announce it, restart the capture on the
 // new size. The same viewport again does nothing (a rotation is a new viewport).
-func (s *Session) fitWindow(vp protocol.Viewport) {
+func (s *Session) fitWindow(vp protocol.Viewport, stageWidth float64) {
 	api, ok := s.fitAPI()
 	if !ok {
 		s.sendError(protocol.CodeFitUnavailable, "")
@@ -36,7 +36,7 @@ func (s *Session) fitWindow(vp protocol.Viewport) {
 		return
 	}
 	s.mu.Lock()
-	window, id, same := s.win.active(), s.win.info.ID, s.win.fitted && s.win.viewport == vp
+	window, id, same := s.win.active(), s.win.info.ID, s.win.fitted && s.win.viewport == vp && s.win.stageWidth == stageWidth
 	s.mu.Unlock()
 	if !window {
 		s.sendError(protocol.CodeBadRequest, "target")
@@ -46,13 +46,14 @@ func (s *Session) fitWindow(vp protocol.Viewport) {
 		return
 	}
 	w, h := vp.Size()
-	ctx, cancel := context.WithTimeout(s.ctx, 15*time.Second)
+	ctx, cancel := context.WithTimeout(s.ctx, 20*time.Second)
 	defer cancel()
-	applied, clamped, err := api.FitWindow(ctx, id, w, h)
+	res, err := s.fitOnStageOrScreen(ctx, api, id, w, h, stageWidth)
 	if err != nil {
 		s.sendError(protocol.CodeOf(err), "")
 		return
 	}
+	applied, clamped := res.Applied, res.Clamped
 	s.mu.Lock()
 	if s.closed || !s.win.active() || s.win.info.ID != id { // the phone moved on while the app was resizing
 		s.mu.Unlock()
@@ -61,7 +62,11 @@ func (s *Session) fitWindow(vp protocol.Viewport) {
 	}
 	s.win.info.X, s.win.info.Y, s.win.info.Width, s.win.info.Height = applied.X, applied.Y, applied.Width, applied.Height
 	s.win.scale = s.scaleAtLocked(s.win.info) // the fit may have moved the window to a taller display
-	s.win.fitted, s.win.viewport = true, vp
+	s.win.stage = res.OnStage
+	if res.OnStage {
+		s.win.scale = protocol.StageScale
+	}
+	s.win.fitted, s.win.viewport, s.win.stageWidth = true, vp, stageWidth
 	s.state.Fitted = true
 	s.state.Clamped = nil
 	if clamped && applied.Width > w {
@@ -71,8 +76,22 @@ func (s *Session) fitWindow(vp protocol.Viewport) {
 	s.haveLast = false
 	s.mu.Unlock()
 	s.releaseAll("window_fit")
-	s.log.Info("remote desktop window fitted", "clamped", clamped)
+	s.log.Info("remote desktop window fitted", "clamped", clamped, "stage", res.OnStage)
 	s.restartWindow()
+}
+
+// fitOnStageOrScreen asks for the Stage when the owner allowed it, and falls back to resizing on a real screen when the
+// Mac cannot make one (`stage_unavailable`: nothing was changed). After one refusal this session stops asking.
+func (s *Session) fitOnStageOrScreen(ctx context.Context, api platform.WindowFitter, id string, w, h, stageWidth float64) (platform.FitResult, error) {
+	if s.cfg.Stage != nil && s.cfg.Stage() && !s.stageRefused.Load() {
+		res, err := api.FitWindow(ctx, id, w, h, platform.FitOptions{Stage: true, StageWidth: stageWidth})
+		if err == nil || protocol.CodeOf(err) != protocol.CodeStageUnavailable {
+			return res, err
+		}
+		s.stageRefused.Store(true)
+		s.log.Warn("remote desktop stage unavailable, fitting on a real screen")
+	}
+	return api.FitWindow(ctx, id, w, h, platform.FitOptions{})
 }
 
 // fitOff is window.fit.off and the Mac's "Restore Window": give the window back now and keep showing it.
@@ -118,7 +137,7 @@ func (s *Session) RestoreWindow() { s.fitOff() }
 
 // clearFitLocked forgets the fit in the session's own state (the window itself is restored separately).
 func (s *Session) clearFitLocked() {
-	s.win.fitted, s.win.viewport = false, protocol.Viewport{}
+	s.win.fitted, s.win.viewport, s.win.stage, s.win.stageWidth = false, protocol.Viewport{}, false, 0
 	s.state.Fitted, s.state.Clamped = false, nil
 }
 

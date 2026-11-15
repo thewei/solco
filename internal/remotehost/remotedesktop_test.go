@@ -23,7 +23,7 @@ func (f *fakeRemoteDesktop) Info(context.Context) protocol.Info {
 	return protocol.Info{
 		Protocol: protocol.Version, State: protocol.StateReady, Platform: "macos",
 		Permissions:     protocol.PermissionStatus{ScreenRecording: true, Accessibility: true},
-		RequireApproval: true, Tiers: protocol.Tiers, Capabilities: &protocol.InfoCapabilities{Windows: true},
+		RequireApproval: true, Tiers: protocol.Tiers, Capabilities: &protocol.InfoCapabilities{Windows: true, Stage: true, ClipboardMedia: true},
 	}
 }
 func (f *fakeRemoteDesktop) Open(_ context.Context, d protocol.DeviceInfo, o protocol.Offer) (protocol.Answer, error) {
@@ -142,6 +142,7 @@ func TestRemoteDesktopControlGolden(t *testing.T) {
 		"clipboard-get":         `{"type":"clipboard.get"}`,
 		"display-select":        `{"type":"display.select","displayId":"2"}`,
 		"quality-set":           `{"type":"quality.set","tier":"high"}`,
+		"quality-set-60":        `{"type":"quality.set","tier":"standard","fps":60}`,
 		"cursor-set":            `{"type":"cursor.set","visible":false}`,
 		"privacy-set":           `{"type":"privacy.set","on":true}`,
 		"unlock-request":        `{"type":"unlock.request"}`,
@@ -159,7 +160,16 @@ func TestRemoteDesktopControlGolden(t *testing.T) {
 		"target-activate":       `{"type":"target.activate"}`,
 		"app-open":              `{"type":"app.open","bundleId":"com.apple.Notes"}`,
 		"window-fit":            `{"type":"window.fit","viewport":{"w":390,"h":844,"scale":3,"insets":{"top":47,"bottom":34,"left":0,"right":0}}}`,
+		"window-fit-stage":      `{"type":"window.fit","viewport":{"w":390,"h":844,"scale":3,"insets":{"top":47,"bottom":34,"left":0,"right":0}},"stageWidth":640}`,
 		"window-fit-off":        `{"type":"window.fit.off"}`,
+		"transfer-send-image":   `{"type":"transfer.send","id":"t1","kind":"image","size":183204,"mime":"image/jpeg"}`,
+		"transfer-send-file":    `{"type":"transfer.send","id":"t2","kind":"file","size":2048,"name":"notes.txt","mime":"text/plain"}`,
+		"transfer-pull":         `{"type":"transfer.pull","kind":"image"}`,
+		"transfer-ready":        `{"type":"transfer.ready","id":"m1"}`,
+		"transfer-end":          `{"type":"transfer.end","id":"t1","bytes":183204}`,
+		"transfer-ack":          `{"type":"transfer.ack","id":"m1","bytes":262144}`,
+		"transfer-done":         `{"type":"transfer.done","id":"m1"}`,
+		"transfer-cancel":       `{"type":"transfer.cancel","id":"t1"}`,
 		"window-menu-get":       `{"type":"window.menu.get"}`,
 		"window-menu-invoke":    `{"type":"window.menu.invoke","path":[2,5]}`,
 	}
@@ -188,16 +198,33 @@ func TestRemoteDesktopControlGolden(t *testing.T) {
 	fitted.Width, fitted.Height, fitted.Fitted = 552, 1080, true
 	clamped := fitted
 	clamped.Clamped = &protocol.Clamped{MinW: 520, Scale: 0.75}
+	staged := fitted
+	staged.Stage, staged.StageWidth = true, 640
+	offered := st
+	offered.Displays = append(append([]protocol.DisplayInfo(nil), st.Displays...),
+		protocol.DisplayInfo{ID: protocol.StageDisplayID, Name: "Stage", Width: 1400, Height: 2800, PixelWidth: 2800, PixelHeight: 5600, Scale: 2, Stage: true})
+	fronted := st
+	fronted.FrontApp = "com.apple.Safari"
 	macToPhone := map[string]any{
-		"session-state-window":    protocol.SessionStateMsg{SessionState: inWindow},
-		"session-state-idle":      protocol.SessionStateMsg{SessionState: idle},
-		"session-state-fitted":    protocol.SessionStateMsg{SessionState: fitted},
-		"session-state-clamped":   protocol.SessionStateMsg{SessionState: clamped},
-		"window-restored":         protocol.WindowRestored{WindowID: "4210", Outcome: protocol.RestoreDone},
-		"window-restored-skipped": protocol.WindowRestored{WindowID: "4210", Outcome: protocol.RestoreSkipped},
-		"error-fit-unavailable":   protocol.ErrorMsg{Code: protocol.CodeFitUnavailable},
-		"error-menu-unavailable":  protocol.ErrorMsg{Code: protocol.CodeMenuUnavailable, WindowID: "4210"},
-		"error-menu-item":         protocol.ErrorMsg{Code: protocol.CodeMenuItemUnavailable, WindowID: "4210"},
+		"session-state-window":      protocol.SessionStateMsg{SessionState: inWindow},
+		"session-state-idle":        protocol.SessionStateMsg{SessionState: idle},
+		"session-state-fitted":      protocol.SessionStateMsg{SessionState: fitted},
+		"session-state-clamped":     protocol.SessionStateMsg{SessionState: clamped},
+		"session-state-stage":       protocol.SessionStateMsg{SessionState: staged},
+		"session-state-stage-offer": protocol.SessionStateMsg{SessionState: offered},
+		"session-state-front-app":   protocol.SessionStateMsg{SessionState: fronted},
+		"transfer-offer":            protocol.TransferOffer{ID: "m1", Kind: protocol.TransferFile, Size: 2048, Name: "notes.txt", Mime: "text/plain"},
+		"transfer-ready-up":         protocol.TransferNote{Type: protocol.TypeTransferReady, ID: "t1"},
+		"transfer-ack-up":           protocol.TransferNote{Type: protocol.TypeTransferAck, ID: "t1", Bytes: 65536},
+		"transfer-end-down":         protocol.TransferNote{Type: protocol.TypeTransferEnd, ID: "m1", Bytes: 2048},
+		"transfer-done-up":          protocol.TransferNote{Type: protocol.TypeTransferDone, ID: "t1", Bytes: 183204},
+		"transfer-refused":          protocol.TransferNote{Type: protocol.TypeTransferRefused, ID: "t1", Reason: protocol.TransferTooLarge},
+		"transfer-refused-empty":    protocol.TransferNote{Type: protocol.TypeTransferRefused, Reason: protocol.TransferEmpty},
+		"window-restored":           protocol.WindowRestored{WindowID: "4210", Outcome: protocol.RestoreDone},
+		"window-restored-skipped":   protocol.WindowRestored{WindowID: "4210", Outcome: protocol.RestoreSkipped},
+		"error-fit-unavailable":     protocol.ErrorMsg{Code: protocol.CodeFitUnavailable},
+		"error-menu-unavailable":    protocol.ErrorMsg{Code: protocol.CodeMenuUnavailable, WindowID: "4210"},
+		"error-menu-item":           protocol.ErrorMsg{Code: protocol.CodeMenuItemUnavailable, WindowID: "4210"},
 		"window-menu": protocol.WindowMenu{WindowID: "4210", Items: []protocol.MenuItem{
 			{Title: "File", Enabled: true, Children: []protocol.MenuItem{
 				{Title: "New Note", Enabled: true, Shortcut: "⌘N"},

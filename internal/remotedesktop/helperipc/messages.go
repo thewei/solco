@@ -9,6 +9,10 @@ import (
 // Command ops (Go → helper). Mirrors `Op` in the helper's Messages.swift.
 const (
 	OpDisplaysList       = "displays.list"
+	OpStageEnsure        = "stage.ensure"
+	OpStageRelease       = "stage.release"
+	OpClipboardMediaSet  = "clipboard.media.set"
+	OpClipboardMediaGet  = "clipboard.media.get"
 	OpPermissionsCheck   = "permissions.check"
 	OpPermissionsRequest = "permissions.request"
 	OpCaptureStart       = "capture.start"
@@ -41,11 +45,13 @@ const (
 
 // Capabilities the helper announces in its Hello that window mode needs.
 const (
-	CapWindowCapture = "capture.window"
-	CapWindowCatalog = "window.catalog"
-	CapAppCatalog    = "app.catalog"
-	CapWindowFit     = "window.fit"
-	CapWindowMenu    = "window.menu"
+	CapWindowCapture  = "capture.window"
+	CapWindowCatalog  = "window.catalog"
+	CapAppCatalog     = "app.catalog"
+	CapWindowFit      = "window.fit"
+	CapWindowStage    = "window.stage"
+	CapWindowMenu     = "window.menu"
+	CapClipboardMedia = "clipboard.media"
 )
 
 // Event names (helper → Go).
@@ -55,7 +61,13 @@ const (
 	EventError           = "error"
 	EventWindowGeometry  = "window.geometry"
 	EventWindowGone      = "window.gone"
+	EventAppFront        = "app.front"
 )
+
+// FrontApp is the app in front (bundle id only), reported when it changes.
+type FrontApp struct {
+	BundleID string `json:"bundleId"`
+}
 
 // Hello is the helper's first message; Token proves it is the process we launched.
 type Hello struct {
@@ -105,8 +117,12 @@ const (
 	CodeAppNotFound               = "app_not_found"
 	CodeAppOpenFailed             = "app_open_failed"
 	CodeFitUnavailable            = "fit_unavailable"
+	CodeStageUnavailable          = "stage_unavailable"
 	CodeMenuUnavailable           = "menu_unavailable"
 	CodeMenuItemUnavailable       = "menu_item_unavailable"
+	CodeClipboardEmpty            = "clipboard_empty"
+	CodeClipboardTooLarge         = "clipboard_too_large"
+	CodeClipboardBadContent       = "clipboard_bad_content"
 	CodeInternal                  = "internal"
 )
 
@@ -248,6 +264,10 @@ type FitArgs struct {
 	WindowID string  `json:"windowId"`
 	Width    float64 `json:"width"`
 	Height   float64 `json:"height"`
+	// Stage asks for the Stage (a virtual display the helper owns); StageWidth is the logical width wanted there
+	// (0 = the phone's own width).
+	Stage      bool    `json:"stage,omitempty"`
+	StageWidth float64 `json:"stageWidth,omitempty"`
 }
 
 // FitResult is what the app allowed (read back); Clamped = it kept the window bigger or smaller than asked.
@@ -255,6 +275,7 @@ type FitResult struct {
 	WindowID string        `json:"windowId"`
 	Applied  protocol.Rect `json:"applied"`
 	Clamped  bool          `json:"clamped"`
+	OnStage  bool          `json:"onStage,omitempty"`
 }
 
 // MenuItem mirrors the helper's menu entry; the tags are the helper's own.
@@ -293,4 +314,26 @@ type RestoreEntry struct {
 // RestoreResult is the result of window.restore and of the one-shot `restore-journal`.
 type RestoreResult struct {
 	Results []RestoreEntry `json:"results"`
+}
+
+// MediaSetArgs is `clipboard.media.set`: the file at Path goes on the pasteboard as a Kind ("image" or "file").
+type MediaSetArgs struct {
+	Kind string `json:"kind"`
+	Path string `json:"path"`
+}
+
+// MediaGetArgs is `clipboard.media.get`: the pasteboard's Kind is exported into Dir, at most MaxBytes.
+type MediaGetArgs struct {
+	Kind     string `json:"kind"`
+	Dir      string `json:"dir"`
+	MaxBytes int64  `json:"maxBytes"`
+}
+
+// MediaGetResult is what was exported.
+type MediaGetResult struct {
+	Kind string `json:"kind"`
+	Path string `json:"path"`
+	Name string `json:"name"`
+	Size int64  `json:"size"`
+	Mime string `json:"mime"`
 }

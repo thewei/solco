@@ -1,14 +1,16 @@
 // Package rtc is the WebRTC transport of Remote Desktop, built on Pion: it answers the phone's
-// complete (non-trickle) offer with one H.264 video track (Mac → phone) and accepts the phone's two
-// data channels — "control" (reliable, ordered: buttons, keys, text, clipboard, session messages)
-// and "pointer" (unordered, no retransmits: moves and scroll). Media is DTLS-SRTP end to end; the
+// complete (non-trickle) offer with one H.264 video track (Mac → phone) and accepts the phone's data
+// channels — "control" (reliable, ordered: buttons, keys, text, clipboard, session messages),
+// "pointer" (unordered, no retransmits: moves and scroll) and the optional "transfer" (reliable,
+// ordered, binary: clipboard images and files in small chunks, so a big file never delays a key press;
+// a phone without it simply never opens it). Media is DTLS-SRTP end to end; the
 // Host's signalling carries only SDP.
 //
 // It knows nothing about screens, input semantics or authorisation; the session wires it to a
 // platform backend. High-rate video never touches the control path.
 //
 // [INPUT]: pion/webrtc/v4, pion/rtcp
-// [OUTPUT]: Answer → *Peer (WriteVideo, SendControl, Stats, Close), Options, Handlers
+// [OUTPUT]: Answer → *Peer (WriteVideo, SendControl, SendTransfer, TransferOpen, Stats, Close), Options, Handlers
 // [POS]: the only importer of Pion in Remote Desktop
 package rtc
 
@@ -32,8 +34,9 @@ import (
 
 // Data channel labels the phone creates.
 const (
-	ChannelControl = "control"
-	ChannelPointer = "pointer"
+	ChannelControl  = "control"
+	ChannelPointer  = "pointer"
+	ChannelTransfer = "transfer" // clipboard images and files in binary chunks (2026-11-15); optional, a phone that never opens it simply has no transfer
 )
 
 const (
@@ -74,6 +77,9 @@ type Handlers struct {
 	// OnControl / OnPointer get one data-channel message each.
 	OnControl func(data []byte)
 	OnPointer func(data []byte)
+	// OnTransfer gets one binary chunk of a clipboard transfer per message; OnTransferOpen fires when that channel opens.
+	OnTransfer     func(data []byte)
+	OnTransferOpen func()
 	// OnKeyframeRequest is a debounced PLI/FIR from the phone's decoder.
 	OnKeyframeRequest func()
 	// OnState reports transport transitions; StateClosed is delivered once.
@@ -105,11 +111,12 @@ type Peer struct {
 	track    *webrtc.TrackLocalStaticSample
 	handlers Handlers
 
-	mu      sync.Mutex
-	control *webrtc.DataChannel
-	closed  bool
-	lastKey time.Time
-	timer   *time.Timer
+	mu       sync.Mutex
+	control  *webrtc.DataChannel
+	transfer *webrtc.DataChannel
+	closed   bool
+	lastKey  time.Time
+	timer    *time.Timer
 
 	startedAt  time.Time
 	trace      func(event string, kv ...any)
@@ -282,8 +289,22 @@ func (p *Peer) onDataChannel(dc *webrtc.DataChannel) {
 				p.handlers.OnPointer(m.Data)
 			}
 		})
+	case ChannelTransfer:
+		p.mu.Lock()
+		p.transfer = dc
+		p.mu.Unlock()
+		dc.OnOpen(func() {
+			if p.handlers.OnTransferOpen != nil {
+				p.handlers.OnTransferOpen()
+			}
+		})
+		dc.OnMessage(func(m webrtc.DataChannelMessage) {
+			if !m.IsString && p.handlers.OnTransfer != nil {
+				p.handlers.OnTransfer(m.Data)
+			}
+		})
 	default:
-		_ = dc.Close() // only the two channels of the protocol exist
+		_ = dc.Close() // only the channels of the protocol exist
 	}
 }
 
@@ -365,6 +386,28 @@ func (p *Peer) SendControl(msg []byte) error {
 		return ErrControlNotOpen
 	}
 	return dc.SendText(string(msg))
+}
+
+// ErrTransferNotOpen is returned by SendTransfer while the phone's transfer channel is not open.
+var ErrTransferNotOpen = errors.New("rtc: transfer channel not open")
+
+// SendTransfer sends one binary chunk on the reliable transfer channel.
+func (p *Peer) SendTransfer(chunk []byte) error {
+	p.mu.Lock()
+	dc := p.transfer
+	p.mu.Unlock()
+	if dc == nil || dc.ReadyState() != webrtc.DataChannelStateOpen {
+		return ErrTransferNotOpen
+	}
+	return dc.Send(chunk)
+}
+
+// TransferOpen reports whether the transfer channel is up.
+func (p *Peer) TransferOpen() bool {
+	p.mu.Lock()
+	dc := p.transfer
+	p.mu.Unlock()
+	return dc != nil && dc.ReadyState() == webrtc.DataChannelStateOpen
 }
 
 // Stats is a cheap snapshot.

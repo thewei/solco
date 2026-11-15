@@ -111,6 +111,15 @@ func (v Viewport) Valid() bool {
 type WindowFit struct {
 	Type     string   `json:"type"`
 	Viewport Viewport `json:"viewport"`
+	// StageWidth is the Display Size (2026-11-15): the logical width, in points, the window is given on the Stage,
+	// with the phone's proportions (0 = the phone's own width). The phone shows less of the app's own pixels per
+	// point the wider it is; the app's minimum width may raise it. Ignored when the window is not fitted on the Stage.
+	StageWidth float64 `json:"stageWidth,omitempty"`
+}
+
+// StageWidthValid bounds a Display Size the phone sent: none, or between a phone and the Stage itself.
+func (f WindowFit) StageWidthValid() bool {
+	return f.StageWidth == 0 || (f.StageWidth >= MinStageWidth && f.StageWidth <= MaxStageWidth)
 }
 
 // Clamped says the app would not shrink to the phone: its minimum width, and the factor the picture is
@@ -178,7 +187,16 @@ func (m MenuInvoke) Valid() bool {
 // InfoCapabilities lists optional features of this Mac's Remote Desktop (GET /remote-desktop).
 type InfoCapabilities struct {
 	Windows bool `json:"windows,omitempty"`
+	// Stage: this Mac can put a fitted window on the Stage and its owner switched "Isolated stage" on. A request can
+	// still be refused (`window.fit` then fits on a real screen and `session.state.stage` stays absent).
+	Stage bool `json:"stage,omitempty"`
+	// ClipboardMedia: the phone may move one clipboard image or file at a time to or from this Mac's clipboard
+	// (Full Control only; see the `transfer.*` messages).
+	ClipboardMedia bool `json:"clipboardMedia,omitempty"`
 }
+
+// StageScale is the pixel density of the Stage: always 2× (Retina), whatever the Mac's own displays are.
+const StageScale = 2.0
 
 // Limits of the window-mode messages (they travel the control channel, whose messages stay under 64 KiB).
 const (
@@ -188,6 +206,8 @@ const (
 	MaxThumbBytes     = 48 << 10
 	MaxIconBytes      = 24 << 10
 	MaxBundleIDLength = 256
+	MinStageWidth     = 320  // the narrowest Display Size on the Stage
+	MaxStageWidth     = 1400 // the Stage's own width
 	MinFitPoints      = 100
 	MaxFitPoints      = 4000
 	MaxMenuDepth      = 3

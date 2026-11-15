@@ -32,6 +32,25 @@ var Specs = map[Tier]TierSpec{
 	TierHigh:     {Height: 1440, FPS: 30, BitrateKbps: 9000},
 }
 
+// FPS60 is the opt-in smooth mode (2026-11-15): an independent 30 | 60 choice beside the resolution tier.
+const (
+	FPS30 = 30
+	FPS60 = 60
+)
+
+// ValidFPS reports whether f is a frame rate the phone may ask for (0 = leave it as it is).
+func ValidFPS(f int) bool { return f == 0 || f == FPS30 || f == FPS60 }
+
+// WithFPS is the spec at fps (0 or 30 = the tier's own 30). At 60 the encoder gets half as much bitrate again: twice the
+// frames in the same bits would only smear text, and the congestion estimate still pulls it down on a weak link.
+func (s TierSpec) WithFPS(fps int) TierSpec {
+	if fps == FPS60 {
+		s.FPS = FPS60
+		s.BitrateKbps = s.BitrateKbps * 3 / 2
+	}
+	return s
+}
+
 // Tiers is the stable display order.
 var Tiers = []Tier{TierSmooth, TierStandard, TierHigh}
 
@@ -68,6 +87,11 @@ func AdaptBitrate(t Tier, estimateKbps int) int {
 	if !ok {
 		return estimateKbps
 	}
+	return AdaptBitrateFor(spec, estimateKbps)
+}
+
+// AdaptBitrateFor is AdaptBitrate for a spec already adjusted for the frame rate.
+func AdaptBitrateFor(spec TierSpec, estimateKbps int) int {
 	floor := spec.BitrateKbps / 5
 	if floor < 400 {
 		floor = 400

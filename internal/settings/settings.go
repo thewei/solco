@@ -122,6 +122,9 @@ type RemoteDesktopSettings struct {
 	// AutoUnlock lets a Control session type it by itself when the lock screen is up. Both off by default.
 	UnlockSaved bool `json:"unlock_saved,omitempty"`
 	AutoUnlock  bool `json:"auto_unlock,omitempty"`
+	// IsolatedStage puts a fitted window on the Stage (a phone-shaped virtual display) instead of resizing it on the
+	// user's screen. Experimental: off by default until it has real-machine evidence (2026-11-15).
+	IsolatedStage bool `json:"isolated_stage,omitempty"`
 }
 
 // RemoteDesktopTrust is one remembered approval. DeviceID is the Host's paired-device id (a re-paired

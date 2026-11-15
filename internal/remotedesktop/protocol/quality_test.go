@@ -79,3 +79,22 @@ func TestWorthRetuning(t *testing.T) {
 		t.Fatal("small moves are noise")
 	}
 }
+
+func TestWithFPSOnlyChangesTheRateAndTheBitrateCeiling(t *testing.T) {
+	std := Specs[TierStandard]
+	if got := std.WithFPS(0); got != std {
+		t.Fatalf("0 changed the spec: %+v", got)
+	}
+	if got := std.WithFPS(30); got != std {
+		t.Fatalf("30 changed the spec: %+v", got)
+	}
+	got := std.WithFPS(60)
+	if got.FPS != 60 || got.Height != std.Height || got.BitrateKbps != std.BitrateKbps*3/2 {
+		t.Fatalf("60 = %+v", got)
+	}
+	for f, ok := range map[int]bool{0: true, 30: true, 60: true, 24: false, 120: false, -1: false} {
+		if ValidFPS(f) != ok {
+			t.Fatalf("ValidFPS(%d) = %v", f, !ok)
+		}
+	}
+}

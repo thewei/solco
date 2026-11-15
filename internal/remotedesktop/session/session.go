@@ -77,6 +77,10 @@ type Config struct {
 	// ClaimPending is called when a window or display (window "") is chosen: it cancels a deferred restore of
 	// that very window and carries out any other. It reports whether the window is still fitted. Optional.
 	ClaimPending func(window string) bool
+	// OnTransfer tells the Mac's owner about a clipboard image or file moving to or from the phone (never its name or content). Optional.
+	OnTransfer func(TransferNotice)
+	// Stage reports whether a fit may go on the Stage (the Mac owner's "Isolated stage" setting); nil = never.
+	Stage func() bool
 	// Stats supplies transport stats (RTT, path) for the stats message and Info; optional.
 	Stats func() LinkStats
 	Now   func() time.Time
@@ -111,6 +115,13 @@ type Session struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
+	xmu  sync.Mutex // guards xfer
+	xfer *transfer  // the clipboard transfer in flight, if any
+	xseq atomic.Uint32
+
+	stagePinned  atomic.Bool // this session asked the helper for the Stage as a display and has not let it go
+	stageRefused atomic.Bool // the Mac said `stage_unavailable` once: this session stops asking
+
 	mu        sync.Mutex
 	link      Link
 	state     protocol.SessionState
@@ -142,6 +153,7 @@ type Session struct {
 	restarts    []time.Time // recent unplanned capture restarts (guarded by mu)
 	hideCursor  bool        // the phone asked for the Mac's pointer to stay out of the video
 	unlocking   atomic.Bool // an unlock attempt is typing
+	fps         int         // 0 = the tier's own 30; 60 = the smooth mode the phone chose (guarded by mu)
 	tunedKbps   int         // the encoder's current target, as last set (guarded by mu)
 	lastTune    time.Time   // when the link estimate last retargeted the encoder (guarded by mu)
 
@@ -204,9 +216,15 @@ func (s *Session) Prepare(ctx context.Context) (protocol.SessionState, error) {
 	if err != nil {
 		return protocol.SessionState{}, err
 	}
+	displays = s.withStageOption(displays)
 	d, ok := pickDisplay(displays, s.cfg.DisplayID)
 	if !ok {
 		return protocol.SessionState{}, protocol.Errf(protocol.CodeDisplayNotFound, "no such display")
+	}
+	if d.ID == protocol.StageDisplayID { // asked for, or all there is (a Mac with no screen): make it now
+		if d, displays, err = s.makeStage(ctx, displays); err != nil {
+			return protocol.SessionState{}, err
+		}
 	}
 	can := s.unlockAvailable()
 	s.mu.Lock()
@@ -224,6 +242,7 @@ func (s *Session) Attach(link Link) {
 	s.mu.Lock()
 	s.link = link
 	s.mu.Unlock()
+	go sweepTransfers(s.transferRoot())
 	s.wg.Add(4)
 	go func() { defer s.wg.Done(); s.screenLoop() }()
 	go func() { defer s.wg.Done(); s.frameLoop() }()
@@ -253,7 +272,7 @@ func pickDisplay(displays []protocol.DisplayInfo, want string) (protocol.Display
 
 // setDisplayLocked records the display and derives the encoder size and the state message.
 func (s *Session) setDisplayLocked(d protocol.DisplayInfo, all []protocol.DisplayInfo) {
-	spec := protocol.Specs[s.cfg.Tier]
+	spec := protocol.Specs[s.cfg.Tier].WithFPS(s.fps)
 	w, h := spec.Size(d)
 	if s.win.active() {
 		w, h = spec.Size(s.win.asDisplay())
@@ -264,11 +283,16 @@ func (s *Session) setDisplayLocked(d protocol.DisplayInfo, all []protocol.Displa
 		Width: w, Height: h, FPS: spec.FPS, Hardware: s.state.Hardware, Cursor: !s.hideCursor,
 		Blackout: s.state.Blackout, Locked: s.state.Locked, CanUnlock: s.state.CanUnlock,
 		Target: s.state.Target, Window: s.state.Window, Fitted: s.state.Fitted, Clamped: s.state.Clamped,
+		Stage:    s.win.active() && s.win.fitted && s.win.stage,
+		FrontApp: s.state.FrontApp,
+	}
+	if s.state.Stage {
+		s.state.StageWidth = s.win.info.Width // what the Display Size came to, the app's minimum included
 	}
 }
 
 func (s *Session) captureConfigLocked() protocol.CaptureConfig {
-	spec := protocol.Specs[s.cfg.Tier]
+	spec := protocol.Specs[s.cfg.Tier].WithFPS(s.fps)
 	cfg := protocol.CaptureConfig{
 		CaptureID: s.captureSeq.Add(1), DisplayID: s.display.ID,
 		Width: s.state.Width, Height: s.state.Height, FPS: spec.FPS, BitrateKbps: spec.BitrateKbps,
@@ -414,7 +438,7 @@ func (s *Session) OnBandwidth(estimateKbps int) {
 		return
 	}
 	now := s.cfg.Now()
-	target := protocol.AdaptBitrate(s.cfg.Tier, estimateKbps)
+	target := protocol.AdaptBitrateFor(protocol.Specs[s.cfg.Tier].WithFPS(s.fps), estimateKbps)
 	if !protocol.WorthRetuning(s.tunedKbps, target) || now.Sub(s.lastTune) < time.Second {
 		s.mu.Unlock()
 		return
@@ -448,6 +472,7 @@ func (s *Session) Close(reason protocol.ErrorCode) {
 	s.mu.Unlock()
 
 	s.releaseAll("close")
+	s.closeTransfers()
 	s.closeFit(lost)
 	s.mu.Lock()
 	dark := s.state.Blackout
@@ -586,6 +611,8 @@ func (s *Session) handleEvent(ev platform.Event) {
 	switch ev.Kind {
 	case platform.EventDisplaysChanged:
 		s.onDisplaysChanged(ev.Displays)
+	case platform.EventFrontApp:
+		s.onFrontApp(ev.BundleID)
 	case platform.EventWindowGeometry:
 		s.onWindowGeometry(ev)
 	case platform.EventWindowGone:
@@ -615,6 +642,7 @@ func (s *Session) handleEvent(ev platform.Event) {
 // onDisplaysChanged re-syncs the coordinate geometry immediately and restarts the capture when the
 // streamed display moved size, or switches to the main display when it vanished.
 func (s *Session) onDisplaysChanged(displays []protocol.DisplayInfo) {
+	displays = s.withStageOption(displays)
 	s.mu.Lock()
 	cur := s.display
 	s.mu.Unlock()
@@ -736,4 +764,16 @@ func (s *Session) State() protocol.SessionState {
 	defer s.mu.Unlock()
 	st := s.state
 	return st
+}
+
+// onFrontApp tells a Full Control phone which app is in front (its bundle id only), once per change.
+func (s *Session) onFrontApp(bundleID string) {
+	s.mu.Lock()
+	if s.cfg.Mode != protocol.ModeFullControl || s.state.FrontApp == bundleID {
+		s.mu.Unlock()
+		return
+	}
+	s.state.FrontApp = bundleID
+	s.mu.Unlock()
+	s.sendState()
 }

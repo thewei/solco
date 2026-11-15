@@ -1,0 +1,8 @@
+{
+  "type": "transfer.send",
+  "id": "t2",
+  "kind": "file",
+  "size": 2048,
+  "name": "notes.txt",
+  "mime": "text/plain"
+}

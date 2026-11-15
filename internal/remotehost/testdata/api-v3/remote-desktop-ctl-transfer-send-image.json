@@ -1,0 +1,7 @@
+{
+  "type": "transfer.send",
+  "id": "t1",
+  "kind": "image",
+  "size": 183204,
+  "mime": "image/jpeg"
+}

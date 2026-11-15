@@ -23,9 +23,27 @@ type fitCap struct {
 	restErr  error
 	orig     map[string]protocol.Rect
 	moveX    float64 // when set, the fit also moves the window to this x (another display)
+
+	fitOpts      []platform.FitOptions // every fit request, in order
+	stageRefuses bool                  // a request for the Stage answers stage_unavailable
 }
 
-func (c *fitCap) FitWindow(_ context.Context, id string, w, h float64) (protocol.Rect, bool, error) {
+func (c *fitCap) FitWindow(_ context.Context, id string, w, h float64, opt platform.FitOptions) (platform.FitResult, error) {
+	c.mu3.Lock()
+	c.fitOpts = append(c.fitOpts, opt)
+	refuse := opt.Stage && c.stageRefuses
+	c.mu3.Unlock()
+	if refuse {
+		return platform.FitResult{}, protocol.Errf(protocol.CodeStageUnavailable, "")
+	}
+	if opt.Stage && opt.StageWidth > 0 { // the Display Size: that wide, with the phone's proportions
+		w, h = opt.StageWidth, opt.StageWidth*h/w
+	}
+	r, clamped, err := c.fitPlain(id, w, h)
+	return platform.FitResult{Applied: r, Clamped: clamped, OnStage: opt.Stage && err == nil}, err
+}
+
+func (c *fitCap) fitPlain(id string, w, h float64) (protocol.Rect, bool, error) {
 	c.mu3.Lock()
 	defer c.mu3.Unlock()
 	c.mu2.Lock()
@@ -113,6 +131,12 @@ func newFitRig(t *testing.T, mode protocol.Mode) *fitRig {
 // newFitRigWith is newFitRig with the capturer the session sees wrapped (a test's own capability on top of fitCap).
 func newFitRigWith(t *testing.T, mode protocol.Mode, wrap func(*fitCap) platform.Capturer) *fitRig {
 	t.Helper()
+	return newFitRigFull(t, mode, wrap, nil)
+}
+
+// newFitRigFull also sets the session's Stage switch (the Mac owner's "Isolated stage" setting).
+func newFitRigFull(t *testing.T, mode protocol.Mode, wrap func(*fitCap) platform.Capturer, stage func() bool) *fitRig {
+	t.Helper()
 	wc := &winCap{fakeCap: newFakeCap(), windows: []protocol.WindowInfo{
 		{ID: "11", App: "Notes", BundleID: "com.apple.Notes", Title: "Groceries", X: 100, Y: 100, Width: 500, Height: 800, OnScreen: true},
 		{ID: "12", App: "Mail", BundleID: "com.apple.mail", Title: "Inbox", X: 40, Y: 60, Width: 900, Height: 600, OnScreen: true},
@@ -126,7 +150,7 @@ func newFitRigWith(t *testing.T, mode protocol.Mode, wrap func(*fitCap) platform
 	fr.rig = &rig{t: t, cap: wc.fakeCap, link: &fakeLink{}, end: make(chan protocol.ErrorCode, 1)}
 	fr.s = New(Config{
 		ID: "s1", Device: protocol.DeviceInfo{ID: "d1", Name: "Phone"}, Mode: mode, Tier: protocol.TierStandard, Idle: true,
-		Capturer: seen, OnEnd: func(c protocol.ErrorCode) { fr.end <- c },
+		Capturer: seen, OnEnd: func(c protocol.ErrorCode) { fr.end <- c }, Stage: stage,
 		RestoreLater: func(id string, g time.Duration) {
 			fr.mu.Lock()
 			fr.laters = append(fr.laters, later{id, g})
@@ -361,5 +385,104 @@ func TestAFitThatMovesTheWindowToAnotherDisplayTakesThatDisplaysScale(t *testing
 	// At 1x the window's own pixels are 390×763; a stale 2x scale would ask for the tier's 1080 high instead.
 	if cfg := f.fc.lastStart(); cfg.Height < 760 || cfg.Height > 764 {
 		t.Fatalf("capture %+v: the picture is sized for the old display's scale", cfg)
+	}
+}
+
+func TestFitGoesOnTheStageWhenTheOwnerAllowedItAndSaysSo(t *testing.T) {
+	f := newFitRigFull(t, protocol.ModeFullControl, nil, func() bool { return true })
+	f.openFitted(t)
+	if opts := f.fc.fitOptions(); len(opts) != 1 || !opts[0].Stage {
+		t.Fatalf("fit options = %+v, want one request for the Stage", opts)
+	}
+	st := f.s.State()
+	if !st.Fitted || !st.Stage {
+		t.Fatalf("state = %+v, want fitted on the Stage", st)
+	}
+	// The Stage is 2x whatever the Mac's own displays are, so the capture is sized from that scale.
+	if got := f.s.win.scale; got != protocol.StageScale {
+		t.Fatalf("window scale = %v, want the Stage's %v", got, protocol.StageScale)
+	}
+	// Giving the window back clears the Stage flag with the fit.
+	f.s.OnControl(ctl("window.fit.off"))
+	waitFor(t, "fit off", func() bool { return !f.s.State().Fitted })
+	if f.s.State().Stage {
+		t.Fatal("state still says Stage after the window was given back")
+	}
+}
+
+func TestFitStaysOnARealScreenWhenTheSwitchIsOff(t *testing.T) {
+	f := newFitRigFull(t, protocol.ModeFullControl, nil, func() bool { return false })
+	f.openFitted(t)
+	if opts := f.fc.fitOptions(); len(opts) != 1 || opts[0].Stage {
+		t.Fatalf("fit options = %+v, want one plain request", opts)
+	}
+	if f.s.State().Stage {
+		t.Fatal("state says Stage with the switch off")
+	}
+}
+
+func TestAMacThatCannotMakeTheStageFitsOnARealScreenAndStopsAsking(t *testing.T) {
+	f := newFitRigFull(t, protocol.ModeFullControl, nil, func() bool { return true })
+	f.fc.mu3.Lock()
+	f.fc.stageRefuses = true
+	f.fc.mu3.Unlock()
+	f.openFitted(t)
+	st := f.s.State()
+	if !st.Fitted || st.Stage {
+		t.Fatalf("state = %+v, want fitted on a real screen", st)
+	}
+	// A rotation is a new viewport: it fits again, and does not ask for the Stage a second time.
+	rotated := map[string]any{"w": 844, "h": 390, "scale": 3, "insets": map[string]any{"top": 0, "bottom": 21, "left": 47, "right": 47}}
+	f.s.OnControl(ctl("window.fit", "viewport", rotated))
+	waitFor(t, "second fit", func() bool { return len(f.fc.fitOptions()) == 3 })
+	opts := f.fc.fitOptions()
+	if !opts[0].Stage || opts[1].Stage || opts[2].Stage {
+		t.Fatalf("fit options = %+v, want Stage once then plain twice", opts)
+	}
+}
+
+func (c *fitCap) fitOptions() []platform.FitOptions {
+	c.mu3.Lock()
+	defer c.mu3.Unlock()
+	return append([]platform.FitOptions(nil), c.fitOpts...)
+}
+
+func TestADisplaySizeWidensTheStageWindowAndTheStateSaysHowWide(t *testing.T) {
+	f := newFitRigFull(t, protocol.ModeFullControl, nil, func() bool { return true })
+	f.s.OnLinkState(LinkConnected)
+	f.s.OnControl(ctl("target.select", "kind", "window", "id", "11"))
+	waitFor(t, "window capture", func() bool { return f.fc.startCount() == 1 })
+	f.s.OnControl(ctl("window.fit", "viewport", phoneViewport, "stageWidth", 640))
+	waitFor(t, "fitted", func() bool { return f.s.State().Fitted && f.fc.startCount() == 2 })
+	if opts := f.fc.fitOptions(); len(opts) != 1 || !opts[0].Stage || opts[0].StageWidth != 640 {
+		t.Fatalf("fit options = %+v, want the Stage at 640", opts)
+	}
+	if st := f.s.State(); !st.Stage || st.StageWidth != 640 || st.Clamped != nil {
+		t.Fatalf("state = %+v, want the Stage 640 wide, not clamped", st)
+	}
+	// The same viewport at another Display Size is a new fit; the same size again is not.
+	f.s.OnControl(ctl("window.fit", "viewport", phoneViewport, "stageWidth", 640))
+	time.Sleep(100 * time.Millisecond) // fits run concurrently; the repeat must be judged before the next size arrives
+	if n := len(f.fc.fitOptions()); n != 1 {
+		t.Fatalf("the same size again made %d fits", n)
+	}
+	f.s.OnControl(ctl("window.fit", "viewport", phoneViewport, "stageWidth", 960))
+	waitFor(t, "second fit", func() bool { return len(f.fc.fitOptions()) == 2 })
+	if got := f.fc.fitOptions()[1].StageWidth; got != 960 {
+		t.Fatalf("second fit asked for %v, want 960", got)
+	}
+	waitFor(t, "state follows", func() bool { return f.s.State().StageWidth == 960 })
+}
+
+func TestADisplaySizeOutOfRangeIsRefused(t *testing.T) {
+	for _, w := range []float64{1, 319, 1401, -5} {
+		if (protocol.WindowFit{StageWidth: w}).StageWidthValid() {
+			t.Fatalf("stageWidth %v passed", w)
+		}
+	}
+	for _, w := range []float64{0, 320, 640, 1400} {
+		if !(protocol.WindowFit{StageWidth: w}).StageWidthValid() {
+			t.Fatalf("stageWidth %v refused", w)
+		}
 	}
 }

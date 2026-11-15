@@ -23,6 +23,11 @@ type windowMode struct {
 	// fitted: the window was resized to viewport (and is given back when the session lets go of it).
 	fitted   bool
 	viewport protocol.Viewport
+	// stageWidth: the Display Size the fit asked for (0 = the phone's own width).
+	stageWidth float64
+	// stage: the fitted window sits on the Stage (set by the fit, or worked out for a window handed back after a
+	// lost link: its centre is on none of the Mac's displays).
+	stage bool
 }
 
 func (w windowMode) active() bool { return w.on }
@@ -100,6 +105,7 @@ func (s *Session) selectTarget(kind, id string) {
 		s.selectDisplay(id)
 	case protocol.TargetWindow:
 		s.selectWindow(id)
+		s.letStageGoUnlessShown()
 	default:
 		s.sendError(protocol.CodeBadRequest, "target")
 	}
@@ -146,6 +152,10 @@ func (s *Session) selectWindow(id string) {
 		if prev {
 			s.win.viewport = prevVP
 		}
+		s.win.stage = !s.onADisplayLocked(info) // a window handed back after a lost link may be on the Stage
+		if s.win.stage {
+			s.win.scale = protocol.StageScale
+		}
 	}
 	s.state.Fitted, s.state.Clamped = s.win.fitted, nil
 	s.state.Target = protocol.TargetWindow
@@ -160,6 +170,20 @@ func (s *Session) selectWindow(id string) {
 		_ = api.RaiseWindow(ctx, info.ID) // best effort: a refusal only costs the first click a raise
 	}
 	s.restartWindow()
+}
+
+// onADisplayLocked: the window's centre lies on one of the Mac's own displays (the Stage does not count).
+func (s *Session) onADisplayLocked(w protocol.WindowInfo) bool {
+	cx, cy := w.X+w.Width/2, w.Y+w.Height/2
+	for _, d := range s.state.Displays {
+		if d.Stage {
+			continue // the Stage is where a handed-back window may be; it is not one of the Mac's own screens
+		}
+		if cx >= d.X && cx < d.X+d.Width && cy >= d.Y && cy < d.Y+d.Height {
+			return true
+		}
+	}
+	return false
 }
 
 // scaleAtLocked is the pixel scale of the display the window sits on (its centre decides).

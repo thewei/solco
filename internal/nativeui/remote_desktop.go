@@ -96,6 +96,7 @@ func (s *Shell) remoteDesktopService() *remotedesktop.Service {
 		AutoUnlock:      r.autoUnlock.Load,
 		InterfaceFilter: remotehost.ICEInterface,
 		OnChange:        func() { s.applyOnWindow(func() { s.rdRefreshSessions() }) },
+		OnTransfer:      rdTransferNotice,
 		Log:             slog.Default(),
 	})
 	r.svc.SetSettings(remoteDesktopSettingsFrom(s.settings.RemoteDesktop))
@@ -124,7 +125,7 @@ func remoteDesktopSettingsFrom(v settings.RemoteDesktopSettings) remotedesktop.S
 	if !tier.Valid() {
 		tier = protocol.DefaultTier
 	}
-	return remotedesktop.Settings{Enabled: v.Enabled, RequireApproval: !v.SkipApproval, DefaultTier: tier}
+	return remotedesktop.Settings{Enabled: v.Enabled, RequireApproval: !v.SkipApproval, DefaultTier: tier, IsolatedStage: v.IsolatedStage}
 }
 
 // remoteDesktopSeam is the Host's view of the Service (nil in headless runs without a user-data dir).
@@ -440,6 +441,11 @@ func (s *Shell) settingsRemoteDesktop(c *ui.Context) {
 				s.setRemoteDesktop(func(v *settings.RemoteDesktopSettings) { v.SkipApproval = !on })
 			}
 		}),
+		row("Isolated stage (experimental)", "When a phone fits an app to its screen, put the app on a phone-shaped virtual display instead of resizing it on your screen. Your own screens stay as they are. Off: the app is resized where it is.", func() {
+			if on, changed := settingSwitch(c, "Isolated stage", cfg.IsolatedStage); changed {
+				s.setRemoteDesktop(func(v *settings.RemoteDesktopSettings) { v.IsolatedStage = on })
+			}
+		}),
 		row("Quality", "Smooth 720p · Standard 1080p · High 1440p, 30 fps. The phone can change it while connected.", func() {
 			if segmentedControl(c, &tierIdx, rdTierLabels...).Label("Quality").Changed() {
 				tier := string(rdTiers[tierIdx])
@@ -627,4 +633,44 @@ func rdSessionLine(info session.Info) string {
 		parts = append(parts, info.Stats.PathType)
 	}
 	return strings.Join(parts, " · ")
+}
+
+// rdTransferNotice shows a plain macOS notification when a phone moved a clipboard image or file to or from this Mac,
+// so the owner sees the clipboard change. It names the phone, the way and the kind and size — never a file name or any
+// content — and speaks only when a transfer ends (a start is silent).
+func rdTransferNotice(n session.TransferNotice) {
+	if n.Phase == "start" {
+		return
+	}
+	what := "an image"
+	if n.Kind == protocol.TransferFile {
+		what = "a file"
+	}
+	var body string
+	switch {
+	case n.Phase == "failed":
+		body = fmt.Sprintf("%s: moving %s did not finish", n.Device, what)
+	case n.ToMac:
+		body = fmt.Sprintf("%s put %s (%s) on this Mac's clipboard", n.Device, what, humanBytes(n.Size))
+	default:
+		body = fmt.Sprintf("%s took %s (%s) from this Mac's clipboard", n.Device, what, humanBytes(n.Size))
+	}
+	const script = `on run argv
+display notification (item 2 of argv) with title (item 1 of argv)
+end run`
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = exec.CommandContext(ctx, "osascript", "-e", script, "Solco · Remote desktop", body).Run()
+	}()
+}
+
+func humanBytes(n int64) string {
+	switch {
+	case n >= 1<<20:
+		return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
+	case n >= 1<<10:
+		return fmt.Sprintf("%d KB", n>>10)
+	}
+	return fmt.Sprintf("%d B", n)
 }

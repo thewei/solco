@@ -38,6 +38,9 @@ type Settings struct {
 	Enabled         bool
 	RequireApproval bool
 	DefaultTier     protocol.Tier
+	// IsolatedStage lets a fitted window go on the Stage (a phone-shaped virtual display of the Mac's own) instead of
+	// being resized on the user's screen. Experimental, off by default (2026-11-15).
+	IsolatedStage bool
 }
 
 // AuthRequest describes a phone asking to connect.
@@ -89,7 +92,10 @@ type Config struct {
 	// OnChange fires after the session set, settings or readiness changed (Settings page refresh,
 	// status-bar item). It must not block.
 	OnChange func()
-	Log      *slog.Logger
+	// OnTransfer tells the Mac's owner that a clipboard image or file moved to or from a phone (nil = silent). It carries
+	// no name or content and must not block.
+	OnTransfer func(session.TransferNotice)
+	Log        *slog.Logger
 }
 
 // Service is safe for concurrent use.
@@ -189,8 +195,17 @@ func (s *Service) Info(ctx context.Context) protocol.Info {
 	default:
 		info.State = protocol.StateReady
 	}
+	if ms, ok := s.cfg.Backend.(platform.MediaSupport); ok && ms.ClipboardMediaSupported() {
+		info.Capabilities = &protocol.InfoCapabilities{ClipboardMedia: true}
+	}
 	if ws, ok := s.cfg.Backend.(platform.WindowSupport); ok && ws.WindowsSupported() {
-		info.Capabilities = &protocol.InfoCapabilities{Windows: true}
+		if info.Capabilities == nil {
+			info.Capabilities = &protocol.InfoCapabilities{}
+		}
+		info.Capabilities.Windows = true
+		if ss, ok := s.cfg.Backend.(platform.StageSupport); ok && ss.StageSupported() && set.IsolatedStage {
+			info.Capabilities.Stage = true
+		}
 	}
 	return info
 }
@@ -290,8 +305,9 @@ func (s *Service) Open(ctx context.Context, device protocol.DeviceInfo, offer pr
 	sess = session.New(session.Config{
 		ID: id, Device: device, Mode: mode, Tier: tier, DisplayID: offer.DisplayID, Idle: offer.Idle, Capturer: capr, Log: s.log,
 		UnlockSecret: s.cfg.UnlockSecret, AutoUnlock: s.cfg.AutoUnlock,
-		RestoreLater: s.restoreLater, ClaimPending: s.claimPending,
-		OnEnd: func(protocol.ErrorCode) { s.ended(sess) },
+		RestoreLater: s.restoreLater, ClaimPending: s.claimPending, Stage: s.stageEnabled,
+		OnTransfer: s.cfg.OnTransfer,
+		OnEnd:      func(protocol.ErrorCode) { s.ended(sess) },
 	})
 	if _, err := sess.Prepare(ctx); err != nil {
 		_ = capr.Close()
@@ -309,6 +325,7 @@ func (s *Service) Open(ctx context.Context, device protocol.DeviceInfo, offer pr
 			OnPointer:         sess.OnPointer,
 			OnKeyframeRequest: sess.OnKeyframeRequest,
 			OnControlOpen:     sess.OnControlOpen,
+			OnTransfer:        sess.OnTransfer,
 			OnState:           func(st rtc.State) { sess.OnLinkState(session.LinkState(st)) },
 		},
 	})
@@ -473,4 +490,11 @@ func candidateKinds(sdp string) string {
 		}
 	}
 	return fmt.Sprintf("host=%d srflx=%d relay=%d", host, srflx, relay)
+}
+
+// stageEnabled says whether a fit may go on the Stage now (the owner's setting, read when the fit happens).
+func (s *Service) stageEnabled() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.settings.IsolatedStage
 }
