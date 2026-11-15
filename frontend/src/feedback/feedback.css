@@ -1505,11 +1505,11 @@ html[data-host="phone"] .fb-jump {
 }
 /* The pinned Send bar must not hide what focus or a scroll-into-view brings to the foot of the screen. */
 html[data-host="phone"] .fb-scroll {
-  scroll-padding-bottom: 120px;
+  scroll-padding-bottom: 84px;
 }
 /* A waiting form pins its Send bar to the foot: the button rides above it. */
 html[data-host="phone"] .fb-jump.up {
-  bottom: 124px;
+  bottom: 84px;
 }
 html[data-host="phone"] .fb-check {
   width: 26px;
@@ -1556,9 +1556,18 @@ html[data-host="phone"] .fb-send {
   bottom: 0;
   z-index: 2;
   margin: 0 -14px -14px;
-  padding: 10px 14px 14px;
+  padding: 6px 14px 8px;
+  gap: 6px;
   background: var(--panel);
   border-radius: 0 0 var(--r-card) var(--r-card);
+}
+/* The pinned foot is one slim row of buttons (the calm hint is not drawn): 40px targets instead of 44px. */
+html[data-host="phone"] .fb-send .fb-primary,
+html[data-host="phone"] .fb-send .fb-ghost {
+  min-height: 40px;
+}
+html[data-host="phone"] .fb-send .fb-primary {
+  padding: 0 20px;
 }
 html[data-host="phone"] .fb-send .fb-prog {
   margin-right: auto;

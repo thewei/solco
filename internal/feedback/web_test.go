@@ -152,6 +152,17 @@ func TestWebServesThePageWithoutAToken(t *testing.T) {
 	if code304 != 304 || len(body304) != 0 {
 		t.Fatalf("revalidate: %d, %d bytes", code304, len(body304))
 	}
+	// Cloudflare drops the ETag on its way out; Last-Modified survives, so the same revalidation works by date.
+	if lm := h.Get("Last-Modified"); lm != "" {
+		if c, b, _ := r.do("GET", "/", "", nil, func(q *http.Request) { q.Header.Set("If-Modified-Since", lm) }); c != 304 || len(b) != 0 {
+			t.Fatalf("revalidate by date: %d, %d bytes", c, len(b))
+		}
+		if c, _, _ := r.do("GET", "/", "", nil, func(q *http.Request) { q.Header.Set("If-Modified-Since", "Mon, 02 Jan 2006 15:04:05 GMT") }); c != 200 {
+			t.Fatalf("an older copy gets the page: %d", c)
+		}
+	} else {
+		t.Fatal("no Last-Modified: the executable's mtime should be readable in tests")
+	}
 	zr, err := gzip.NewReader(bytes.NewReader(body))
 	if err != nil {
 		t.Fatal(err)

@@ -708,6 +708,7 @@ function ThreadView(props: {
 
   return (
     <section className="fb-detail">
+      {!hostBar && (
       <header className="fb-head">
         <div className="fb-headrow">
           {onBack && (
@@ -772,6 +773,7 @@ function ThreadView(props: {
         </div>
         )}
       </header>
+      )}
       <div className="fb-scroll" ref={scroller} onScroll={onScroll}>
         <div className="fb-tl">
           {thread.task && <TaskCard text={thread.task} />}
@@ -1115,6 +1117,8 @@ function AnswerForm(props: {
   }, [ask.id]);
 
   const hasDraft = refs.length > 0 || ask.questions.some((q) => answered(q));
+  // The phone keeps its foot compact (2026-11-15): the always-true "Goes straight back to the agent." gets no row; only a state worth knowing does.
+  const calm = !queued && online && !queueing && !lateMode && !ask.disconnected;
   const hint = queued
     ? "Queued: it goes out as soon as your Mac is reachable."
     : !online
@@ -1231,7 +1235,7 @@ function AnswerForm(props: {
         />
       )}
       <div className="fb-send">
-        <span className="fb-hint">{hint}{hasDraft && !queued ? " Draft saved on this device." : ""}</span>
+        {!(isPhone && calm) && <span className="fb-hint">{hint}{hasDraft && !queued ? " Draft saved on this device." : ""}</span>}
         {ask.questions.length > 1 &&
           (open.length > 0 ? (
             <button className="fb-prog" onClick={goOpen}>

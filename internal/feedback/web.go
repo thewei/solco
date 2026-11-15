@@ -70,6 +70,33 @@ var webPageETag = sync.OnceValue(func() string {
 	return `W/"` + hex.EncodeToString(sum[:8]) + `"`
 })
 
+// webPageModTime is when this build was made (the executable's mtime): the page changes only with the binary. It is the
+// second validator because Cloudflare drops the ETag of a response it sits in front of, but passes Last-Modified.
+var webPageModTime = sync.OnceValue(func() time.Time {
+	exe, err := os.Executable()
+	if err != nil {
+		return time.Time{}
+	}
+	fi, err := os.Stat(exe)
+	if err != nil {
+		return time.Time{}
+	}
+	return fi.ModTime().UTC().Truncate(time.Second)
+})
+
+// webPageFresh reports whether the client's copy is the current page: its If-None-Match names our tag, or (with no tag
+// sent) its If-Modified-Since is not older than this build.
+func webPageFresh(r *http.Request, etag string, mod time.Time) bool {
+	if inm := r.Header.Get("If-None-Match"); inm != "" {
+		return inm == etag
+	}
+	if mod.IsZero() {
+		return false
+	}
+	ims, err := http.ParseTime(r.Header.Get("If-Modified-Since"))
+	return err == nil && !mod.After(ims)
+}
+
 // WebConfig is web.json: the access password and the public address of the entry (shown in links, never in the page).
 type WebConfig struct {
 	URL      string `json:"url"`
@@ -260,7 +287,11 @@ func newWebHandler(b *Broker, cfg func() (WebConfig, bool), src Source) http.Han
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("X-Robots-Tag", "noindex")
 		h.Add("Vary", "Accept-Encoding")
-		if r.Header.Get("If-None-Match") == etag {
+		mod := webPageModTime()
+		if !mod.IsZero() {
+			h.Set("Last-Modified", mod.Format(http.TimeFormat))
+		}
+		if webPageFresh(r, etag, mod) {
 			w.WriteHeader(http.StatusNotModified)
 			return
 		}
