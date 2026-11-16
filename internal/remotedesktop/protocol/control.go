@@ -44,10 +44,11 @@ const (
 	TypeAppOpen       = "app.open"
 	TypeMenuGet       = "window.menu.get"
 	// App library actions (2026-11-16): a new window in an app, closing one window, quitting an app.
+	TypeWindowZoom   = "window.zoom"
 	TypeWindowClose  = "window.close"
 	TypeAppNewWindow = "app.new_window"
 	TypeAppQuit      = "app.quit"
-	TypeMenuInvoke    = "window.menu.invoke"
+	TypeMenuInvoke   = "window.menu.invoke"
 
 	// Mac → phone.
 	TypeSessionState  = "session.state"
@@ -63,6 +64,7 @@ const (
 	TypeAppOpenFailed = "app.open_failed"
 	TypeWindowGone    = "window.gone"
 	TypeWindowRestore = "window.restored"
+	TypeWindowZoomed  = "window.zoomed"
 	TypeWindowClosed  = "window.closed"
 	TypeMenu          = "window.menu"
 )
@@ -243,6 +245,32 @@ type WindowsSnapshot struct {
 	Windows []WindowInfo `json:"windows"`
 }
 
+// Zoom directions of window.zoom. `reset` returns the app to the size it had before the phone touched it.
+const (
+	ZoomIn   = "in"
+	ZoomOut  = "out"
+	ZoomNone = "reset"
+)
+
+// WindowZoom is window.zoom: press the shown app's own Zoom In (⌘+) or Zoom Out (⌘-) once (2026-11-16, the mechanism
+// Snug uses: the keys go to the app's process, not to a menu item). Only the apps on the helper's allow list answer;
+// the steps are remembered per app and taken back when the window is given back.
+type WindowZoom struct {
+	Type     string `json:"type"`
+	WindowID string `json:"windowId,omitempty"`
+	Dir      string `json:"dir"`
+}
+
+// Valid: the three directions.
+func (z WindowZoom) Valid() bool { return z.Dir == ZoomIn || z.Dir == ZoomOut || z.Dir == ZoomNone }
+
+// WindowZoomed answers window.zoom: the net steps the window is now enlarged by (0 = the app's own size).
+type WindowZoomed struct {
+	Type     string `json:"type"`
+	WindowID string `json:"windowId"`
+	Steps    int    `json:"steps"`
+}
+
 // WindowRef names one window (window.close).
 type WindowRef struct {
 	Type     string `json:"type"`
@@ -358,6 +386,9 @@ func Marshal(msg any) ([]byte, error) {
 	case WindowClosed:
 		m.Type = TypeWindowClosed
 		return json.Marshal(m)
+	case WindowZoomed:
+		m.Type = TypeWindowZoomed
+		return json.Marshal(m)
 	case AppQuit:
 		m.Type = TypeAppQuit
 		return json.Marshal(m)
@@ -417,6 +448,12 @@ func Decode(data []byte) (any, error) {
 		target = &Ping{}
 	case TypeAppOpen, TypeAppIconGet, TypeAppNewWindow:
 		target = &BundleRef{}
+	case TypeWindowZoom:
+		var z WindowZoom
+		if err := json.Unmarshal(data, &z); err != nil || !z.Valid() {
+			return nil, Errf(CodeBadRequest, "malformed %s", env.Type)
+		}
+		return &z, nil
 	case TypeWindowClose:
 		var w WindowRef
 		if err := json.Unmarshal(data, &w); err != nil || w.WindowID == "" {

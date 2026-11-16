@@ -26,6 +26,7 @@ var (
 	_ platform.StageSupport    = (*Backend)(nil)
 	_ platform.Windows         = (*capturer)(nil)
 	_ platform.AppActions      = (*capturer)(nil)
+	_ platform.AppZoomer       = (*capturer)(nil)
 	_ platform.WindowFitter    = (*capturer)(nil)
 	_ platform.WindowMenu      = (*capturer)(nil)
 	_ platform.JournalRestorer = (*Backend)(nil)
@@ -80,6 +81,15 @@ func (c *capturer) NewAppWindow(ctx context.Context, bundleID string) (string, e
 		return "", asProtocolErr(err)
 	}
 	return out.WindowID, nil
+}
+
+// ZoomWindow presses the app's own Zoom In or Zoom Out once and answers the net steps the window is enlarged by.
+func (c *capturer) ZoomWindow(ctx context.Context, windowID, dir string) (int, error) {
+	var out helperipc.ZoomResult
+	if err := c.conn.Call(ctx, helperipc.OpWindowZoom, helperipc.ZoomArgs{WindowID: windowID, Dir: dir}, &out); err != nil {
+		return 0, asProtocolErr(err)
+	}
+	return out.Steps, nil
 }
 
 // CloseWindow presses the window's own close button (the red one): a "save changes?" dialog still appears.

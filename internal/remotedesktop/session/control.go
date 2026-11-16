@@ -46,6 +46,8 @@ func (s *Session) handle(data []byte) {
 		go s.invokeMenu(m.Path)
 	case *protocol.BundleRef:
 		s.handleBundle(m)
+	case *protocol.WindowZoom:
+		go s.zoomWindow(m.Dir)
 	case *protocol.WindowRef:
 		go s.closeWindow(m.WindowID)
 	case *protocol.QuitRef:

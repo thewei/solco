@@ -49,6 +49,7 @@ const (
 	CodeMenuItemUnavailable ErrorCode = "menu_item_unavailable" // the item is disabled, opens a submenu, or the menu changed
 	CodeWindowUnresponsive  ErrorCode = "window_unresponsive"   // the window would not close (its app is stuck)
 	CodeAppUnresponsive     ErrorCode = "app_unresponsive"      // the app did not quit in time (a save dialog may be up)
+	CodeZoomUnavailable     ErrorCode = "zoom_unavailable"      // the app has no text zoom the phone may press (not on the allow list)
 	CodeInternal            ErrorCode = "internal"
 )
 

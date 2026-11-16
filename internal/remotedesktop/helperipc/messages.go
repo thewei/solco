@@ -35,18 +35,20 @@ const (
 	OpAppIcon            = "app.icon"
 	OpAppOpen            = "app.open"
 	// OpWindowClose presses one window's own close button (WindowArgs).
+	// OpWindowZoom presses the app's own Zoom In / Zoom Out n times (ZoomArgs → ZoomResult).
+	OpWindowZoom  = "window.zoom"
 	OpWindowClose = "window.close"
 	// OpAppNewWindow presses an app's New Window menu item (BundleArgs → AppOpenResult).
 	OpAppNewWindow = "app.new_window"
 	// OpAppQuit asks an app to quit (QuitArgs → AppQuitResult).
-	OpAppQuit = "app.quit"
-	OpWindowRaise        = "window.raise"
-	OpWindowThumb        = "window.thumb"
-	OpWindowFit          = "window.fit"
-	OpWindowRestore      = "window.restore"
-	OpWindowMenu         = "window.menu"
-	OpWindowMenuInvoke   = "window.menu.invoke"
-	OpShutdown           = "shutdown"
+	OpAppQuit          = "app.quit"
+	OpWindowRaise      = "window.raise"
+	OpWindowThumb      = "window.thumb"
+	OpWindowFit        = "window.fit"
+	OpWindowRestore    = "window.restore"
+	OpWindowMenu       = "window.menu"
+	OpWindowMenuInvoke = "window.menu.invoke"
+	OpShutdown         = "shutdown"
 )
 
 // Capabilities the helper announces in its Hello that window mode needs.
@@ -128,6 +130,7 @@ const (
 	CodeMenuItemUnavailable       = "menu_item_unavailable"
 	CodeWindowUnresponsive        = "window_unresponsive"
 	CodeAppUnresponsive           = "app_unresponsive"
+	CodeZoomUnavailable           = "zoom_unavailable"
 	CodeClipboardEmpty            = "clipboard_empty"
 	CodeClipboardTooLarge         = "clipboard_too_large"
 	CodeClipboardBadContent       = "clipboard_bad_content"
@@ -264,6 +267,18 @@ type ThumbArgs struct {
 type ThumbResult struct {
 	WindowID string `json:"windowId"`
 	JPEG     string `json:"jpeg"`
+}
+
+// ZoomArgs is window.zoom: this window's app is zoomed in, out, or back to nothing.
+type ZoomArgs struct {
+	WindowID string `json:"windowId"`
+	Dir      string `json:"dir"` // in | out | reset
+}
+
+// ZoomResult is window.zoom's answer: the net steps the window is enlarged by now.
+type ZoomResult struct {
+	WindowID string `json:"windowId"`
+	Steps    int    `json:"steps"`
 }
 
 // WindowGone is the data of the window.gone event.

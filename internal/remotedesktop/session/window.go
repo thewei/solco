@@ -23,6 +23,8 @@ type windowMode struct {
 	// fitted: the window was resized to viewport (and is given back when the session lets go of it).
 	fitted   bool
 	viewport protocol.Viewport
+	// zoom: steps the app's own text size is enlarged by (given back with the window).
+	zoom int
 	// stageWidth: the Display Size the fit asked for (0 = the phone's own width).
 	stageWidth float64
 	// stage: the fitted window sits on the Stage (set by the fit, or worked out for a window handed back after a
@@ -33,7 +35,7 @@ type windowMode struct {
 func (w windowMode) active() bool { return w.on }
 
 // dirty: the window is not as the Mac user left it (resized), so it must be given back.
-func (w windowMode) dirty() bool { return w.fitted }
+func (w windowMode) dirty() bool { return w.fitted || w.zoom != 0 }
 
 // asDisplay is the window's size dressed as a display, so the tier's sizing rule applies unchanged: the
 // window's aspect ratio is kept and nothing is upscaled past the window's own pixels.

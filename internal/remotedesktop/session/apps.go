@@ -106,3 +106,55 @@ func (s *Session) quitApp(bundleID string, force bool) {
 	// The app leaving takes its window with it: the session's own `window.gone` arrives from the helper, nothing is
 	// forced here (the window may be the one on screen, or another one).
 }
+
+// zoomWindow is window.zoom: one step of the shown app's own text size (⌘+ / ⌘- posted into the app), or `reset` back to
+// the size it had before the phone touched it. The steps are the helper's own per-app book, so a window that comes back
+// later carries the size the person chose for that app.
+func (s *Session) zoomWindow(dir string) {
+	api, ok := s.zoomerAPI()
+	if !ok {
+		s.sendError(protocol.CodeZoomUnavailable, "")
+		return
+	}
+	if !s.canControl() {
+		s.sendError(protocol.CodeViewOnly, "")
+		return
+	}
+	s.mu.Lock()
+	window, id := s.win.active(), s.win.info.ID
+	s.mu.Unlock()
+	if !window {
+		s.sendError(protocol.CodeBadRequest, "target")
+		return
+	}
+	ctx, cancel := context.WithTimeout(s.ctx, 20*time.Second)
+	defer cancel()
+	steps, err := api.ZoomWindow(ctx, id, dir)
+	if err != nil {
+		if protocol.CodeOf(err) == protocol.CodeZoomUnavailable {
+			// This app is not one whose text can be changed (the helper's allow list): the phone hides the control.
+			s.sendErrorFor(protocol.CodeZoomUnavailable, id)
+			return
+		}
+		s.sendError(protocol.CodeOf(err), "")
+		return
+	}
+	s.mu.Lock()
+	if s.win.active() && s.win.info.ID == id {
+		// Both: the state the phone reads, and the window's own mark that it has something to give back.
+		s.win.zoom = steps
+		s.state.Zoom = steps
+	}
+	s.mu.Unlock()
+	s.log.Info("remote desktop window zoomed", "dir", dir, "steps", steps)
+	if b, err := protocol.Marshal(protocol.WindowZoomed{WindowID: id, Steps: steps}); err == nil {
+		s.send(b)
+	}
+	s.sendState()
+}
+
+// zoomerAPI is the backend's text-size capability, when it has one.
+func (s *Session) zoomerAPI() (platform.AppZoomer, bool) {
+	a, ok := s.cap.(platform.AppZoomer)
+	return a, ok
+}

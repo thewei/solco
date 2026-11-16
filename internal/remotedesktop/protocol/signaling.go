@@ -73,6 +73,9 @@ type SessionState struct {
 	// it wider than asked, so the picture is scaled down on the phone.
 	Fitted  bool     `json:"fitted,omitempty"`
 	Clamped *Clamped `json:"clamped,omitempty"`
+	// Zoom is how many steps the shown app's own text size was enlarged (⌘+ minus ⌘-), taken back when the window is given
+	// back (2026-11-16). Absent = 0, the app's own size.
+	Zoom int `json:"zoom,omitempty"`
 	// Stage: the fitted window sits on the Stage, a phone-shaped virtual display of the Mac's own, not on one of
 	// the user's screens (2026-11-15). Absent = fitted on a real screen, or not fitted.
 	Stage bool `json:"stage,omitempty"`

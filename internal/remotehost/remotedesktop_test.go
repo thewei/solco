@@ -176,6 +176,8 @@ func TestRemoteDesktopControlGolden(t *testing.T) {
 		"app-new-window":       `{"type":"app.new_window","bundleId":"com.apple.Notes"}`,
 		"app-quit":             `{"type":"app.quit","bundleId":"com.apple.Notes"}`,
 		"app-quit-force":       `{"type":"app.quit","bundleId":"com.apple.Notes","force":true}`,
+		"window-zoom-in":       `{"type":"window.zoom","dir":"in"}`,
+		"window-zoom-reset":    `{"type":"window.zoom","dir":"reset"}`,
 	}
 	for name, raw := range phoneToMac {
 		if _, err := protocol.Decode([]byte(raw)); err != nil {
@@ -230,9 +232,11 @@ func TestRemoteDesktopControlGolden(t *testing.T) {
 		"error-menu-unavailable":    protocol.ErrorMsg{Code: protocol.CodeMenuUnavailable, WindowID: "4210"},
 		"error-menu-item":           protocol.ErrorMsg{Code: protocol.CodeMenuItemUnavailable, WindowID: "4210"},
 		"window-closed":             protocol.WindowClosed{WindowID: "4210"},
+		"window-zoomed":             protocol.WindowZoomed{WindowID: "4210", Steps: 2},
 		"app-quit-answer":           protocol.AppQuit{BundleID: "com.apple.Notes", Quit: false},
 		"app-quit-force-answer":     protocol.AppQuit{BundleID: "com.apple.Notes", Quit: true, Forced: true},
 		"error-window-unresponsive": protocol.ErrorMsg{Code: protocol.CodeWindowUnresponsive},
+		"error-zoom-unavailable":    protocol.ErrorMsg{Code: protocol.CodeZoomUnavailable},
 		"error-app-unresponsive":    protocol.ErrorMsg{Code: protocol.CodeAppUnresponsive},
 		"window-menu": protocol.WindowMenu{WindowID: "4210", Items: []protocol.MenuItem{
 			{Title: "File", Enabled: true, Children: []protocol.MenuItem{

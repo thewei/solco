@@ -354,6 +354,8 @@ func translateError(pe *helperipc.ProtocolError) *protocol.Error {
 		return &protocol.Error{Code: protocol.CodeWindowUnresponsive}
 	case helperipc.CodeAppUnresponsive:
 		return &protocol.Error{Code: protocol.CodeAppUnresponsive}
+	case helperipc.CodeZoomUnavailable:
+		return &protocol.Error{Code: protocol.CodeZoomUnavailable}
 	case helperipc.CodeMenuUnavailable:
 		return &protocol.Error{Code: protocol.CodeMenuUnavailable}
 	case helperipc.CodeMenuItemUnavailable:

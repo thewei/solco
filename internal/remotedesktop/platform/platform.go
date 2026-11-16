@@ -114,6 +114,15 @@ type AppActions interface {
 	ForceQuitApp(ctx context.Context, bundleID string) error
 }
 
+// AppZoomer is the optional capability of a Capturer to enlarge the text of a fitted window through the app's own
+// Zoom In / Zoom Out (2026-11-16, the mechanism Snug uses): the keys go to the app's process, so no menu item has to be
+// found and a disabled one does not matter. Only the helper's allow list of apps answers; the steps are remembered per
+// app and taken back with the window.
+type AppZoomer interface {
+	// ZoomWindow presses one step and returns the net steps the window is enlarged by now (0 = the app's own size).
+	ZoomWindow(ctx context.Context, windowID, dir string) (steps int, err error)
+}
+
 // FitOptions says where a window is fitted.
 type FitOptions struct {
 	// Stage puts the window on the Stage (a phone-shaped virtual display only the helper owns).
