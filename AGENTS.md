@@ -150,6 +150,7 @@ The user-approved decisions behind the rules above are kept word for word in `do
 - 2026-11-14 · herdr-core becomes the default runtime; Herdr TUI is the second form
 - 2026-11-14 · Solco Git: search and Refresh move to the band, smaller card corners, an unframed Viewed
 - 2026-11-15 · Remote Desktop: the Stage (a phone-shaped virtual display) and five follow-ups (amends the virtual-display non-goal)
+- 2026-11-16 · Remote Desktop: the isolated Stage is on by default (amends the Stage's off-by-default gate)
 - 2026-11-15 · Solco Feedback: an external web page, a second Feishu button, and the app bar owned by the phone
 - 2026-11-16 · Remote Desktop: the app's text size returns, as the app's own ⌘+ / ⌘- with a per-window step count (amends the retirement)
 - 2026-11-16 · Remote Desktop app mode, completed against Snug: windows on any Space, phone width first, the App library's actions
