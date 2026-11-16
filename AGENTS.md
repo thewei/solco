@@ -162,6 +162,7 @@ The user-approved decisions behind the rules above are kept word for word in `do
 - 2026-11-16 · Solco Workspace: ⌘K and pins, the hub's own checks, a Context page, approval drafts
 - 2026-11-16 · Solco Workspace: Context takes AGENTS.md, task files and a content search; the app is packaged
 - 2026-11-16 · Solco Workspace: Bookmarks (P3) from the hub's bookmarks.toml
+- 2026-11-16 · Solco Git: "workspace" becomes "Repository"
 
 ## Git safety
 
