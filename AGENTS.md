@@ -164,6 +164,7 @@ The user-approved decisions behind the rules above are kept word for word in `do
 - 2026-11-16 · Solco Workspace: Bookmarks (P3) from the hub's bookmarks.toml
 - 2026-11-16 · Solco Workspace: APIs (api.toml)
 - 2026-11-16 · Solco Git: "workspace" becomes "Repository"
+- 2026-11-16 · Solco Workspace: APIs: interactive docs and Try it (spec, Scalar, bwbridge)
 
 ## Git safety
 
