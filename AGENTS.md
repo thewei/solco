@@ -157,6 +157,7 @@ The user-approved decisions behind the rules above are kept word for word in `do
 - 2026-11-16 · Solco Git: a clean Changes view is the same layout, and the UI / UX / icon review batch
 - 2026-11-16 · Solco Git: the window reads again on focus and on a beat
 - 2026-11-16 · Solco Git: fetch on return, a row cap on the references, a focus ring on list rows
+- 2026-11-16 · Solco Git: keys by context, from LazyGit's list (phase 1: the base)
 
 ## Git safety
 
