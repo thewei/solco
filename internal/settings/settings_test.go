@@ -143,3 +143,22 @@ func TestTabsInTitleBarByDefault(t *testing.T) {
 		t.Fatal(`"sidebar" must keep the Tabs in the sidebar tree`)
 	}
 }
+
+// The isolated Stage is on unless the person turned it off (2026-11-16): a settings file written before the switch existed
+// has no `isolated_stage` at all, and the default has to be on — a window squeezed onto a real screen is clamped by the
+// app's minimum width, which is what makes its text small.
+func TestTheIsolatedStageIsOnByDefault(t *testing.T) {
+	var fresh RemoteDesktopSettings
+	if !fresh.StageIsolated() {
+		t.Fatal("a settings file without the switch must mean on")
+	}
+	off := false
+	explicit := RemoteDesktopSettings{IsolatedStage: &off}
+	if explicit.StageIsolated() {
+		t.Fatal("a person who turned it off must stay off")
+	}
+	on := true
+	if !(RemoteDesktopSettings{IsolatedStage: &on}).StageIsolated() {
+		t.Fatal("an explicit on must be on")
+	}
+}

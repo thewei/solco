@@ -125,7 +125,7 @@ func remoteDesktopSettingsFrom(v settings.RemoteDesktopSettings) remotedesktop.S
 	if !tier.Valid() {
 		tier = protocol.DefaultTier
 	}
-	return remotedesktop.Settings{Enabled: v.Enabled, RequireApproval: !v.SkipApproval, DefaultTier: tier, IsolatedStage: v.IsolatedStage}
+	return remotedesktop.Settings{Enabled: v.Enabled, RequireApproval: !v.SkipApproval, DefaultTier: tier, IsolatedStage: v.StageIsolated()}
 }
 
 // remoteDesktopSeam is the Host's view of the Service (nil in headless runs without a user-data dir).
@@ -441,9 +441,9 @@ func (s *Shell) settingsRemoteDesktop(c *ui.Context) {
 				s.setRemoteDesktop(func(v *settings.RemoteDesktopSettings) { v.SkipApproval = !on })
 			}
 		}),
-		row("Isolated stage (experimental)", "When a phone fits an app to its screen, put the app on a phone-shaped virtual display instead of resizing it on your screen. Your own screens stay as they are. Off: the app is resized where it is.", func() {
-			if on, changed := settingSwitch(c, "Isolated stage", cfg.IsolatedStage); changed {
-				s.setRemoteDesktop(func(v *settings.RemoteDesktopSettings) { v.IsolatedStage = on })
+		row("Isolated stage", "On by default. When a phone fits an app to its screen, the app is put on a phone-shaped virtual display instead of being squeezed onto one of yours: it can be as wide as the phone, so its text is not shrunk by the fit. Your own screens stay as they are.", func() {
+			if on, changed := settingSwitch(c, "Isolated stage", cfg.StageIsolated()); changed {
+				s.setRemoteDesktop(func(v *settings.RemoteDesktopSettings) { v.IsolatedStage = &on })
 			}
 		}),
 		row("Quality", "Smooth 720p · Standard 1080p · High 1440p, 30 fps. The phone can change it while connected.", func() {

@@ -123,8 +123,16 @@ type RemoteDesktopSettings struct {
 	UnlockSaved bool `json:"unlock_saved,omitempty"`
 	AutoUnlock  bool `json:"auto_unlock,omitempty"`
 	// IsolatedStage puts a fitted window on the Stage (a phone-shaped virtual display) instead of resizing it on the
-	// user's screen. Experimental: off by default until it has real-machine evidence (2026-11-15).
-	IsolatedStage bool `json:"isolated_stage,omitempty"`
+	// user's screen. On by default since 2026-11-16: it is the only way a window whose app has a minimum width can be as
+	// wide as the phone (a real screen leaves it clamped, and the app's text is then as large as the picture allows), and
+	// it never moves the user's own screens. `isolated_stage` absent in an older file therefore means on; a person who
+	// turned it off has `false` written, which the pointer keeps.
+	IsolatedStage *bool `json:"isolated_stage,omitempty"`
+}
+
+// StageIsolated: the IsolatedStage switch, on unless the person turned it off.
+func (r RemoteDesktopSettings) StageIsolated() bool {
+	return r.IsolatedStage == nil || *r.IsolatedStage
 }
 
 // RemoteDesktopTrust is one remembered approval. DeviceID is the Host's paired-device id (a re-paired
