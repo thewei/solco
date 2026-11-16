@@ -159,6 +159,7 @@ The user-approved decisions behind the rules above are kept word for word in `do
 - 2026-11-16 · Solco Git: fetch on return, a row cap on the references, a focus ring on list rows
 - 2026-11-16 · Solco Git: keys by context, from LazyGit's list (phase 1: the base)
 - 2026-11-16 · Solco Workspace: a read-only native window onto the hub
+- 2026-11-16 · Solco Workspace: ⌘K and pins, the hub's own checks, a Context page, approval drafts
 
 ## Git safety
 
