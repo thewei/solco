@@ -8,7 +8,7 @@
 //             <solco-mobile>/src/theme/tokens.generated.ts, icons.generated.ts   the phone's shared roles, radii and icon registry
 //             <solco-git>/internal/nativeui/design_gen.go   the same palette and tiers for the sibling Git app (its theme.go / design_system.go are copies of Solco's)
 //             <solco-vault>/internal/kit/design_gen.go      the same palette and tiers under package kit, plus the item-type tile colours
-//             <solco-workspace>/internal/kit/design_gen.go  the same palette and tiers under package kit (no tile colours)
+//             <solco-workspace>/internal/kit/design_gen.go  the same palette and tiers under package kit plus the tile colours (Org tints)
 // [POS]: the one writer of the design language (docs/product-decisions.md, 2026-11-07 Desktop and phone design language).
 //        `node design/gen.mjs` writes; `--check` fails when a generated file has drifted (read-only, CI-safe).
 //        The phone repo is found at $SOLCO_MOBILE, the Git app at $SOLCO_GIT and the Vault app at $SOLCO_VAULT, the Workspace app at $SOLCO_WORKSPACE, else as siblings; absent, their files are skipped (and said so).
@@ -135,7 +135,7 @@ const (
 `;
 }
 
-/** The Vault kit's file: the same palette and tiers under package kit, plus the item-type tile colours. */
+/** The Vault and Workspace kits' file: the same palette and tiers under package kit, plus the tile colours (item types in Vault, Org tints in Workspace). */
 function vaultDesign() {
   const names = Object.keys(tokens.tiles.light);
   const fields = names.map((n) => `\t${pascal(n)} ui.Color`).join('\n');
@@ -295,7 +295,7 @@ if (vaultApp) {
 }
 
 if (workspaceApp) {
-  outputs.push([path.join(workspaceApp, 'internal/kit/design_gen.go'), gofmt(goDesign('kit'))]);
+  outputs.push([path.join(workspaceApp, 'internal/kit/design_gen.go'), gofmt(vaultDesign())]);
 } else {
   console.warn('design/gen.mjs: solco-workspace not found (set SOLCO_WORKSPACE); its generated file is skipped');
 }
