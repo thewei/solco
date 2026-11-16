@@ -155,7 +155,9 @@ func TestQuittingAnAppSaysWhetherItWent(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ac.quitOK = tc.quit
 			r.s.OnControl(ctl("app.quit", "bundleId", "com.apple.Notes"))
-			waitFor(t, "the answer", func() bool { return r.has(tc.want) && strings.Contains(string(r.lastOf("app.quit")), `"quit":`+map[bool]string{true: "true", false: "false"}[tc.quit]) })
+			waitFor(t, "the answer", func() bool {
+				return r.has(tc.want) && strings.Contains(string(r.lastOf("app.quit")), `"quit":`+map[bool]string{true: "true", false: "false"}[tc.quit])
+			})
 		})
 	}
 }

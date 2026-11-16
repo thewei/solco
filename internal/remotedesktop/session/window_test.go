@@ -436,7 +436,9 @@ func TestPhoneScrollArrivesWithTheFingerPhase(t *testing.T) {
 	r.s.OnControl(ctl("pointer.scroll", "dx", 0, "dy", 0, "phase", "began"))
 	r.s.OnControl(ctl("pointer.scroll", "dx", 0, "dy", 40, "phase", "changed"))
 	r.s.OnControl(ctl("pointer.scroll", "dx", 0, "dy", 0, "phase", "ended"))
-	waitFor(t, "all three", func() bool { return wc.in.count("scroll 0,0 began") == 1 && wc.in.count("scroll 0,40 changed") == 1 && wc.in.count("scroll 0,0 ended") == 1 })
+	waitFor(t, "all three", func() bool {
+		return wc.in.count("scroll 0,0 began") == 1 && wc.in.count("scroll 0,40 changed") == 1 && wc.in.count("scroll 0,0 ended") == 1
+	})
 	// A glide is its own momentum stream, with no finger phase of its own.
 	r.s.OnControl(ctl("pointer.scroll", "dx", 0, "dy", 12, "momentum", "begin"))
 	waitFor(t, "glide", func() bool { return wc.in.count("scroll 0,12 momentum:begin") == 1 })

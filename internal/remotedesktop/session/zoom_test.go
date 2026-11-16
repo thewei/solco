@@ -13,8 +13,9 @@ import (
 // zoomCap is a winCap whose windows can be zoomed like the helper does: steps count per window, never below zero.
 type zoomCap struct {
 	*winCap
-	mu    sync.Mutex
-	steps map[string]int
+	mu       sync.Mutex
+	steps    map[string]int
+	fitCalls int
 }
 
 func (c *zoomCap) zoomOf(id string) int {
@@ -141,7 +142,16 @@ func (c *appActionsOnly) ForceQuitApp(context.Context, string) error           {
 var _ platform.AppActions = (*appActionsOnly)(nil)
 
 func (c *zoomCap) FitWindow(context.Context, string, float64, float64, platform.FitOptions) (platform.FitResult, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.fitCalls++
 	return platform.FitResult{}, nil
+}
+
+func (c *zoomCap) fitTotal() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.fitCalls
 }
 
 // RestoreWindow is the helper's give-back: the frame and the text size both.
@@ -159,3 +169,19 @@ func (c *zoomCap) RestoreWindow(_ context.Context, id string) (protocol.RestoreO
 var _ platform.WindowFitter = (*zoomCap)(nil)
 
 var _ platform.AppZoomer = (*zoomCap)(nil)
+
+// Zooming the app's own text can also grow its window (Terminal widens its frame with the font — measured: 362×700 →
+// 494×957 after five ⌘+). A fitted window is fitted again right after, so the extra room goes into the text and the
+// picture stays the phone's width.
+func TestZoomReFitsAFittedWindow(t *testing.T) {
+	r, zc := newZoomRig(t, protocol.ModeFullControl)
+	r.s.OnLinkState(LinkConnected)
+	r.s.OnControl(ctl("target.select", "kind", "window", "id", "11"))
+	waitFor(t, "window capture", func() bool { return r.cap.startCount() == 1 })
+	_ = zc
+	r.s.OnControl(ctl("window.fit", "viewport", map[string]any{"w": 390, "h": 844, "scale": 3, "insets": map[string]any{"top": 0, "bottom": 0, "left": 0, "right": 0}}))
+	waitFor(t, "fitted", func() bool { return r.s.State().Fitted })
+	before := zc.fitTotal()
+	r.s.OnControl(ctl("window.zoom", "dir", "in"))
+	waitFor(t, "a second fit", func() bool { return zc.fitTotal() > before })
+}

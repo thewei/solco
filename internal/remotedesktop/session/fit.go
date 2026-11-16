@@ -20,8 +20,9 @@ func (s *Session) fitAPI() (platform.WindowFitter, bool) {
 }
 
 // fitWindow is window.fit: resize the shown window to the viewport, announce it, restart the capture on the
-// new size. The same viewport again does nothing (a rotation is a new viewport).
-func (s *Session) fitWindow(vp protocol.Viewport, stageWidth float64) {
+// new size. The same viewport again does nothing (a rotation is a new viewport) — except with `again`, for a window the
+// app itself resized behind the phone's back (its own ⌘+ grows a terminal's frame, 2026-11-16).
+func (s *Session) fitWindow(vp protocol.Viewport, stageWidth float64, again ...bool) {
 	api, ok := s.fitAPI()
 	if !ok {
 		s.sendError(protocol.CodeFitUnavailable, "")
@@ -38,6 +39,9 @@ func (s *Session) fitWindow(vp protocol.Viewport, stageWidth float64) {
 	s.mu.Lock()
 	window, id, same := s.win.active(), s.win.info.ID, s.win.fitted && s.win.viewport == vp && s.win.stageWidth == stageWidth
 	s.mu.Unlock()
+	if len(again) > 0 && again[0] {
+		same = false
+	}
 	if !window {
 		s.sendError(protocol.CodeBadRequest, "target")
 		return

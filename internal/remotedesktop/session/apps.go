@@ -151,6 +151,16 @@ func (s *Session) zoomWindow(dir string) {
 		s.send(b)
 	}
 	s.sendState()
+	// The app's own zoom can also grow the window (Terminal widens its frame with the font), which would undo the fit: ask
+	// for the phone's size again when this window is fitted, so the extra room goes into the text and not into the frame.
+	if dir != protocol.ZoomNone {
+		s.mu.Lock()
+		fitted, vp, stageWidth := s.win.fitted, s.win.viewport, s.win.stageWidth
+		s.mu.Unlock()
+		if fitted {
+			s.fitWindow(vp, stageWidth, true)
+		}
+	}
 }
 
 // zoomerAPI is the backend's text-size capability, when it has one.
