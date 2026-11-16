@@ -283,6 +283,9 @@ func (s *Session) setDisplayLocked(d protocol.DisplayInfo, all []protocol.Displa
 		Width: w, Height: h, FPS: spec.FPS, Hardware: s.state.Hardware, Cursor: !s.hideCursor,
 		Blackout: s.state.Blackout, Locked: s.state.Locked, CanUnlock: s.state.CanUnlock,
 		Target: s.state.Target, Window: s.state.Window, Fitted: s.state.Fitted, Clamped: s.state.Clamped,
+		// The text size belongs to the window, so it survives a display/fit change (2026-11-16: leaving it out here cleared
+		// the phone's step count on every re-fit, and the panel said "the app's own size" while the app was three steps up).
+		Zoom:     s.win.zoom,
 		Stage:    s.win.active() && s.win.fitted && s.win.stage,
 		FrontApp: s.state.FrontApp,
 	}

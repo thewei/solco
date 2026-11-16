@@ -185,3 +185,17 @@ func TestZoomReFitsAFittedWindow(t *testing.T) {
 	r.s.OnControl(ctl("window.zoom", "dir", "in"))
 	waitFor(t, "a second fit", func() bool { return zc.fitTotal() > before })
 }
+
+// The text size must survive a re-fit: `setDisplayLocked` rebuilds the state, and leaving Zoom out of it cleared the step
+// count the phone reads on every fit — the panel said "the app's own size" while the app was three steps up (2026-11-16).
+func TestTheTextSizeSurvivesAReFit(t *testing.T) {
+	r, zc := newZoomRig(t, protocol.ModeFullControl)
+	r.s.OnLinkState(LinkConnected)
+	r.s.OnControl(ctl("target.select", "kind", "window", "id", "11"))
+	waitFor(t, "window capture", func() bool { return r.cap.startCount() == 1 })
+	r.s.OnControl(ctl("window.fit", "viewport", map[string]any{"w": 390, "h": 844, "scale": 3, "insets": map[string]any{"top": 0, "bottom": 0, "left": 0, "right": 0}}))
+	waitFor(t, "fitted", func() bool { return r.s.State().Fitted })
+	r.s.OnControl(ctl("window.zoom", "dir", "in"))
+	waitFor(t, "one step", func() bool { return r.s.State().Zoom == 1 })
+	waitFor(t, "and still one step after the re-fit", func() bool { return zc.fitTotal() >= 2 && r.s.State().Zoom == 1 })
+}
