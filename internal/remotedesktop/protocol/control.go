@@ -43,6 +43,10 @@ const (
 	TypeWindowFitOff  = "window.fit.off"
 	TypeAppOpen       = "app.open"
 	TypeMenuGet       = "window.menu.get"
+	// App library actions (2026-11-16): a new window in an app, closing one window, quitting an app.
+	TypeWindowClose  = "window.close"
+	TypeAppNewWindow = "app.new_window"
+	TypeAppQuit      = "app.quit"
 	TypeMenuInvoke    = "window.menu.invoke"
 
 	// Mac → phone.
@@ -59,6 +63,7 @@ const (
 	TypeAppOpenFailed = "app.open_failed"
 	TypeWindowGone    = "window.gone"
 	TypeWindowRestore = "window.restored"
+	TypeWindowClosed  = "window.closed"
 	TypeMenu          = "window.menu"
 )
 
@@ -216,6 +221,34 @@ type WindowsSnapshot struct {
 	Windows []WindowInfo `json:"windows"`
 }
 
+// WindowRef names one window (window.close).
+type WindowRef struct {
+	Type     string `json:"type"`
+	WindowID string `json:"windowId"`
+}
+
+// QuitRef is app.quit: which app, and whether to force it. Force is only ever sent after the person confirmed on the
+// phone that unsaved work may be lost.
+type QuitRef struct {
+	Type     string `json:"type"`
+	BundleID string `json:"bundleId"`
+	Force    bool   `json:"force,omitempty"`
+}
+
+// WindowClosed answers window.close: the window is being closed (a "save changes?" dialog appears on the Mac).
+type WindowClosed struct {
+	Type     string `json:"type"`
+	WindowID string `json:"windowId"`
+}
+
+// AppQuit answers app.quit: Quit false = the app is still there after the wait (usually a save dialog is up).
+type AppQuit struct {
+	Type     string `json:"type"`
+	BundleID string `json:"bundleId"`
+	Quit     bool   `json:"quit"`
+	Forced   bool   `json:"forced,omitempty"`
+}
+
 // AppsSnapshot answers apps.list.
 type AppsSnapshot struct {
 	Type string    `json:"type"`
@@ -300,6 +333,12 @@ func Marshal(msg any) ([]byte, error) {
 	case WindowRestored:
 		m.Type = TypeWindowRestore
 		return json.Marshal(m)
+	case WindowClosed:
+		m.Type = TypeWindowClosed
+		return json.Marshal(m)
+	case AppQuit:
+		m.Type = TypeAppQuit
+		return json.Marshal(m)
 	case WindowMenu:
 		m.Type = TypeMenu
 		if m.Items == nil {
@@ -350,8 +389,20 @@ func Decode(data []byte) (any, error) {
 		target = &PrivacySet{}
 	case TypePing:
 		target = &Ping{}
-	case TypeAppOpen, TypeAppIconGet:
+	case TypeAppOpen, TypeAppIconGet, TypeAppNewWindow:
 		target = &BundleRef{}
+	case TypeWindowClose:
+		var w WindowRef
+		if err := json.Unmarshal(data, &w); err != nil || w.WindowID == "" {
+			return nil, Errf(CodeBadRequest, "malformed %s", env.Type)
+		}
+		return &w, nil
+	case TypeAppQuit:
+		var q QuitRef
+		if err := json.Unmarshal(data, &q); err != nil || q.BundleID == "" || len(q.BundleID) > MaxBundleIDLength {
+			return nil, Errf(CodeBadRequest, "malformed %s", env.Type)
+		}
+		return &q, nil
 	case TypeThumbGet:
 		target = &ThumbGet{}
 	case TypeTargetSelect:

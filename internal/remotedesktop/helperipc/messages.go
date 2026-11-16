@@ -34,6 +34,12 @@ const (
 	OpAppsList           = "apps.list"
 	OpAppIcon            = "app.icon"
 	OpAppOpen            = "app.open"
+	// OpWindowClose presses one window's own close button (WindowArgs).
+	OpWindowClose = "window.close"
+	// OpAppNewWindow presses an app's New Window menu item (BundleArgs → AppOpenResult).
+	OpAppNewWindow = "app.new_window"
+	// OpAppQuit asks an app to quit (QuitArgs → AppQuitResult).
+	OpAppQuit = "app.quit"
 	OpWindowRaise        = "window.raise"
 	OpWindowThumb        = "window.thumb"
 	OpWindowFit          = "window.fit"
@@ -120,6 +126,8 @@ const (
 	CodeStageUnavailable          = "stage_unavailable"
 	CodeMenuUnavailable           = "menu_unavailable"
 	CodeMenuItemUnavailable       = "menu_item_unavailable"
+	CodeWindowUnresponsive        = "window_unresponsive"
+	CodeAppUnresponsive           = "app_unresponsive"
 	CodeClipboardEmpty            = "clipboard_empty"
 	CodeClipboardTooLarge         = "clipboard_too_large"
 	CodeClipboardBadContent       = "clipboard_bad_content"
@@ -298,6 +306,19 @@ type MenuResult struct {
 type MenuInvokeArgs struct {
 	WindowID string `json:"windowId"`
 	Path     []int  `json:"path"`
+}
+
+// QuitArgs is app.quit: which app, and whether to force it (the phone asks first: unsaved work is lost).
+type QuitArgs struct {
+	BundleID string `json:"bundleId"`
+	Force    bool   `json:"force,omitempty"`
+}
+
+// AppQuitResult is app.quit's answer: Quit is false when the app is still there after the wait (a save dialog), and
+// Forced is set when it was force quit instead of asked.
+type AppQuitResult struct {
+	Quit   bool `json:"quit"`
+	Forced bool `json:"forced,omitempty"`
 }
 
 // RestoreArgs is window.restore; no WindowID = every journaled window.

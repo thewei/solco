@@ -1,0 +1,6 @@
+{
+  "type": "app.quit",
+  "bundleId": "com.apple.Notes",
+  "quit": true,
+  "forced": true
+}

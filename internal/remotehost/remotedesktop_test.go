@@ -172,6 +172,10 @@ func TestRemoteDesktopControlGolden(t *testing.T) {
 		"transfer-cancel":       `{"type":"transfer.cancel","id":"t1"}`,
 		"window-menu-get":       `{"type":"window.menu.get"}`,
 		"window-menu-invoke":    `{"type":"window.menu.invoke","path":[2,5]}`,
+		"window-close":         `{"type":"window.close","windowId":"4210"}`,
+		"app-new-window":       `{"type":"app.new_window","bundleId":"com.apple.Notes"}`,
+		"app-quit":             `{"type":"app.quit","bundleId":"com.apple.Notes"}`,
+		"app-quit-force":       `{"type":"app.quit","bundleId":"com.apple.Notes","force":true}`,
 	}
 	for name, raw := range phoneToMac {
 		if _, err := protocol.Decode([]byte(raw)); err != nil {
@@ -225,6 +229,11 @@ func TestRemoteDesktopControlGolden(t *testing.T) {
 		"error-fit-unavailable":     protocol.ErrorMsg{Code: protocol.CodeFitUnavailable},
 		"error-menu-unavailable":    protocol.ErrorMsg{Code: protocol.CodeMenuUnavailable, WindowID: "4210"},
 		"error-menu-item":           protocol.ErrorMsg{Code: protocol.CodeMenuItemUnavailable, WindowID: "4210"},
+		"window-closed":             protocol.WindowClosed{WindowID: "4210"},
+		"app-quit-answer":           protocol.AppQuit{BundleID: "com.apple.Notes", Quit: false},
+		"app-quit-force-answer":     protocol.AppQuit{BundleID: "com.apple.Notes", Quit: true, Forced: true},
+		"error-window-unresponsive": protocol.ErrorMsg{Code: protocol.CodeWindowUnresponsive},
+		"error-app-unresponsive":    protocol.ErrorMsg{Code: protocol.CodeAppUnresponsive},
 		"window-menu": protocol.WindowMenu{WindowID: "4210", Items: []protocol.MenuItem{
 			{Title: "File", Enabled: true, Children: []protocol.MenuItem{
 				{Title: "New Note", Enabled: true, Shortcut: "⌘N"},
@@ -238,7 +247,8 @@ func TestRemoteDesktopControlGolden(t *testing.T) {
 			{ID: "4211", App: "Safari", BundleID: "com.apple.Safari", X: 0, Y: 0, Width: 1200, Height: 800, Minimized: true},
 		}},
 		"apps-snapshot": protocol.AppsSnapshot{Apps: []protocol.AppInfo{
-			{BundleID: "com.apple.Notes", Name: "Notes", Running: true}, {BundleID: "com.apple.Maps", Name: "Maps"},
+			{BundleID: "com.apple.Notes", Name: "Notes", Running: true, Pinyin: "notes", Initials: "n"},
+			{BundleID: "com.apple.Maps", Name: "Maps", Pinyin: "maps", Initials: "m"},
 		}},
 		"app-icon":               protocol.AppIcon{BundleID: "com.apple.Notes", PNG: "iVBORw0KGgo="},
 		"window-thumb":           protocol.WindowThumb{WindowID: "4210", JPEG: "/9j/4AAQ"},

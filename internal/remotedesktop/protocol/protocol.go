@@ -47,6 +47,8 @@ const (
 	CodeStageUnavailable    ErrorCode = "stage_unavailable"     // the Mac cannot make the Stage (never sent to the phone: the fit falls back to a real screen)
 	CodeMenuUnavailable     ErrorCode = "menu_unavailable"      // the app's menu bar cannot be read (no Accessibility, no menu bar)
 	CodeMenuItemUnavailable ErrorCode = "menu_item_unavailable" // the item is disabled, opens a submenu, or the menu changed
+	CodeWindowUnresponsive  ErrorCode = "window_unresponsive"   // the window would not close (its app is stuck)
+	CodeAppUnresponsive     ErrorCode = "app_unresponsive"      // the app did not quit in time (a save dialog may be up)
 	CodeInternal            ErrorCode = "internal"
 )
 

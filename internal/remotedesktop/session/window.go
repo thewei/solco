@@ -410,6 +410,12 @@ func (s *Session) handleBundle(m *protocol.BundleRef) {
 	switch m.Type {
 	case protocol.TypeAppIconGet:
 		go s.sendIcon(m.BundleID)
+	case protocol.TypeAppNewWindow:
+		if !s.canControl() {
+			s.sendError(protocol.CodeViewOnly, "")
+			return
+		}
+		go s.newAppWindow(m.BundleID)
 	case protocol.TypeAppOpen:
 		if !s.canControl() {
 			s.sendError(protocol.CodeViewOnly, "")

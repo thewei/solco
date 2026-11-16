@@ -4,12 +4,16 @@
     {
       "bundleId": "com.apple.Notes",
       "name": "Notes",
-      "running": true
+      "running": true,
+      "pinyin": "notes",
+      "initials": "n"
     },
     {
       "bundleId": "com.apple.Maps",
       "name": "Maps",
-      "running": false
+      "running": false,
+      "pinyin": "maps",
+      "initials": "m"
     }
   ]
 }

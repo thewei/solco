@@ -46,6 +46,10 @@ func (s *Session) handle(data []byte) {
 		go s.invokeMenu(m.Path)
 	case *protocol.BundleRef:
 		s.handleBundle(m)
+	case *protocol.WindowRef:
+		go s.closeWindow(m.WindowID)
+	case *protocol.QuitRef:
+		go s.quitApp(m.BundleID, m.Force)
 	case *protocol.ThumbGet:
 		go s.sendThumb(m)
 	case *protocol.QualitySet:

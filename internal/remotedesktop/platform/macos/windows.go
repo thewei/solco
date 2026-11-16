@@ -25,6 +25,7 @@ var (
 	_ platform.WindowSupport   = (*Backend)(nil)
 	_ platform.StageSupport    = (*Backend)(nil)
 	_ platform.Windows         = (*capturer)(nil)
+	_ platform.AppActions      = (*capturer)(nil)
 	_ platform.WindowFitter    = (*capturer)(nil)
 	_ platform.WindowMenu      = (*capturer)(nil)
 	_ platform.JournalRestorer = (*Backend)(nil)
@@ -70,6 +71,34 @@ func (c *capturer) OpenApp(ctx context.Context, bundleID string) (string, error)
 		return "", asProtocolErr(err)
 	}
 	return out.WindowID, nil
+}
+
+// NewAppWindow presses the app's own New Window menu item; the app must be running (the phone opens it first).
+func (c *capturer) NewAppWindow(ctx context.Context, bundleID string) (string, error) {
+	var out helperipc.AppOpenResult
+	if err := c.conn.Call(ctx, helperipc.OpAppNewWindow, helperipc.BundleArgs{BundleID: bundleID}, &out); err != nil {
+		return "", asProtocolErr(err)
+	}
+	return out.WindowID, nil
+}
+
+// CloseWindow presses the window's own close button (the red one): a "save changes?" dialog still appears.
+func (c *capturer) CloseWindow(ctx context.Context, windowID string) error {
+	return asProtocolErr(c.conn.Call(ctx, helperipc.OpWindowClose, helperipc.WindowArgs{WindowID: windowID}, nil))
+}
+
+// QuitApp asks the app to quit; false means it is still there after the wait (usually a save dialog is up).
+func (c *capturer) QuitApp(ctx context.Context, bundleID string) (bool, error) {
+	var out helperipc.AppQuitResult
+	if err := c.conn.Call(ctx, helperipc.OpAppQuit, helperipc.QuitArgs{BundleID: bundleID}, &out); err != nil {
+		return false, asProtocolErr(err)
+	}
+	return out.Quit, nil
+}
+
+// ForceQuitApp quits it without asking (the phone asked the person first).
+func (c *capturer) ForceQuitApp(ctx context.Context, bundleID string) error {
+	return asProtocolErr(c.conn.Call(ctx, helperipc.OpAppQuit, helperipc.QuitArgs{BundleID: bundleID, Force: true}, nil))
 }
 
 func (c *capturer) RaiseWindow(ctx context.Context, windowID string) error {

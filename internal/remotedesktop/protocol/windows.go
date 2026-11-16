@@ -37,6 +37,10 @@ type AppInfo struct {
 	BundleID string `json:"bundleId"`
 	Name     string `json:"name"`
 	Running  bool   `json:"running"`
+	// Pinyin and Initials are the name spelled on a Latin keyboard ("bei wang lu", "bwl" for 备忘录), so the phone's
+	// search takes a Chinese app name typed in Latin letters (2026-11-16). Absent when the name has no Latin form.
+	Pinyin   string `json:"pinyin,omitempty"`
+	Initials string `json:"initials,omitempty"`
 }
 
 // WindowGeometry is where a window capture sits in the global point space. Source is what the video

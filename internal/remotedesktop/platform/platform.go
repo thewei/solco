@@ -100,6 +100,20 @@ type Windows interface {
 	WindowThumbnail(ctx context.Context, windowID string, maxWidth int) (string, error)
 }
 
+// AppActions is the optional capability of a Capturer to run the App library's actions (2026-11-16): a new window in an
+// app, closing one window, quitting an app. Each one goes through the app's own menu bar or close button, so a save
+// dialog still appears on the Mac; nothing is signalled or killed except the force quit the phone asks for separately.
+type AppActions interface {
+	// NewAppWindow presses the app's New Window item and returns the window it made.
+	NewAppWindow(ctx context.Context, bundleID string) (windowID string, err error)
+	// CloseWindow presses one window's own close button (leaving full screen first when it is in it).
+	CloseWindow(ctx context.Context, windowID string) error
+	// QuitApp asks the app to quit; false = still running after the wait (usually a save dialog is up).
+	QuitApp(ctx context.Context, bundleID string) (quit bool, err error)
+	// ForceQuitApp quits it without asking (unsaved work is lost); the phone asks the person first.
+	ForceQuitApp(ctx context.Context, bundleID string) error
+}
+
 // FitOptions says where a window is fitted.
 type FitOptions struct {
 	// Stage puts the window on the Stage (a phone-shaped virtual display only the helper owns).
