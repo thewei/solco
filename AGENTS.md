@@ -160,6 +160,7 @@ The user-approved decisions behind the rules above are kept word for word in `do
 - 2026-11-16 · Solco Git: keys by context, from LazyGit's list (phase 1: the base)
 - 2026-11-16 · Solco Workspace: a read-only native window onto the hub
 - 2026-11-16 · Solco Workspace: ⌘K and pins, the hub's own checks, a Context page, approval drafts
+- 2026-11-16 · Solco Workspace: Context takes AGENTS.md, task files and a content search; the app is packaged
 
 ## Git safety
 
