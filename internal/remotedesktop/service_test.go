@@ -24,6 +24,7 @@ func (n *nopInput) hit() error                                              { n.
 func (n *nopInput) PointerMove(float64, float64) error                      { return n.hit() }
 func (n *nopInput) PointerButton(string, bool, float64, float64, int) error { return n.hit() }
 func (n *nopInput) Scroll(float64, float64) error                           { return n.hit() }
+func (n *nopInput) ScrollPhased(float64, float64, string, string) error     { return n.hit() }
 func (n *nopInput) Key(string, bool) error                                  { return n.hit() }
 func (n *nopInput) Text(string) error                                       { return n.hit() }
 func (n *nopInput) ReleaseAll() error                                       { return nil }

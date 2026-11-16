@@ -479,6 +479,9 @@ func openFailReason(err error) string {
 		return "no_window"
 	case e.Code == protocol.CodeAppOpenFailed && e.Message == "launch":
 		return "launch"
+	case e.Code == protocol.CodeMenuItemUnavailable || e.Code == protocol.CodeMenuUnavailable:
+		// This app's menu bar has no New Window item (Notes, Calendar, many Electron apps): not a failure to retry.
+		return "no_new_window"
 	}
 	return "failed"
 }

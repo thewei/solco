@@ -253,6 +253,9 @@ type Input interface {
 	PointerMove(x, y float64) error
 	PointerButton(button string, down bool, x, y float64, clickCount int) error
 	Scroll(dx, dy float64) error
+	// ScrollPhased scrolls with the phone's touch phase, as a trackpad does: the Mac posts a continuous wheel event
+	// (phase, momentum phase, fixed-point deltas), so apps rubber-band and glide with their own physics.
+	ScrollPhased(dx, dy float64, phase, momentum string) error
 	Key(code string, down bool) error
 	Text(text string) error
 	ReleaseAll() error

@@ -29,6 +29,12 @@ func (i *input) Scroll(dx, dy float64) error {
 	return i.conn.Send(helperipc.OpInputScroll, helperipc.ScrollArgs{DX: dx, DY: dy})
 }
 
+// ScrollPhased posts a trackpad-style continuous wheel event: the phase fields are what make an app rubber-band at the
+// ends and treat the stream as one gesture (2026-11-16), which a bare wheel tick never gets.
+func (i *input) ScrollPhased(dx, dy float64, phase, momentum string) error {
+	return i.conn.Send(helperipc.OpInputScroll, helperipc.ScrollArgs{DX: dx, DY: dy, Phase: phase, Momentum: momentum, Continuous: true})
+}
+
 func (i *input) Key(code string, down bool) error {
 	vk, err := KeyCode(code)
 	if err != nil {

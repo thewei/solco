@@ -168,7 +168,7 @@ func (s *Session) handleInput(msg any) {
 		if x, y, ok := s.scrollAnchor(); ok {
 			_ = in.PointerMove(x, y)
 		}
-		_ = in.Scroll(mapper.ScrollPoints(m.DX), mapper.ScrollPoints(m.DY))
+		_ = in.ScrollPhased(mapper.ScrollPoints(m.DX), mapper.ScrollPoints(m.DY), m.Phase, m.Momentum)
 	case *protocol.KeyEvent:
 		s.mu.Lock()
 		if m.Down && s.win.active() && systemShortcut(m.Code, s.heldKeys) {

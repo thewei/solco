@@ -181,9 +181,14 @@ type MouseArgs struct {
 	ClickCount int     `json:"clickCount,omitempty"`
 }
 
+// ScrollArgs is input.scroll: Mac points, with the touch phase the phone's fingers are in. `continuous` makes the
+// helper post a trackpad-style pixel wheel event (phases and momentum) rather than a bare wheel tick.
 type ScrollArgs struct {
-	DX float64 `json:"dx"`
-	DY float64 `json:"dy"`
+	DX         float64 `json:"dx"`
+	DY         float64 `json:"dy"`
+	Phase      string  `json:"phase,omitempty"`    // began | changed | ended
+	Momentum   string  `json:"momentum,omitempty"` // begin | continue | end
+	Continuous bool    `json:"continuous,omitempty"`
 }
 
 type KeyArgs struct {

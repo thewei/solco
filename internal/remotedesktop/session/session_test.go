@@ -30,6 +30,17 @@ func (f *fakeInput) PointerButton(b string, d bool, x, y float64, n int) error {
 	return nil
 }
 func (f *fakeInput) Scroll(dx, dy float64) error { f.add("scroll %.0f,%.0f", dx, dy); return nil }
+func (f *fakeInput) ScrollPhased(dx, dy float64, phase, momentum string) error {
+	if phase == "" && momentum == "" {
+		return f.Scroll(dx, dy) // a plain wheel tick logs as before
+	}
+	p := phase
+	if p == "" {
+		p = "momentum:" + momentum
+	}
+	f.add("scroll %.0f,%.0f %s", dx, dy, p)
+	return nil
+}
 func (f *fakeInput) Key(c string, d bool) error {
 	if c == "Bogus" {
 		return fmt.Errorf("unknown key")

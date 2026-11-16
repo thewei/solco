@@ -427,6 +427,33 @@ func TestSwitchingBackToADisplayLeavesWindowMode(t *testing.T) {
 	waitFor(t, "display mapping", func() bool { return wc.in.count("move 720.0,450.0") == 1 })
 }
 
+// The phone's fingers carry their phase, so the Mac posts one continuous wheel gesture instead of a row of ticks.
+func TestPhoneScrollArrivesWithTheFingerPhase(t *testing.T) {
+	r, wc := newWinRig(t, protocol.ModeFullControl, true)
+	r.s.OnLinkState(LinkConnected)
+	r.s.OnControl(ctl("target.select", "kind", "window", "id", "11"))
+	waitFor(t, "window capture", func() bool { return wc.startCount() == 1 })
+	r.s.OnControl(ctl("pointer.scroll", "dx", 0, "dy", 0, "phase", "began"))
+	r.s.OnControl(ctl("pointer.scroll", "dx", 0, "dy", 40, "phase", "changed"))
+	r.s.OnControl(ctl("pointer.scroll", "dx", 0, "dy", 0, "phase", "ended"))
+	waitFor(t, "all three", func() bool { return wc.in.count("scroll 0,0 began") == 1 && wc.in.count("scroll 0,40 changed") == 1 && wc.in.count("scroll 0,0 ended") == 1 })
+	// A glide is its own momentum stream, with no finger phase of its own.
+	r.s.OnControl(ctl("pointer.scroll", "dx", 0, "dy", 12, "momentum", "begin"))
+	waitFor(t, "glide", func() bool { return wc.in.count("scroll 0,12 momentum:begin") == 1 })
+}
+
+func TestAScrollWithBothAPhaseAndMomentumIsRefused(t *testing.T) {
+	for _, raw := range []string{
+		`{"type":"pointer.scroll","dx":0,"dy":0,"phase":"middle"}`,
+		`{"type":"pointer.scroll","dx":0,"dy":0,"momentum":"middle"}`,
+		`{"type":"pointer.scroll","dx":0,"dy":0,"phase":"changed","momentum":"begin"}`,
+	} {
+		if _, err := protocol.Decode([]byte(raw)); err == nil {
+			t.Errorf("%s was accepted", raw)
+		}
+	}
+}
+
 func TestScrollInAWindowFirstPutsThePointerOnThatWindow(t *testing.T) {
 	r, wc := newWinRig(t, protocol.ModeFullControl, true)
 	r.s.OnLinkState(LinkConnected)

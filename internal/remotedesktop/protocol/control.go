@@ -113,6 +113,28 @@ type PointerScroll struct {
 	Seq  uint64  `json:"seq"`
 	DX   float64 `json:"dx"`
 	DY   float64 `json:"dy"`
+	// Phase and Momentum are the touch phases the phone's fingers (and its glide) are in, so the Mac posts a
+	// *continuous* wheel event the way a trackpad does: apps then rubber-band at the ends and scroll with their own
+	// momentum handling instead of seeing a series of separate wheel ticks (2026-11-16). Absent = a plain wheel tick.
+	Phase    string `json:"phase,omitempty"`
+	Momentum string `json:"momentum,omitempty"`
+}
+
+// Scroll phases shared with the phone (kCGScrollWheelEventScrollPhase / …MomentumPhase names).
+const (
+	ScrollPhaseBegan   = "began"
+	ScrollPhaseChanged = "changed"
+	ScrollPhaseEnded   = "ended"
+	ScrollMomBegin     = "begin"
+	ScrollMomContinue  = "continue"
+	ScrollMomEnd       = "end"
+)
+
+// Valid: the known phases only, and a momentum phase only with no finger phase.
+func (p PointerScroll) Valid() bool {
+	okPhase := p.Phase == "" || p.Phase == ScrollPhaseBegan || p.Phase == ScrollPhaseChanged || p.Phase == ScrollPhaseEnded
+	okMom := p.Momentum == "" || p.Momentum == ScrollMomBegin || p.Momentum == ScrollMomContinue || p.Momentum == ScrollMomEnd
+	return okPhase && okMom && !(p.Phase != "" && p.Momentum != "")
 }
 
 // KeyEvent is one physical key transition. Code uses W3C KeyboardEvent.code names ("KeyA", "Digit1",
@@ -372,7 +394,11 @@ func Decode(data []byte) (any, error) {
 	case TypePointerButton:
 		target = &PointerButton{}
 	case TypePointerScroll:
-		target = &PointerScroll{}
+		var sc PointerScroll
+		if err := json.Unmarshal(data, &sc); err != nil || !sc.Valid() {
+			return nil, Errf(CodeBadRequest, "malformed %s", env.Type)
+		}
+		return &sc, nil
 	case TypeKey:
 		target = &KeyEvent{}
 	case TypeTextInsert:
