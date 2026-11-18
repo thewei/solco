@@ -1,9 +1,9 @@
 package nativeui
 
 /**
- * [INPUT]: 依赖 mygo/ui 的 ButtonBase/Popover/Scroll/ContextMenu/Menu、controls.go 的 searchField（经 switcherSearch）、tooltip.go 的 tipped、breadcrumb_switcher 的 crumbItemRow/switcherListMaxHeight、device_state 的状态与派生、device_switch/device_recover/device_add 的动作
- * [OUTPUT]: 对外提供 deviceSwitcher（侧栏页脚唯一的设备+会话切换芯片及其向上弹出的统一面板：This Mac 的会话（右键 Rename/Delete，New Session…）、Devices 的两行设备行（状态点 + hover ⋯ 系统菜单）、Check Devices 钮（对未在用的设备真连检查）、Add Device…；≥10 项出搜索；最窄侧栏上会话先让位、本机名不被截；面板至少与芯片同宽（MyGo Popover 的规则），宽侧栏上行跟着撑满不留空槽）与 deviceMenu（⋯ 与右键共用的设备菜单：Switch/Sign In/Set Up/Check Again/Stop Waiting/Rename/Enable·Disable/Forget）
- * [POS]: 页脚呈现层；只读 Shell 的实例列表与 device_state 派生，所有动作委托给 device_* 流程文件；设备档案与会话生命周期权威仍在 Herdr，这里不拥有任何运行时
+ * [INPUT]: 依赖 mygo/ui 的 ButtonBase/Popover/Scroll/ContextMenu/Menu、controls.go 的 searchField（经 switcherSearch）、tooltip.go 的 tipped、breadcrumb_switcher 的 crumbItemRow/switcherListMaxHeight、device_state 的状态与派生、session_order 的分组/排序/换位、device_switch/device_recover/device_add 的动作
+ * [OUTPUT]: 对外提供 deviceSwitcher（侧栏页脚唯一的设备+会话切换芯片及其向上弹出的统一面板：本机会话分 This Mac · Herdr TUI（组头恒显 + 新建；行 hover 才现的 ⋯ 与右键共用 herdrSessionMenu：Rename/Move Up/Move Down/Delete，Default 不可删；拖到另一行前/后换位，筛选时不换位）与 This Mac · Herdr Core（只显示，无菜单、不参与排序）两组、Devices 的两行设备行（状态点 + hover ⋯ 系统菜单）、Check Devices 钮（对未在用的设备真连检查）、Add Device…；≥10 项出搜索；最窄侧栏上会话先让位、本机名不被截；面板至少与芯片同宽（MyGo Popover 的规则），宽侧栏上行跟着撑满不留空槽）与 deviceMenu（⋯ 与右键共用的设备菜单：Switch/Sign In/Set Up/Check Again/Stop Waiting/Rename/Enable·Disable/Forget）
+ * [POS]: 页脚呈现层；读 Shell 的实例列表与 device_state 派生，动作委托给 device_* 流程文件，会话顺序委托 session_order；设备档案与会话生命周期权威仍在 Herdr，这里不拥有任何运行时
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 
@@ -117,11 +117,16 @@ func (s *Shell) devicePanel(c *ui.Context, chipWidth float32) {
 	t := c.Theme()
 	sp := Spacing()
 	d := &s.devices
-	local, machines := s.localInstances(), s.machineInstances()
-	var shownLocal, shownMachines []herdr.Instance
-	for _, instance := range local {
+	tui, core, machines := s.tuiSessions(), s.coreSessions(), s.machineInstances()
+	var shownTUI, shownCore, shownMachines []herdr.Instance
+	for _, instance := range tui {
 		if filterMatches(d.filter, instance.DisplayName) {
-			shownLocal = append(shownLocal, instance)
+			shownTUI = append(shownTUI, instance)
+		}
+	}
+	for _, instance := range core {
+		if filterMatches(d.filter, instance.DisplayName) {
+			shownCore = append(shownCore, instance)
 		}
 	}
 	for _, instance := range machines {
@@ -133,12 +138,15 @@ func (s *Shell) devicePanel(c *ui.Context, chipWidth float32) {
 	// 1px border): the rows take that width up rather than leave a gutter.
 	width := max(devicePanelWidth, chipWidth-2*(t.Space(1)+1))
 	ui.Column(c).Width(width).Padding(sp.S).Gap(sp.XS).Children(func() {
-		if len(local)+len(machines) >= deviceSearchFrom {
+		if len(tui)+len(core)+len(machines) >= deviceSearchFrom {
 			if switcherSearch(c, &d.filter, "Search devices and sessions") {
 				switch {
-				case len(shownLocal) > 0:
+				case len(shownTUI) > 0:
 					d.open = false
-					s.openInstance(shownLocal[0].Name)
+					s.openInstance(shownTUI[0].Name)
+				case len(shownCore) > 0:
+					d.open = false
+					s.openInstance(shownCore[0].Name)
 				case len(shownMachines) > 0:
 					d.open = false
 					s.switchToDevice(shownMachines[0].Name)
@@ -148,16 +156,17 @@ func (s *Shell) devicePanel(c *ui.Context, chipWidth float32) {
 		}
 		ui.Scroll(c).FillWidth().MaxHeight(switcherListMaxHeight).Children(func() {
 			ui.Column(c).FillWidth().Gap(1).Children(func() {
-				sectionLabel(c, "This Mac")
-				for _, instance := range shownLocal {
-					s.localSessionRow(c, instance)
+				if d.filter == "" || len(shownTUI) > 0 {
+					s.sessionGroupHeader(c, "This Mac · Herdr TUI", d.filter == "")
 				}
-				if d.filter == "" {
-					create := crumbItemRow(c, visualMark{svg: iconPlus}, "New Session…", opUnknown, false)
-					if create.Clicked() {
-						d.open = false
-						s.openTextDialog("create-workspace", "", "New Session", "Name", "")
-					}
+				for i, instance := range shownTUI {
+					s.localSessionRow(c, instance, i, len(shownTUI), d.filter == "")
+				}
+				if len(shownCore) > 0 {
+					sectionLabel(c, "This Mac · Herdr Core")
+				}
+				for _, instance := range shownCore {
+					s.coreSessionRow(c, instance)
 				}
 				s.devicesHeader(c, len(machines))
 				if len(machines) == 0 {
@@ -203,18 +212,62 @@ func (s *Shell) devicesHeader(c *ui.Context, count int) {
 	})
 }
 
-// localSessionRow is one of this Mac's Herdr sessions: a click opens it; the
-// context menu renames or deletes it.
-func (s *Shell) localSessionRow(c *ui.Context, instance herdr.Instance) {
-	row := crumbItemRow(c, visualMark{svg: iconWorkspace}, instance.DisplayName, opUnknown, instance.Name == s.activeInstance)
+// sessionRowHeight is a session row: one line, like crumbItemRow.
+const sessionRowHeight float32 = 28
+
+// sessionDropBar is the insertion bar a drag opens above or below a row.
+const sessionDropBar float32 = 3
+
+// sessionDrag is what a dragged Herdr TUI session row carries.
+type sessionDrag struct{ Name string }
+
+// sessionGroupHeader is the Herdr TUI group's label with the + at its trailing
+// edge: the one place a session is added (always visible, like the Devices
+// header's check button).
+func (s *Shell) sessionGroupHeader(c *ui.Context, title string, canAdd bool) {
+	k := gorexColorsOf(c.Theme().Dark)
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+		sectionLabel(c, title)
+		ui.Box(c).Grow(1).PassThrough()
+		if !canAdd {
+			return
+		}
+		ui.Box(c).Size(gorexRowBtn+2, gorexRowBtn).Shrink(0).Center().Children(func() {
+			if gorexIconButton(c, k, iconPlus, "New Session", "New Session", false, gorexRowBtn, gorexRowGlyph).Clicked() {
+				s.devices.open = false
+				s.openTextDialog("create-workspace", "", "New Session", "Name", "")
+			}
+		})
+	})
+}
+
+// coreSessionRow is a herdr-core entry: a click opens it. Core sessions are
+// shown, not managed — no menu, no order, no actions (Herdr owns them).
+func (s *Shell) coreSessionRow(c *ui.Context, instance herdr.Instance) {
+	label := strings.TrimPrefix(instance.DisplayName, "This Mac · ")
+	row := crumbItemRow(c, visualMark{svg: iconWorkspace}, label, opUnknown, instance.Name == s.activeInstance)
 	if row.Clicked() {
 		s.devices.open = false
 		s.openInstance(instance.Name)
 	}
-	row.ContextMenu(func(m *ui.Menu) {
+}
+
+// herdrSessionMenu is a Herdr TUI session's menu — the ⋯ and the right click share
+// it. pos/count place the row in its group: the first cannot move up, the last
+// cannot move down; the Default session cannot be deleted.
+func (s *Shell) herdrSessionMenu(instance herdr.Instance, pos, count int, reorder bool) func(m *ui.Menu) {
+	return func(m *ui.Menu) {
 		if m.Item("Rename Session…").Chosen() {
 			s.devices.open = false
 			s.openTextDialog("rename-workspace", instance.Name, "Rename Session", "Name", instance.DisplayName)
+		}
+		if reorder {
+			if m.Item("Move Up").Disabled(pos <= 0).Chosen() {
+				s.moveSession(instance.Name, -1)
+			}
+			if m.Item("Move Down").Disabled(pos >= count-1).Chosen() {
+				s.moveSession(instance.Name, 1)
+			}
 		}
 		if !instance.Default {
 			if m.Item("Delete Session…").Chosen() {
@@ -222,7 +275,87 @@ func (s *Shell) localSessionRow(c *ui.Context, instance herdr.Instance) {
 				s.openConfirm("delete-workspace", instance.Name, "Delete Session?", "This stops and deletes the Herdr session. Runtime data owned by that session will no longer be available.")
 			}
 		}
+	}
+}
+
+// localSessionRow is one of this Mac's Herdr TUI sessions: a click opens it, a
+// drag onto another row moves it (a bar marks the drop place), and the ⋯ —
+// drawn only while the pointer is on the row — and the right click share the
+// session menu. reorder is false while a search filters the list: a position in
+// a filtered list is not a position in the order.
+func (s *Shell) localSessionRow(c *ui.Context, instance herdr.Instance, pos, count int, reorder bool) {
+	t := c.Theme()
+	tokens := designTokens(t.Dark)
+	selected := instance.Name == s.activeInstance
+	build := s.herdrSessionMenu(instance, pos, count, reorder)
+
+	var row ui.Element
+	container := ui.Box(c.Key("session:" + instance.Name)).FillWidth()
+	container.Children(func() {
+		before := ui.Box(c).FillWidth().Height(0).Radius(1).PassThrough()
+		row = ui.ButtonBase(c).
+			FillWidth().
+			Height(sessionRowHeight).
+			Radius(Radius().Row).
+			Padding(0, 8).
+			Gap(7).
+			AlignItems(ui.Center).
+			Label(instance.DisplayName)
+		if tint, ok := rowTint(tokens, selected, row.Hovered()); ok {
+			row.Background(tint)
+		}
+		row.Transition(rowFade)
+		row.ContextMenu(build)
+		if reorder {
+			row.Drag(sessionDrag{Name: instance.Name}).Cursor(ui.CursorGrab)
+		}
+
+		// The drop place, as treeRow marks it: the row tints, and a bar opens
+		// above it for its upper half or below it for its lower half. The slots
+		// never take the pointer, so the drop lands on the row. Dropping a row
+		// on itself does nothing.
+		if row.Dragging() {
+			row.Opacity(0.38).Cursor(ui.CursorGrabbing)
+		}
+		value, over := ui.DragOver[sessionDrag](container)
+		_, y, _ := container.PointerPosition()
+		upper := y < sessionRowHeight/2
+		barAfter := false
+		if over && value.Name != instance.Name {
+			row.Background(t.Accent.Alpha(0.13))
+			if upper {
+				before.Height(sessionDropBar).Background(t.Accent.Alpha(0.65))
+			}
+			barAfter = !upper
+		}
+		if dropped, ok := ui.Drop[sessionDrag](container); ok && dropped.Name != instance.Name {
+			s.placeSession(dropped.Name, instance.Name, upper)
+		}
+
+		row.Children(func() {
+			ui.Box(c).Shrink(0).Children(func() { markView(c, visualMark{svg: iconWorkspace}, 14, t.TextMuted) })
+			ui.Text(c, instance.DisplayName).FontSize(Typography().Body).Grow(1).SingleLine().Ellipsis("…")
+			var more ui.Element
+			ui.Box(c).Size(gorexRowBtn+2, gorexRowBtn).Shrink(0).Center().Children(func() {
+				more = gorexIconButton(c, gorexColorsOf(t.Dark), iconActions, "Session Actions", "Session Actions", false, gorexRowBtn, gorexRowGlyph)
+				// Always built — the menu's choice is read on the frame after
+				// it closes, when the pointer is no longer over the row — but
+				// drawn only while the pointer is on the row.
+				if !row.Hovered() && !more.Hovered() {
+					more.Opacity(0)
+				}
+			})
+			more.Menu(build)
+		})
+		after := ui.Box(c).FillWidth().Height(0).Radius(1).PassThrough()
+		if barAfter {
+			after.Height(sessionDropBar).Background(t.Accent.Alpha(0.65))
+		}
 	})
+	if row.Clicked() {
+		s.devices.open = false
+		s.openInstance(instance.Name)
+	}
 }
 
 // deviceRow is one saved device: its name over its state, a state dot at the

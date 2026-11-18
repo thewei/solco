@@ -166,6 +166,7 @@ The user-approved decisions behind the rules above are kept word for word in `do
 - 2026-11-16 · Solco Git: "workspace" becomes "Repository"
 - 2026-11-16 · Solco Workspace: APIs: interactive docs and Try it (spec, Scalar, bwbridge)
 - 2026-11-17 · Solco Workspace: folders instead of a schema, API Docs and Dev pages, offline API copies, My DevTools (Run / Stop)
+- 2026-11-18 · Device and session switcher: Herdr TUI and herdr-core groups, session management (amends "Device and session switcher")
 
 ## Git safety
 

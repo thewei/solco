@@ -410,6 +410,10 @@ type SessionSettings struct {
 	// and titles survive a restart. Command names only — never command
 	// lines, output or paths beyond the pane's own.
 	ScriptPanes map[string]string `json:"script_panes,omitempty"`
+	// SessionOrder is the order the user gave this Mac's Herdr TUI sessions in
+	// the footer switcher (session names; Herdr has no order of its own). Names
+	// it lacks sort after it; names of sessions that are gone are harmless.
+	SessionOrder []string `json:"session_order,omitempty"`
 }
 
 // HookSessionSettings is one remembered hook-reported session identity.

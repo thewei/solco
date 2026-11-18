@@ -142,6 +142,9 @@ func (s *Shell) captureSession() settings.SessionSettings {
 		AgentsSort:          s.agentsSort,
 		AgentsSortByTime:    s.agentsSortByTime,
 		AgentsSortAscending: s.agentsSortAscending,
+		// The footer switcher's session order is saved the moment it changes
+		// (saveSessionOrder); the snapshot must carry it, not wipe it.
+		SessionOrder: s.settings.Session.SessionOrder,
 	}
 	livePrefix := s.activeInstance + "/"
 	for key, entry := range s.hookIdentities {

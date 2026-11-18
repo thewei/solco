@@ -103,7 +103,7 @@ func TestDevicePanelListsSessionsAndDevices(t *testing.T) {
 	s.machineStates = map[string]herdr.MachineState{testDeviceA: {Reachable: true, Status: "reachable"}}
 	s.devices.open = true
 	tester := deviceTester(t, s)
-	for _, want := range []string{"This Mac", "Default", "Aux", "New Session…", "Devices", "Build box", "Online", "Old laptop", "Disabled", "Add Device…"} {
+	for _, want := range []string{"This Mac · Herdr TUI", "Default", "Aux", "New Session", "Devices", "Build box", "Online", "Old laptop", "Disabled", "Add Device…"} {
 		if !tester.HasText(want) {
 			t.Fatalf("panel missing %q; texts=%q", want, tester.Texts())
 		}
