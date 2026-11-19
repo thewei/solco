@@ -43,6 +43,8 @@ const QueueingContext = createContext(false);
 const GAP_MIN_MS = 10 * 60_000;
 
 const POLL_MS = 1500;
+/** A read that has not come back in this long no longer holds the next one back. */
+const HEDGE_MS = 3000;
 const narrowQuery = window.matchMedia("(max-width: 700px)");
 const host = document.documentElement.dataset.host;
 const isPhone = host === "phone";
@@ -66,27 +68,59 @@ function useFeedback(selected: string, query: string) {
   queryRef.current = query;
   const [focus, setFocus] = useState<{ thread: string; ask: string; n: number } | null>(null);
   const seq = useRef(0);
+  // Reads are ordered by when they started, not by when they came back: on a bad network a read that hung on the old
+  // route fails late (the phone then answers it with its saved copy) and must not cover what a newer read already
+  // showed live. `started` numbers the reads, `applied` is the newest one whose answer is on screen.
+  const started = useRef(0);
+  const applied = useRef(0);
+  const pending = useRef(0);
+  const lastStart = useRef(0);
   const pull = useCallback(() => {
+    const mine = ++started.current;
+    pending.current++;
+    lastStart.current = Date.now();
     feedback
       .snapshot(selectedRef.current, queryRef.current)
       .then((v) => {
+        // One-shot deliveries survive an out-of-order read: the landing, and the answers the Host refused.
+        if (v.focus) setFocus({ ...v.focus, n: ++seq.current });
+        if (mine < applied.current) {
+          if (v.unsent?.length) setError(v.unsent.map((u) => `Queued answer not sent: ${msg(new Error(u.reason))}`).join("\n"));
+          return;
+        }
+        applied.current = mine;
         setView(v);
         setError("");
         // Answers the Host refused since the last read (reported once by the phone), and the work of Asks that are over.
         if (v.unsent?.length) setError(v.unsent.map((u) => `Queued answer not sent: ${msg(new Error(u.reason))}`).join("\n"));
         if (v.detail && !v.stale && forgetClosed(work, v.detail.asks?.flatMap((a) => (a ? [a] : [])) ?? [])) saveDrafts();
-        if (v.focus) setFocus({ ...v.focus, n: ++seq.current });
       })
-      .catch((e) => setError(msg(e)));
+      .catch((e) => {
+        if (mine < applied.current) return;
+        applied.current = mine;
+        setError(msg(e));
+      })
+      .finally(() => {
+        pending.current--;
+      });
   }, []);
   useEffect(() => {
     pull();
-    const timer = window.setInterval(() => !document.hidden && pull(), POLL_MS);
+    // A read still on its way is given a moment (a slow answer is not a failed one), then another goes out beside it:
+    // when the network comes back the fresh read must not queue behind one stuck on the old route.
+    const tick = () => {
+      if (document.hidden) return;
+      if (pending.current > 0 && Date.now() - lastStart.current < HEDGE_MS) return;
+      pull();
+    };
+    const timer = window.setInterval(tick, POLL_MS);
     const show = () => !document.hidden && pull();
     document.addEventListener("visibilitychange", show);
+    window.addEventListener("online", show);
     return () => {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", show);
+      window.removeEventListener("online", show);
     };
   }, [pull, query]);
   useEffect(() => {
