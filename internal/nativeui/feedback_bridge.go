@@ -71,6 +71,10 @@ type FeedbackView struct {
 	// Stale (phone only) is when this copy was saved, unix ms: the Host could not be reached and the page shows what the
 	// phone last held, read-only. Zero = live.
 	Stale int64 `json:"stale,omitempty"`
+	// Refreshing (phone only) marks a stale copy that is shown only while the live read is still on its way (the
+	// first read of an open that took longer than a moment): the page reads again at once, draws no "can't reach your
+	// Mac" banner and keeps its write buttons.
+	Refreshing bool `json:"refreshing,omitempty"`
 	// Queued (phone only) names the Asks whose answer waits on the phone for the Mac: the page freezes those forms and
 	// offers Edit. Unsent (phone only) lists answers the Host refused since the last read, each reported once.
 	Queued []FeedbackQueued `json:"queued,omitempty"`

@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../icons";
+import { applyOrder, HEDGE_MS, pollDelay } from "./poll";
 import { events, feedback, type Answer, type Ask, type ContextRef, type FeedbackView, type Question, type Thread, type ThreadSummary } from "../mygo";
 import { Markdown } from "../turn";
 import { ConnectDialog } from "./Connect";
@@ -42,9 +43,6 @@ const QueuedContext = createContext<Record<string, number>>({});
 const QueueingContext = createContext(false);
 const GAP_MIN_MS = 10 * 60_000;
 
-const POLL_MS = 1500;
-/** A read that has not come back in this long no longer holds the next one back. */
-const HEDGE_MS = 3000;
 const narrowQuery = window.matchMedia("(max-width: 700px)");
 const host = document.documentElement.dataset.host;
 const isPhone = host === "phone";
@@ -75,6 +73,18 @@ function useFeedback(selected: string, query: string) {
   const applied = useRef(0);
   const pending = useRef(0);
   const lastStart = useRef(0);
+  // Failed reads (the phone answering with its saved copy, or an error) lengthen the wait; the banner counts it down.
+  const fails = useRef(0);
+  const [retryAt, setRetryAt] = useState(0);
+  const rearm = useRef<() => void>(() => {});
+  const noteResult = (ok: boolean) => {
+    const was = fails.current;
+    fails.current = ok ? 0 : Math.min(was + 1, 99);
+    if (ok && was > 0) {
+      setRetryAt(0);
+      rearm.current();
+    }
+  };
   const pull = useCallback(() => {
     const mine = ++started.current;
     pending.current++;
@@ -84,28 +94,42 @@ function useFeedback(selected: string, query: string) {
       .then((v) => {
         // One-shot deliveries survive an out-of-order read: the landing, and the answers the Host refused.
         if (v.focus) setFocus({ ...v.focus, n: ++seq.current });
-        if (mine < applied.current) {
+        const order = applyOrder(applied.current, mine);
+        if (order === null) {
           if (v.unsent?.length) setError(v.unsent.map((u) => `Queued answer not sent: ${msg(new Error(u.reason))}`).join("\n"));
           return;
         }
-        applied.current = mine;
+        applied.current = order;
         setView(v);
         setError("");
+        // The phone shows its saved copy while the first read of an open is still on its way: read again at once
+        // (that read joins the one in flight) instead of waiting for the next beat.
+        if (v.refreshing) window.setTimeout(pull, 300);
+        else noteResult(!v.stale);
         // Answers the Host refused since the last read (reported once by the phone), and the work of Asks that are over.
         if (v.unsent?.length) setError(v.unsent.map((u) => `Queued answer not sent: ${msg(new Error(u.reason))}`).join("\n"));
         if (v.detail && !v.stale && forgetClosed(work, v.detail.asks?.flatMap((a) => (a ? [a] : [])) ?? [])) saveDrafts();
       })
       .catch((e) => {
-        if (mine < applied.current) return;
-        applied.current = mine;
+        const order = applyOrder(applied.current, mine);
+        if (order === null) return;
+        applied.current = order;
         setError(msg(e));
+        noteResult(false);
       })
       .finally(() => {
         pending.current--;
       });
   }, []);
+  /** Read now and go back to the quick beat: the Retry buttons. */
+  const retry = useCallback(() => {
+    fails.current = 0;
+    pull();
+    rearm.current();
+  }, [pull]);
   useEffect(() => {
     pull();
+    let timer = 0;
     // A read still on its way is given a moment (a slow answer is not a failed one), then another goes out beside it:
     // when the network comes back the fresh read must not queue behind one stuck on the old route.
     const tick = () => {
@@ -113,12 +137,29 @@ function useFeedback(selected: string, query: string) {
       if (pending.current > 0 && Date.now() - lastStart.current < HEDGE_MS) return;
       pull();
     };
-    const timer = window.setInterval(tick, POLL_MS);
-    const show = () => !document.hidden && pull();
+    const arm = () => {
+      window.clearTimeout(timer);
+      const wait = pollDelay(fails.current);
+      setRetryAt(fails.current > 0 ? Date.now() + wait : 0);
+      timer = window.setTimeout(() => {
+        tick();
+        arm();
+      }, wait);
+    };
+    rearm.current = arm;
+    arm();
+    // The page coming back, or the network, is the moment to read: the next beat is not waited for.
+    const show = () => {
+      if (document.hidden) return;
+      fails.current = 0;
+      pull();
+      arm();
+    };
     document.addEventListener("visibilitychange", show);
     window.addEventListener("online", show);
     return () => {
-      window.clearInterval(timer);
+      window.clearTimeout(timer);
+      rearm.current = () => {};
       document.removeEventListener("visibilitychange", show);
       window.removeEventListener("online", show);
     };
@@ -126,7 +167,7 @@ function useFeedback(selected: string, query: string) {
   useEffect(() => {
     if (view?.theme) document.documentElement.dataset.theme = view.theme;
   }, [view?.theme]);
-  return { view, error, setError, pull, focus };
+  return { view, error, setError, pull, retry, retryAt, focus };
 }
 
 function useDebounced<T>(value: T, ms: number): T {
@@ -282,7 +323,7 @@ export function FeedbackPage() {
   const narrow = useNarrow();
   const [search, setSearch] = useState("");
   const query = useDebounced(search.trim(), 250);
-  const { view, error, setError, pull, focus } = useFeedback(selected, query);
+  const { view, error, setError, pull, retry, retryAt, focus } = useFeedback(selected, query);
   const queued = view?.queued?.length ?? 0;
   const queuedAt = useMemo(() => Object.fromEntries((view?.queued ?? []).map((q) => [q.ask, q.at])), [view?.queued]);
   const [tools, setTools] = useState(false);
@@ -486,13 +527,13 @@ export function FeedbackPage() {
 
   return (
     <QueuedContext.Provider value={queuedAt}>
-    <QueueingContext.Provider value={!!view.stale}>
+    <QueueingContext.Provider value={!!view.stale && !view.refreshing}>
     <div className={`fb${narrow ? " narrow" : ""}`}>
-      {view.stale ? <Stale at={view.stale} onRetry={pull} /> : !view.online && <Offline onRetry={pull} />}
+      {view.stale ? !view.refreshing && <Stale at={view.stale} retryAt={retryAt} onRetry={retry} /> : !view.online && <Offline onRetry={retry} />}
       {queued > 0 && (
         <div className="fb-banner warn" role="status">
           <span>{queued === 1 ? "1 answer is queued" : `${queued} answers are queued`}; it goes out as soon as your Mac is reachable.</span>
-          <button onClick={pull}>Send now</button>
+          <button onClick={retry}>Send now</button>
         </div>
       )}
       {error && (
@@ -1302,10 +1343,18 @@ function AnswerForm(props: {
   );
 }
 
-function Stale({ at, onRetry }: { at: number; onRetry: () => void }) {
+function Stale({ at, retryAt, onRetry }: { at: number; retryAt: number; onRetry: () => void }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!retryAt) return;
+    setNow(Date.now());
+    const t = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, [retryAt]);
+  const left = retryAt > now ? Math.ceil((retryAt - now) / 1000) : 0;
   return (
     <div className="fb-banner warn" role="status">
-      <span>Can't reach your Mac. Showing the copy saved at {clock(at)}; retrying…</span>
+      <span>Can't reach your Mac. Showing the copy saved at {clock(at)}; {left > 0 ? `retrying in ${left}s…` : "retrying…"}</span>
       <button onClick={onRetry}>Retry</button>
     </div>
   );

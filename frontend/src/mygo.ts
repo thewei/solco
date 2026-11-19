@@ -963,6 +963,12 @@ export interface FeedbackView {
    */
   stale?: number;
   /**
+   * Refreshing (phone only) marks a stale copy that is shown only while the live read is still on its way (the
+   * first read of an open that took longer than a moment): the page reads again at once, draws no "can't reach your
+   * Mac" banner and keeps its write buttons.
+   */
+  refreshing?: boolean;
+  /**
    * Queued (phone only) names the Asks whose answer waits on the phone for the Mac: the page freezes those forms and
    * offers Edit. Unsent (phone only) lists answers the Host refused since the last read, each reported once.
    */

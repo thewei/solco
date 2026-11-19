@@ -171,6 +171,7 @@ The user-approved decisions behind the rules above are kept word for word in `do
 - 2026-11-19 · Remote Desktop: the Mac runs the scroll glide, scroll events keep their order (Snug alignment)
 - 2026-11-19 · Phone: a launch race for the direct path and a 300 ms first-read gate (amends the phone connection policy and route selection)
 - 2026-11-19 · Phone Feedback: the page stays up on a bad network, loads before it is opened, and reads in order (amends the 2026-11-09 Feedback entries)
+- 2026-11-19 · Phone Feedback, second batch: a slow first read shows the saved copy, failing reads back off, urgent threads are saved (amends the entry above)
 
 ## Git safety
 
