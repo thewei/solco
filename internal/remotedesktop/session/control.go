@@ -164,6 +164,21 @@ func (s *Session) handleInput(msg any) {
 		s.mu.Unlock()
 		_ = in.PointerButton(m.Button, m.Down, x, y, count)
 	case *protocol.PointerScroll:
+		if !s.scrollAccept(m) {
+			return
+		}
+		switch {
+		case m.Momentum == protocol.ScrollMomEnd:
+			// The phone's finger came down on a gliding page: a glide of this side's own ends with its own event.
+			if s.stopGlide("touch") || !s.phoneGlideEvent(m) {
+				return
+			}
+		case m.Phase == protocol.ScrollPhaseBegan || m.Phase == protocol.ScrollPhaseChanged || m.Momentum != "":
+			s.stopGlide("fingers") // the fingers (or an older phone's own glide) take over the wheel
+			if m.Momentum != "" {
+				s.phoneGlideEvent(m)
+			}
+		}
 		// A wheel event acts where the Mac's pointer is. In window mode that must be on the window the phone is looking
 		// at: before any move (or after a fit, a switch, or the window moving away from the pointer) the pointer goes to
 		// the window's centre first, otherwise the scroll lands on whatever else sits under the old position.
@@ -171,6 +186,9 @@ func (s *Session) handleInput(msg any) {
 			_ = in.PointerMove(x, y)
 		}
 		_ = in.ScrollPhased(mapper.ScrollPoints(m.DX), mapper.ScrollPoints(m.DY), m.Phase, m.Momentum)
+		if m.Phase == protocol.ScrollPhaseEnded && (m.VX != 0 || m.VY != 0) {
+			s.startGlide(m.VX, m.VY)
+		}
 	case *protocol.KeyEvent:
 		s.mu.Lock()
 		if m.Down && s.win.active() && systemShortcut(m.Code, s.heldKeys) {
@@ -293,6 +311,7 @@ func (s *Session) releaseAll(reason string) {
 	s.heldKeys = map[string]struct{}{}
 	s.heldButtons = map[string]struct{}{}
 	s.mu.Unlock()
+	s.stopGlide(reason)
 	_ = s.cap.Input().ReleaseAll()
 	if held > 0 {
 		s.log.Info("remote desktop input released", "reason", reason, "held", held)

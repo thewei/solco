@@ -25,6 +25,9 @@ type windowMode struct {
 	viewport protocol.Viewport
 	// zoom: steps the app's own text size is enlarged by (given back with the window).
 	zoom int
+	// sized: the window has had its start size (Config.TextSteps) once, or must not get one: a window handed back after
+	// a lost link may still carry steps the session no longer counts, and pressing ⌘+ again would pile on top of them.
+	sized bool
 	// stageWidth: the Display Size the fit asked for (0 = the phone's own width).
 	stageWidth float64
 	// stage: the fitted window sits on the Stage (set by the fit, or worked out for a window handed back after a
@@ -150,7 +153,7 @@ func (s *Session) selectWindow(id string) {
 	s.win = windowMode{info: info, scale: s.scaleAtLocked(info), on: true}
 	s.win.geom = protocol.WindowGeometry{Source: frame, Windows: []protocol.Rect{frame}, OnScreen: info.OnScreen}
 	if prev || inherited {
-		s.win.fitted = true
+		s.win.fitted, s.win.sized = true, true
 		if prev {
 			s.win.viewport = prevVP
 		}

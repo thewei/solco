@@ -128,11 +128,56 @@ type RemoteDesktopSettings struct {
 	// it never moves the user's own screens. `isolated_stage` absent in an older file therefore means on; a person who
 	// turned it off has `false` written, which the pointer keeps.
 	IsolatedStage *bool `json:"isolated_stage,omitempty"`
+	// TextSteps is the size each app's window is given on the phone, in steps of the app's own ⌘+ (bundle id → 0…8):
+	// the last size the person left that app at (2026-11-19, the way Snug's zoom book works). An app that is not in the
+	// map starts at DefaultTextSteps; one the person put back to its own size is kept here as 0. Only apps the helper
+	// can zoom ever get an entry. Bundle ids and numbers only.
+	TextSteps map[string]int `json:"text_steps,omitempty"`
 }
 
 // StageIsolated: the IsolatedStage switch, on unless the person turned it off.
 func (r RemoteDesktopSettings) StageIsolated() bool {
 	return r.IsolatedStage == nil || *r.IsolatedStage
+}
+
+const (
+	// DefaultTextSteps is how far a window of an app never touched on the phone is enlarged (Snug's own default).
+	DefaultTextSteps = 2
+	// MaxTextSteps is the most the phone can enlarge a window; it only ever undoes what it enlarged, so 0 is the floor.
+	MaxTextSteps = 8
+)
+
+// TextStepsFor is the size to give this app's window on the phone: what was remembered for it, else the default.
+// An empty bundle id is no app at all: 0.
+func (r RemoteDesktopSettings) TextStepsFor(bundleID string) int {
+	if bundleID == "" {
+		return 0
+	}
+	if n, ok := r.TextSteps[bundleID]; ok {
+		return clampTextSteps(n)
+	}
+	return DefaultTextSteps
+}
+
+// RememberTextSteps records the size the person left this app at (0 = its own size, which is a choice too).
+func (r *RemoteDesktopSettings) RememberTextSteps(bundleID string, steps int) {
+	if bundleID == "" {
+		return
+	}
+	if r.TextSteps == nil {
+		r.TextSteps = map[string]int{}
+	}
+	r.TextSteps[bundleID] = clampTextSteps(steps)
+}
+
+func clampTextSteps(n int) int {
+	if n < 0 {
+		return 0
+	}
+	if n > MaxTextSteps {
+		return MaxTextSteps
+	}
+	return n
 }
 
 // RemoteDesktopTrust is one remembered approval. DeviceID is the Host's paired-device id (a re-paired

@@ -109,6 +109,17 @@ func AdaptBitrateFor(spec TierSpec, estimateKbps int) int {
 	return target
 }
 
+// AdaptBitrateDirect is AdaptBitrateFor for a link whose selected path is a direct local-network pair: the estimate
+// there measures the sender's own bursts rather than the network (2026-11-19: 3–8 Mbps flowed while the estimate sat
+// at 1–3), so it may not take the encoder under half of the tier's own target.
+func AdaptBitrateDirect(spec TierSpec, estimateKbps int) int {
+	target := AdaptBitrateFor(spec, estimateKbps)
+	if half := spec.BitrateKbps / 2; target < half {
+		return half
+	}
+	return target
+}
+
 // WorthRetuning reports whether moving the encoder from last to target kbps is a real change (≥10%);
 // smaller moves would only churn the rate controller.
 func WorthRetuning(last, target int) bool {

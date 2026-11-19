@@ -542,3 +542,41 @@ func TestBandwidthEstimateRetargetsTheEncoderWithinTheTier(t *testing.T) {
 		t.Fatalf("retargets must be rate limited, got %v", got)
 	}
 }
+
+// A still screen sends nothing, and the congestion estimate it then reports says nothing about the link: a cut that
+// would take the encoder under what it was using must wait until the stream is actually using the budget.
+func TestBandwidthCutIsNotTakenWhileTheStreamUsesUnderHalfTheTarget(t *testing.T) {
+	r := newRig(t, protocol.ModeFullControl)
+	r.connect()
+	r.s.sc.sentKnown.Store(true)
+	r.s.sc.sentKbps.Store(40) // a still screen
+	r.s.OnBandwidth(150)
+	if got := r.cap.tuned(); len(got) != 0 {
+		t.Fatalf("an idle stream's estimate cut the target: %v", got)
+	}
+	r.s.sc.sentKbps.Store(int64(r.s.tunedKbps)) // the stream is using the budget: the estimate counts
+	r.s.OnBandwidth(2000)
+	if got := r.cap.tuned(); len(got) != 1 || got[0] != 1700 {
+		t.Fatalf("a busy stream on a weak link must drop to 85%%, got %v", got)
+	}
+}
+
+// On a direct local path a collapsed estimate stops at half of the tier's target; the same estimate on any other
+// path cuts to the general floor.
+func TestBandwidthOnADirectLinkNeverGoesUnderHalfTheTierTarget(t *testing.T) {
+	for _, direct := range []bool{true, false} {
+		r := newRig(t, protocol.ModeFullControl)
+		r.connect()
+		r.s.SetStats(func() LinkStats { return LinkStats{Direct: direct} })
+		spec := protocol.Specs[r.s.cfg.Tier].WithFPS(r.s.fps)
+		r.s.OnBandwidth(150)
+		got := r.cap.tuned()
+		want := protocol.AdaptBitrateFor(spec, 150)
+		if direct {
+			want = spec.BitrateKbps / 2
+		}
+		if len(got) != 1 || got[0] != want {
+			t.Fatalf("direct=%v: tuned %v, want [%d]", direct, got, want)
+		}
+	}
+}

@@ -108,8 +108,8 @@ func (s *Session) quitApp(bundleID string, force bool) {
 }
 
 // zoomWindow is window.zoom: one step of the shown app's own text size (⌘+ / ⌘- posted into the app), or `reset` back to
-// the size it had before the phone touched it. The steps are the helper's own per-app book, so a window that comes back
-// later carries the size the person chose for that app.
+// the size it had before the phone touched it. What the person leaves the app at is what the Mac owner's memory keeps
+// for it (Config.TextSteps), so the next window of that app starts there.
 func (s *Session) zoomWindow(dir string) {
 	api, ok := s.zoomerAPI()
 	if !ok {
@@ -121,7 +121,7 @@ func (s *Session) zoomWindow(dir string) {
 		return
 	}
 	s.mu.Lock()
-	window, id := s.win.active(), s.win.info.ID
+	window, id, bundle := s.win.active(), s.win.info.ID, s.win.info.BundleID
 	s.mu.Unlock()
 	if !window {
 		s.sendError(protocol.CodeBadRequest, "target")
@@ -139,6 +139,60 @@ func (s *Session) zoomWindow(dir string) {
 		s.sendError(protocol.CodeOf(err), "")
 		return
 	}
+	if s.cfg.TextSteps != nil && bundle != "" {
+		s.cfg.TextSteps.Remember(bundle, steps)
+	}
+	s.zoomApplied(id, dir, steps)
+}
+
+// autoTextSize gives a window that has just been fitted to the phone the size its app is remembered at (the default for
+// an app never touched), once per window: Snug's way, applied when the window goes on the phone's screen and not when it
+// is only watched. It presses the app's own ⌘+ the missing number of times, then fits once more because the app may have
+// grown its frame with the text. An app the helper may not press is left alone without a word: the phone's own list
+// already hides the control for it. The size chosen here is the memory's own, so nothing is written back.
+func (s *Session) autoTextSize(id string) {
+	if s.cfg.TextSteps == nil {
+		return
+	}
+	api, ok := s.zoomerAPI()
+	if !ok || !s.canControl() {
+		return
+	}
+	s.mu.Lock()
+	if s.closed || !s.win.active() || s.win.info.ID != id || !s.win.fitted || s.win.sized || s.win.zoom != 0 {
+		s.mu.Unlock()
+		return
+	}
+	s.win.sized = true
+	bundle := s.win.info.BundleID
+	s.mu.Unlock()
+	want := s.cfg.TextSteps.StepsFor(bundle)
+	if want <= 0 {
+		return
+	}
+	if want > protocol.MaxTextSteps {
+		want = protocol.MaxTextSteps
+	}
+	ctx, cancel := context.WithTimeout(s.ctx, 20*time.Second)
+	defer cancel()
+	steps := 0
+	for i := 0; i < want; i++ {
+		n, err := api.ZoomWindow(ctx, id, protocol.ZoomIn)
+		if err != nil {
+			break // zoom_unavailable (no text size for this app) or an app that stopped answering: leave what is there
+		}
+		steps = n
+	}
+	if steps > 0 {
+		s.zoomApplied(id, "auto", steps)
+	}
+}
+
+// zoomApplied is what follows a size change however it came about: the window's count and the state the phone reads, the
+// message that tells the phone, and — for a window that is fitted — a fit again, because the app's own zoom can also grow
+// the window (Terminal widens its frame with the font), which would undo the fit: the phone's size is asked for again so
+// the extra room goes into the text and not into the frame.
+func (s *Session) zoomApplied(id, dir string, steps int) {
 	s.mu.Lock()
 	if s.win.active() && s.win.info.ID == id {
 		// Both: the state the phone reads, and the window's own mark that it has something to give back.
@@ -151,8 +205,6 @@ func (s *Session) zoomWindow(dir string) {
 		s.send(b)
 	}
 	s.sendState()
-	// The app's own zoom can also grow the window (Terminal widens its frame with the font), which would undo the fit: ask
-	// for the phone's size again when this window is fitted, so the extra room goes into the text and not into the frame.
 	if dir != protocol.ZoomNone {
 		s.mu.Lock()
 		fitted, vp, stageWidth := s.win.fitted, s.win.viewport, s.win.stageWidth

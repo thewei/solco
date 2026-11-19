@@ -3,11 +3,14 @@ package rtc
 import (
 	"bytes"
 	"context"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/pion/interceptor"
 	"github.com/pion/rtcp"
+	"github.com/pion/rtp"
 	"github.com/pion/webrtc/v4"
 )
 
@@ -193,5 +196,60 @@ func recv[T any](t *testing.T, ch <-chan T) T {
 		t.Fatal("timed out")
 		var zero T
 		return zero
+	}
+}
+
+func TestDirectPairIsLocalToLocalOnly(t *testing.T) {
+	for kinds, want := range map[string]bool{
+		"host/host": true, "host/prflx": true, "prflx/host": true, "prflx/prflx": true,
+		"host/srflx": false, "srflx/host": false, "relay/host": false, "host/relay": false,
+		"relay/srflx": false, "unknown": false, "": false,
+	} {
+		if got := DirectPair(kinds); got != want {
+			t.Errorf("DirectPair(%q) = %v, want %v", kinds, got, want)
+		}
+	}
+}
+
+// A frame is spread over time instead of leaving at once, and a collapsed estimate does not slow it below the floor.
+func TestFloorPacerSpreadsAFrameAndIgnoresACollapsedEstimate(t *testing.T) {
+	const packets, size = 200, 1200                  // one 240 kB keyframe
+	p := newFloorPacer(150_000, pacerFloorBps(4000)) // floor 8 Mbps → pacing 12 Mbps
+	defer p.Close()
+	p.SetTargetBitrate(100_000) // the estimator's collapsed estimate
+	var mu sync.Mutex
+	var at []time.Time
+	p.AddStream(7, interceptor.RTPWriterFunc(func(h *rtp.Header, payload []byte, _ interceptor.Attributes) (int, error) {
+		mu.Lock()
+		at = append(at, time.Now())
+		mu.Unlock()
+		return len(payload), nil
+	}))
+	start := time.Now()
+	for i := 0; i < packets; i++ {
+		if _, err := p.Write(&rtp.Header{SSRC: 7, SequenceNumber: uint16(i)}, make([]byte, size), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		mu.Lock()
+		n := len(at)
+		mu.Unlock()
+		if n == packets {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("only %d of %d packets left within 2 s", n, packets)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if spread := at[len(at)-1].Sub(at[0]); spread < 50*time.Millisecond {
+		t.Fatalf("the frame left in %v: not paced", spread)
+	}
+	if took := at[len(at)-1].Sub(start); took > 500*time.Millisecond {
+		t.Fatalf("the frame took %v at a 12 Mbps pacing rate", took)
 	}
 }

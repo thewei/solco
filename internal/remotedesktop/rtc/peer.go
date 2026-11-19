@@ -128,6 +128,11 @@ type Peer struct {
 // ErrControlNotOpen is returned by SendControl before the phone's control channel is up.
 var ErrControlNotOpen = errors.New("rtc: control channel not open")
 
+// pacerFloorBps is the least rate the pacer is told: twice the tier's own target, so Pion's 1.5× lets frames out at
+// three times the average rate they are encoded for (a 200 kB keyframe in about 70 ms at 7.5 Mbps, a scroll frame in
+// well under one frame interval).
+func pacerFloorBps(startKbps int) int { return 2 * startKbps * 1000 }
+
 func newAPI(opts Options) (*webrtc.API, error) {
 	m := &webrtc.MediaEngine{}
 	fb := []webrtc.RTCPFeedback{{Type: "goog-remb"}, {Type: "ccm", Parameter: "fir"}, {Type: "nack"}, {Type: "nack", Parameter: "pli"}, {Type: "transport-cc"}}
@@ -155,7 +160,7 @@ func newAPI(opts Options) (*webrtc.API, error) {
 				gcc.SendSideBWEInitialBitrate(start*1000),
 				gcc.SendSideBWEMinBitrate(150_000),
 				gcc.SendSideBWEMaxBitrate(25_000_000),
-				gcc.SendSideBWEPacer(gcc.NewNoOpPacer()),
+				gcc.SendSideBWEPacer(newFloorPacer(start*1000, pacerFloorBps(start))),
 			)
 		})
 		if err != nil {
@@ -417,6 +422,7 @@ type Stats struct {
 	KeyframeRq uint64
 	RTT        time.Duration
 	PathType   string // host | srflx | relay | prflx of the selected local candidate
+	Direct     bool   // the nominated pair is local to local (host or peer-reflexive on both ends): same network, no relay, no NAT mapping
 	Age        time.Duration
 }
 
@@ -442,7 +448,25 @@ func (p *Peer) Stats() Stats {
 			st.PathType = c.CandidateType.String()
 		}
 	}
+	// The report's own selected pair is not always filled in; the ICE transport knows it.
+	kinds := selectedPairKinds(p.pc)
+	if st.PathType == "" && kinds != "unknown" {
+		st.PathType, _, _ = strings.Cut(kinds, "/")
+	}
+	st.Direct = DirectPair(kinds)
 	return st
+}
+
+// DirectPair reports whether a pair named like selectedPairKinds ("host/prflx") is a direct local-network path: both
+// ends are host or peer-reflexive candidates. A relay or a server-reflexive end means a middlebox or a NAT mapping
+// whose capacity the congestion estimate really has to protect.
+func DirectPair(kinds string) bool {
+	local, remote, ok := strings.Cut(kinds, "/")
+	if !ok {
+		return false
+	}
+	direct := func(t string) bool { return t == "host" || t == "prflx" }
+	return direct(local) && direct(remote)
 }
 
 // Close ends the connection; the final StateClosed is delivered once.

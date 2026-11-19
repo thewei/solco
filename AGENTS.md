@@ -167,6 +167,8 @@ The user-approved decisions behind the rules above are kept word for word in `do
 - 2026-11-16 · Solco Workspace: APIs: interactive docs and Try it (spec, Scalar, bwbridge)
 - 2026-11-17 · Solco Workspace: folders instead of a schema, API Docs and Dev pages, offline API copies, My DevTools (Run / Stop)
 - 2026-11-18 · Device and session switcher: Herdr TUI and herdr-core groups, session management (amends "Device and session switcher")
+- 2026-11-19 · Remote Desktop: a window starts at its app's remembered text size (amends the text-size entry)
+- 2026-11-19 · Remote Desktop: the Mac runs the scroll glide, scroll events keep their order (Snug alignment)
 
 ## Git safety
 

@@ -80,6 +80,9 @@ type Config struct {
 	Authorizer Authorizer
 	// Trust, when set, lets an approved phone connect without a prompt next time (nil = ask every time).
 	Trust TrustStore
+	// TextSteps is the owner's per-app text size on the phone (nil = a window is never enlarged by itself and nothing
+	// is remembered). Called from session goroutines.
+	TextSteps session.TextSteps
 	// ICEServers supplies STUN/TURN entries per session, used only when the phone's offer shows it is
 	// off the LAN (nil = host candidates only: LAN and Tailscale).
 	// UnlockSecret yields the saved Mac login password for a Control session's lock-screen unlock (nil = none
@@ -195,13 +198,11 @@ func (s *Service) Info(ctx context.Context) protocol.Info {
 	default:
 		info.State = protocol.StateReady
 	}
+	info.Capabilities = &protocol.InfoCapabilities{ScrollFling: true}
 	if ms, ok := s.cfg.Backend.(platform.MediaSupport); ok && ms.ClipboardMediaSupported() {
-		info.Capabilities = &protocol.InfoCapabilities{ClipboardMedia: true}
+		info.Capabilities.ClipboardMedia = true
 	}
 	if ws, ok := s.cfg.Backend.(platform.WindowSupport); ok && ws.WindowsSupported() {
-		if info.Capabilities == nil {
-			info.Capabilities = &protocol.InfoCapabilities{}
-		}
 		info.Capabilities.Windows = true
 		if ss, ok := s.cfg.Backend.(platform.StageSupport); ok && ss.StageSupported() && set.IsolatedStage {
 			info.Capabilities.Stage = true
@@ -305,7 +306,7 @@ func (s *Service) Open(ctx context.Context, device protocol.DeviceInfo, offer pr
 	sess = session.New(session.Config{
 		ID: id, Device: device, Mode: mode, Tier: tier, DisplayID: offer.DisplayID, Idle: offer.Idle, Capturer: capr, Log: s.log,
 		UnlockSecret: s.cfg.UnlockSecret, AutoUnlock: s.cfg.AutoUnlock,
-		RestoreLater: s.restoreLater, ClaimPending: s.claimPending, Stage: s.stageEnabled,
+		RestoreLater: s.restoreLater, ClaimPending: s.claimPending, Stage: s.stageEnabled, TextSteps: s.cfg.TextSteps,
 		OnTransfer: s.cfg.OnTransfer,
 		OnEnd:      func(protocol.ErrorCode) { s.ended(sess) },
 	})
@@ -338,7 +339,7 @@ func (s *Service) Open(ctx context.Context, device protocol.DeviceInfo, offer pr
 	}
 	sess.SetStats(func() session.LinkStats {
 		st := peer.Stats()
-		return session.LinkStats{RTT: st.RTT, PathType: st.PathType}
+		return session.LinkStats{RTT: st.RTT, PathType: st.PathType, Direct: st.Direct}
 	})
 
 	s.mu.Lock()

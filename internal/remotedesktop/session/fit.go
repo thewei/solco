@@ -80,8 +80,16 @@ func (s *Session) fitWindow(vp protocol.Viewport, stageWidth float64, again ...b
 	s.haveLast = false
 	s.mu.Unlock()
 	s.releaseAll("window_fit")
-	s.log.Info("remote desktop window fitted", "clamped", clamped, "stage", res.OnStage)
+	// What the app kept, in points: the size the phone asked for (the Stage's width when it chose one) against the
+	// size the window ended up with. Sizes only, never the app's name or the window's title.
+	askW, askH := w, h
+	if res.OnStage && stageWidth > 0 {
+		askW, askH = stageWidth, stageWidth*h/w
+	}
+	s.log.Info("remote desktop window fitted", "clamped", clamped, "stage", res.OnStage,
+		"asked_w", int(askW+0.5), "asked_h", int(askH+0.5), "applied_w", int(applied.Width+0.5), "applied_h", int(applied.Height+0.5))
 	s.restartWindow()
+	s.autoTextSize(id) // the first fit of a window gives it its app's remembered size (a later fit finds it already sized)
 }
 
 // fitOnStageOrScreen asks for the Stage when the owner allowed it, and falls back to resizing on a real screen when the

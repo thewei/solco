@@ -162,3 +162,35 @@ func TestTheIsolatedStageIsOnByDefault(t *testing.T) {
 		t.Fatal("an explicit on must be on")
 	}
 }
+
+// A window of an app on the phone starts at the size that app was last left at, or at the default for an app never
+// touched (2026-11-19, the way Snug's zoom book works): the memory is per app, bounded to the range the phone can undo,
+// and an app the person set back to its own size stays at 0 instead of falling back to the default.
+func TestTextStepsAreRememberedPerAppAndFallBackToTheDefault(t *testing.T) {
+	var r RemoteDesktopSettings
+	if got := r.TextStepsFor("com.apple.Terminal"); got != DefaultTextSteps {
+		t.Fatalf("an app never touched = the default %d, got %d", DefaultTextSteps, got)
+	}
+	if got := r.TextStepsFor(""); got != 0 {
+		t.Fatalf("no bundle id = nothing to zoom, got %d", got)
+	}
+	r.RememberTextSteps("com.apple.Terminal", 5)
+	r.RememberTextSteps("dev.zed.Zed", 0)
+	if got := r.TextStepsFor("com.apple.Terminal"); got != 5 {
+		t.Fatalf("remembered 5, got %d", got)
+	}
+	if got := r.TextStepsFor("dev.zed.Zed"); got != 0 {
+		t.Fatalf("an app put back to its own size stays at 0, got %d", got)
+	}
+	if got := r.TextStepsFor("com.googlecode.iterm2"); got != DefaultTextSteps {
+		t.Fatalf("another app is untouched by that memory, got %d", got)
+	}
+	r.RememberTextSteps("com.apple.Terminal", 99)
+	r.RememberTextSteps("dev.zed.Zed", -3)
+	if got := r.TextStepsFor("com.apple.Terminal"); got != MaxTextSteps {
+		t.Fatalf("steps are capped at %d, got %d", MaxTextSteps, got)
+	}
+	if got := r.TextStepsFor("dev.zed.Zed"); got != 0 {
+		t.Fatalf("the phone never shrinks below the app's own size, got %d", got)
+	}
+}

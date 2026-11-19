@@ -120,7 +120,16 @@ type PointerScroll struct {
 	// momentum handling instead of seeing a series of separate wheel ticks (2026-11-16). Absent = a plain wheel tick.
 	Phase    string `json:"phase,omitempty"`
 	Momentum string `json:"momentum,omitempty"`
+	// VX, VY (Mac points per second) ride on the `ended` of a flick: the phone measured how fast the fingers were
+	// moving as they lifted, and the Mac itself runs the glide that follows (2026-11-19, as Snug does) — a glide timed
+	// on the phone and sent over the lossy channel arrived in lumps. Absent = no glide from the Mac (an older phone
+	// glides by itself with `momentum` frames).
+	VX float64 `json:"vx,omitempty"`
+	VY float64 `json:"vy,omitempty"`
 }
+
+// MaxFlingSpeed caps a flick's release speed (Mac points per second), as Snug's 4000.
+const MaxFlingSpeed = 4000.0
 
 // Scroll phases shared with the phone (kCGScrollWheelEventScrollPhase / …MomentumPhase names).
 const (
@@ -136,7 +145,8 @@ const (
 func (p PointerScroll) Valid() bool {
 	okPhase := p.Phase == "" || p.Phase == ScrollPhaseBegan || p.Phase == ScrollPhaseChanged || p.Phase == ScrollPhaseEnded
 	okMom := p.Momentum == "" || p.Momentum == ScrollMomBegin || p.Momentum == ScrollMomContinue || p.Momentum == ScrollMomEnd
-	return okPhase && okMom && !(p.Phase != "" && p.Momentum != "")
+	okFling := (p.VX == 0 && p.VY == 0) || p.Phase == ScrollPhaseEnded
+	return okPhase && okMom && okFling && !(p.Phase != "" && p.Momentum != "")
 }
 
 // KeyEvent is one physical key transition. Code uses W3C KeyboardEvent.code names ("KeyA", "Digit1",
@@ -251,6 +261,9 @@ const (
 	ZoomOut  = "out"
 	ZoomNone = "reset"
 )
+
+// MaxTextSteps is the most steps a window's text can be enlarged by (the helper stops there; the phone offers up to it).
+const MaxTextSteps = 8
 
 // WindowZoom is window.zoom: press the shown app's own Zoom In (⌘+) or Zoom Out (⌘-) once (2026-11-16, the mechanism
 // Snug uses: the keys go to the app's process, not to a menu item). Only the apps on the helper's allow list answer;

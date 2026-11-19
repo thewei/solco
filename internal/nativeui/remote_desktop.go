@@ -82,6 +82,7 @@ func (s *Shell) remoteDesktopService() *remotedesktop.Service {
 		Backend:    backend,
 		Authorizer: shellAuthorizer{s},
 		Trust:      shellTrust{s},
+		TextSteps:  shellTextSteps{s},
 		// One ICE list for the whole remote stack: the Host's own (static STUN/TURN + the relay's short-lived
 		// TURN credentials). It is used only for a phone that arrives off the LAN (srflx/relay in its offer);
 		// LAN and Tailscale phones connect on host candidates alone. Only a Tailscale tunnel stays in
@@ -293,6 +294,22 @@ func (s *Shell) rdForgetTrust(deviceID string) {
 			}
 		}
 		v.Trusted = kept
+	})
+}
+
+// shellTextSteps keeps each app's text size on the phone in the saved settings (internal/settings: TextSteps). Sessions
+// call it from their own goroutines, so every touch hops onto the window lane where settings are owned.
+type shellTextSteps struct{ s *Shell }
+
+func (t shellTextSteps) StepsFor(bundleID string) int {
+	steps := 0
+	t.s.callOnWindow(func() { steps = t.s.settings.RemoteDesktop.TextStepsFor(bundleID) })
+	return steps
+}
+
+func (t shellTextSteps) Remember(bundleID string, steps int) {
+	t.s.applyOnWindow(func() {
+		t.s.setRemoteDesktop(func(v *settings.RemoteDesktopSettings) { v.RememberTextSteps(bundleID, steps) })
 	})
 }
 

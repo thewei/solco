@@ -23,7 +23,7 @@ func (f *fakeRemoteDesktop) Info(context.Context) protocol.Info {
 	return protocol.Info{
 		Protocol: protocol.Version, State: protocol.StateReady, Platform: "macos",
 		Permissions:     protocol.PermissionStatus{ScreenRecording: true, Accessibility: true},
-		RequireApproval: true, Tiers: protocol.Tiers, Capabilities: &protocol.InfoCapabilities{Windows: true, Stage: true, ClipboardMedia: true},
+		RequireApproval: true, Tiers: protocol.Tiers, Capabilities: &protocol.InfoCapabilities{Windows: true, Stage: true, ClipboardMedia: true, ScrollFling: true},
 	}
 }
 func (f *fakeRemoteDesktop) Open(_ context.Context, d protocol.DeviceInfo, o protocol.Offer) (protocol.Answer, error) {
@@ -136,6 +136,7 @@ func TestRemoteDesktopControlGolden(t *testing.T) {
 		"pointer-move":          `{"type":"pointer.move","seq":7,"x":0.5,"y":0.25,"displayId":"1"}`,
 		"pointer-button":        `{"type":"pointer.button","seq":8,"x":0.5,"y":0.25,"button":"left","down":true,"clickCount":2,"displayId":"1"}`,
 		"pointer-scroll":        `{"type":"pointer.scroll","seq":9,"dx":0,"dy":-120}`,
+		"pointer-scroll-fling":  `{"type":"pointer.scroll","seq":10,"dx":0,"dy":0,"phase":"ended","vx":0,"vy":-1350.5}`,
 		"key":                   `{"type":"key","code":"KeyC","down":true}`,
 		"text-insert":           `{"type":"text.insert","text":"你好, world"}`,
 		"clipboard-set":         `{"type":"clipboard.set","text":"copied on the phone"}`,

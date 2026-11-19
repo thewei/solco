@@ -134,3 +134,24 @@ func TestQuickPanelRemoteBannerOffersRestoreOnlyWhileFitted(t *testing.T) {
 		}
 	}
 }
+
+// An app's text size on the phone lives in the saved settings: what a session writes back is what the next window of that
+// app starts at, and an app never touched starts at the default (2026-11-19).
+func TestShellTextStepsKeepTheSizeEachAppWasLeftAt(t *testing.T) {
+	s := rdShell(t)
+	steps := shellTextSteps{s}
+	if got := steps.StepsFor("com.apple.Terminal"); got != settings.DefaultTextSteps {
+		t.Fatalf("an app never touched starts at %d, got %d", settings.DefaultTextSteps, got)
+	}
+	steps.Remember("com.apple.Terminal", 5)
+	steps.Remember("dev.zed.Zed", 0)
+	if got := steps.StepsFor("com.apple.Terminal"); got != 5 {
+		t.Fatalf("remembered 5, got %d", got)
+	}
+	if got := steps.StepsFor("dev.zed.Zed"); got != 0 {
+		t.Fatalf("back to its own size is remembered as 0, got %d", got)
+	}
+	if got := s.settings.RemoteDesktop.TextSteps["com.apple.Terminal"]; got != 5 {
+		t.Fatalf("the saved settings carry it, got %d", got)
+	}
+}

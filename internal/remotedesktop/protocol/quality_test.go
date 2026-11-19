@@ -98,3 +98,21 @@ func TestWithFPSOnlyChangesTheRateAndTheBitrateCeiling(t *testing.T) {
 		}
 	}
 }
+
+// On a direct local path the estimate may not take the encoder under half of the tier's target; elsewhere the old
+// floor (a fifth) and the 85% rule stand.
+func TestAdaptBitrateDirectKeepsHalfTheTierTarget(t *testing.T) {
+	spec := Specs[TierStandard].WithFPS(60) // 7500 kbps
+	if got := AdaptBitrateFor(spec, 150); got != 1500 {
+		t.Fatalf("the general floor moved: %d", got)
+	}
+	if got := AdaptBitrateDirect(spec, 150); got != 3750 {
+		t.Fatalf("a direct link with a collapsed estimate = %d, want 3750", got)
+	}
+	if got := AdaptBitrateDirect(spec, 100000); got != 7500 {
+		t.Fatalf("a roomy direct link = %d, want the tier's 7500", got)
+	}
+	if got := AdaptBitrateDirect(spec, 6000); got != 5100 {
+		t.Fatalf("an estimate above the floor still counts: %d, want 5100", got)
+	}
+}

@@ -81,16 +81,29 @@ type Config struct {
 	OnTransfer func(TransferNotice)
 	// Stage reports whether a fit may go on the Stage (the Mac owner's "Isolated stage" setting); nil = never.
 	Stage func() bool
+	// TextSteps is the Mac owner's memory of how large each app's text goes on the phone: a window put on the phone's
+	// screen starts at that size, and what the person leaves an app at there is written back. Optional; nil = nothing
+	// is enlarged by itself and nothing is remembered.
+	TextSteps TextSteps
 	// Stats supplies transport stats (RTT, path) for the stats message and Info; optional.
 	Stats func() LinkStats
 	Now   func() time.Time
 	Log   *slog.Logger
 }
 
+// TextSteps is the Mac owner's per-app text size on the phone, in steps of the app's own ⌘+ (0…8). The app's window
+// starts at StepsFor once it is fitted to the phone; Remember is called with what the person leaves the app at.
+// Both are called from session goroutines and must be safe for that.
+type TextSteps interface {
+	StepsFor(bundleID string) int
+	Remember(bundleID string, steps int)
+}
+
 // LinkStats is the transport's contribution to ConnectionStats.
 type LinkStats struct {
 	RTT      time.Duration
 	PathType string
+	Direct   bool // the selected path is local to local (see rtc.DirectPair)
 }
 
 // Info is a snapshot for Settings and the status bar.
@@ -139,6 +152,15 @@ type Session struct {
 	lastX, lastY float64
 	haveLast     bool
 
+	// scroll (glide.go): the order rule, the glide the Mac runs after a flick, and the measurement of both
+	stream     streamWindow   // frame timing since the last stats line (streamlog.go)
+	sc         streamCounters // what the stats line reports besides the frame counts
+	scrollMu   sync.Mutex
+	scrollSeq  uint64
+	finger     fingerScroll
+	glide      *glideRun
+	phoneGlide bool // an older phone's own glide frames are going out
+
 	// input bookkeeping, for release-on-loss
 	heldKeys       map[string]struct{}
 	heldButtons    map[string]struct{}
@@ -155,6 +177,8 @@ type Session struct {
 	unlocking   atomic.Bool // an unlock attempt is typing
 	fps         int         // 0 = the tier's own 30; 60 = the smooth mode the phone chose (guarded by mu)
 	tunedKbps   int         // the encoder's current target, as last set (guarded by mu)
+	direct      bool        // the link was a direct local pair when last asked (guarded by mu)
+	directAt    time.Time   // when it was last asked (guarded by mu)
 	lastTune    time.Time   // when the link estimate last retargeted the encoder (guarded by mu)
 
 	framesSent, framesDropped, keyframesSent, keyRequests atomic.Uint64
@@ -435,21 +459,49 @@ func (s *Session) OnKeyframeRequest() {
 // moving instead of stalling, and back up to the tier's target when the link recovers; moves under 10% and
 // retargets closer than a second apart are skipped.
 func (s *Session) OnBandwidth(estimateKbps int) {
+	s.sc.estimateKbps.Store(int64(estimateKbps))
 	s.mu.Lock()
 	if s.closed || !s.sharing {
 		s.mu.Unlock()
 		return
 	}
 	now := s.cfg.Now()
-	target := protocol.AdaptBitrateFor(protocol.Specs[s.cfg.Tier].WithFPS(s.fps), estimateKbps)
+	spec := protocol.Specs[s.cfg.Tier].WithFPS(s.fps)
+	target := protocol.AdaptBitrateFor(spec, estimateKbps)
+	if s.directLinkLocked(now) {
+		target = protocol.AdaptBitrateDirect(spec, estimateKbps)
+	}
+	// The estimate is only a measure of the link while the link is being used: a still screen sends almost nothing,
+	// and then a keyframe's burst or plain silence pulls the estimate to its floor (2026-11-19: 9.8 Mbps to 150 kbps
+	// within two seconds on a quiet LAN) and the encoder would start the next scroll at a fifth of its budget.
+	// A cut is therefore not taken while the last two seconds used under half of the current target.
+	if target < s.tunedKbps && s.sc.sentKnown.Load() && int(s.sc.sentKbps.Load())*2 < s.tunedKbps {
+		s.mu.Unlock()
+		return
+	}
 	if !protocol.WorthRetuning(s.tunedKbps, target) || now.Sub(s.lastTune) < time.Second {
 		s.mu.Unlock()
 		return
 	}
 	s.tunedKbps, s.lastTune = target, now
 	s.mu.Unlock()
+	s.sc.targetKbps.Store(int64(target))
 	s.log.Info("remote desktop bitrate retargeted", "session", s.cfg.ID, "kbps", target, "estimateKbps", estimateKbps)
 	s.cap.TuneBitrate(target)
+}
+
+// directLinkLocked says whether the link is a direct local-network path, asked of the link at most every few seconds
+// (the selected pair does not change within a session in practice, and the stats call is not free). Caller holds mu.
+func (s *Session) directLinkLocked(now time.Time) bool {
+	if s.cfg.Stats == nil {
+		return false
+	}
+	if now.Sub(s.directAt) < directRecheck && !s.directAt.IsZero() {
+		return s.direct
+	}
+	s.directAt = now
+	s.direct = s.cfg.Stats().Direct
+	return s.direct
 }
 
 // fail tells the phone and ends the session. It never blocks the caller: Close waits for the loops,
@@ -533,6 +585,9 @@ func (s *Session) stats() protocol.ConnectionStats {
 	return st
 }
 
+// directRecheck is how often OnBandwidth asks the link whether its path is direct.
+const directRecheck = 5 * time.Second
+
 // ---------------------------------------------------------------- video
 
 func (s *Session) frameLoop() {
@@ -577,6 +632,7 @@ func (s *Session) writeFrame(f platform.Frame) {
 	}
 	s.framesSent.Add(1)
 	s.bytesSent.Add(uint64(len(f.Data)))
+	s.stream.frame(time.Now(), len(f.Data), f.Keyframe)
 	if f.Keyframe {
 		s.keyframesSent.Add(1)
 	}
@@ -717,10 +773,19 @@ func (s *Session) sendStats() {
 		if dt := now.Sub(prev.at).Seconds(); dt > 0 {
 			st.FPS = float64(frames-prev.frames) / dt
 			st.BitrateKbps = int(float64(bytes-prev.bytes) * 8 / dt / 1000)
+			s.sc.sentKbps.Store(int64(st.BitrateKbps))
+			s.sc.sentKnown.Store(true)
 		}
 	}
 	if b, err := protocol.Marshal(protocol.StatsMsg{ConnectionStats: st}); err == nil {
 		s.send(b)
+	}
+	if !prev.at.IsZero() && frames > prev.frames {
+		gaps, maxBytes, keyBytes := s.stream.take()
+		sg := s.sc.takeScrollGaps()
+		s.log.Info("remote desktop stream", "fps", int(st.FPS+0.5), "kbps", st.BitrateKbps, "target_kbps", s.sc.targetKbps.Load(), "estimate_kbps", s.sc.estimateKbps.Load(),
+			"frame_gap_p50_ms", ms(gaps.P50), "frame_gap_p95_ms", ms(gaps.P95), "frame_gap_max_ms", ms(gaps.Max), "frame_max_kb", maxBytes/1024, "key_max_kb", keyBytes/1024,
+			"dropped", st.FramesDropped, "keyframes", st.KeyframesSent, "key_requests", st.KeyframeRequest, "scroll_events", s.sc.scrollEvents.Swap(0), "scroll_gap_p50_ms", ms(sg.P50), "scroll_gap_p95_ms", ms(sg.P95), "glide_frames", s.sc.glideFrames.Swap(0), "rtt_ms", st.RTTMillis, "path", st.PathType)
 	}
 }
 

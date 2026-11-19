@@ -197,6 +197,9 @@ type InfoCapabilities struct {
 	// ClipboardMedia: the phone may move one clipboard image or file at a time to or from this Mac's clipboard
 	// (Full Control only; see the `transfer.*` messages).
 	ClipboardMedia bool `json:"clipboardMedia,omitempty"`
+	// ScrollFling: the Mac runs the glide after a flick (`pointer.scroll` `ended` with vx / vy); a phone that does not
+	// see this keeps gliding by itself with momentum frames.
+	ScrollFling bool `json:"scrollFling,omitempty"`
 }
 
 // StageScale is the pixel density of the Stage: always 2× (Retina), whatever the Mac's own displays are.
