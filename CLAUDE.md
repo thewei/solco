@@ -12,11 +12,11 @@ scripts/ - packaging helpers and read-only OMP Chat stream companion (omp-chat-s
 resources/ - MyGo packaging resources (app icon)
 third_party/ - vendored patched MyGo framework fork (go.mod replace target; see third_party/mygo/LOCAL-PATCH.md)
 site/ - GitHub Pages landing site (static HTML/CSS, no build step); assets/app-icon holds the icon prompt and Apple safe-margin export rule
-docs/ - [private: link into ../solco-docs] architecture source of truth, MyGo migration contract/roadmap, interaction/performance/audit documentation, release updater runbook
+docs/ - [private: link into private Hub] architecture source of truth, MyGo migration contract/roadmap, interaction/performance/audit documentation, release updater runbook
 design/ - the design language's one source: `tokens.json` (colour roles, pointer/touch tiers) + `icons.json` (Tabler registry) + `gen.mjs`, which writes the Go, Chat-page and phone files (`--check` = drift gate; see design/CLAUDE.md)
-designs/ - [private: link into ../solco-docs] interactive design explorations (self-contained `exploration.html` + `README.md` Decision record per topic; not built, not shipped; product code waits for the recorded Decision)
-.agents/skills/ - [private: link into ../solco-docs] project-local engineering workflow/checklists; the `solco-docs` skill holds the rules for every private link
-TODO.md, AUDIT-*.md, dev-only scripts under scripts/ and plugins/solco-automations/scripts/e2e-*.sh - [private: links into ../solco-docs] maintainer notes and dev-only checks (the full list is ../solco-docs/manifest.tsv)
+designs/ - [private: link into private Hub] interactive design explorations (self-contained `exploration.html` + `README.md` Decision record per topic; not built, not shipped; product code waits for the recorded Decision)
+.agents/skills/ - [private: link into private Hub] project-local engineering workflow/checklists; the `solco-private-assets` skill holds the rules for every private link
+TODO.md, AUDIT-*.md, dev-only scripts under scripts/ and plugins/solco-automations/scripts/e2e-*.sh - [private: links into private Hub] maintainer notes and dev-only checks (the manifest lives in the private Hub)
 .github/ - CI workflows, issue/PR templates
 </directory>
 
@@ -31,7 +31,7 @@ docs/mygo-native-migration-roadmap.md - active migration roadmap and task order
 .github/workflows/pages.yml - GitHub Pages deployment for site/
 .github/workflows/release.yml - signed tag release / updater publishing for installed apps
 docs/github-release-updates.md - release tagging, draft review, publish, and first updater installation rules
-../solco-docs - the private sibling repository behind every [private] path: its link.sh links the files in from manifest.tsv; rules for reading, writing, committing and never leaking them: AGENTS.md "Private assets (solco-docs)"
+../../private Hub private assets - Hub-owned private assets linked into this checkout by `projects/solco/tools/link-private-assets.sh`.
 </config>
 
 Product rule: **Solco is the client and brand. Herdr is the backend/runtime.** Solco must not introduce a second Workspace registry, pane runtime, terminal authority, or process lifecycle owner. Herdr remains authoritative for workspaces, tabs, panes, layouts, agents, scrollback, persistence, terminal sessions, and process lifecycle. Solco owns native macOS presentation, local interaction state/preferences, and the read-only Agent-history browsing/index layer (plus its user-initiated, reversible Sessions Trash).
@@ -40,7 +40,7 @@ Since 2026-11-14 (`docs/product-decisions.md`) "Herdr" has two runtime forms: th
 
 Implementation rule: do not hand-roll capabilities while mature owners exist. Search in order: Herdr API → MyGo native components/official plugins → a proven compatible implementation → custom code. Missing runtime APIs are fixed at the Herdr boundary rather than bypassed with a parallel terminal/process path.
 
-Private-assets rule: **code, tests and the rules an agent obeys live here; the development record (decisions, architecture, roadmap, designs, evidence, skills, device facts, keys) lives in the private `solco-docs`, linked in at the same paths.** Read through the link; write and commit there (`commit-docs.sh`), never copy it into this repository or its commit messages; every commit is authored as the user's GitHub identity. Details: `AGENTS.md` "Private assets (solco-docs)".
+Private-assets rule: **private docs, skills, evidence and device facts live in the private Hub; design originals in a separate private design repository** and are linked into this checkout; signing keys and keystores live only in its separate `.secrets` repository. Read through the links; commit private edits in Hub (`commit-docs.sh`), not in this repository. Never leak private contents into public files, logs or commits. See `AGENTS.md` "Private assets (private Hub)".
 
 
 Principles: minimal · stable · navigation-first · version-exact · mature-API-first

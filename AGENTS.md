@@ -8,16 +8,15 @@ Before engineering Solco, read `.agents/skills/solco-development/SKILL.md` — t
 
 Architecture ownership lives only in `docs/client-product-architecture.md`; ad-hoc audits/progress evidence that are not part of the active migration contract may remain outside the repository.
 
-## Private assets (solco-docs)
+## Private assets (private Hub)
 
-The development record is not in this repository. `docs/`, `designs/`, `.agents/` (skills and their scripts), `TODO.md`, `AUDIT-*.md` and the dev-only scripts listed in `../solco-docs/manifest.tsv` are symlinks into the **private** sibling repository `../solco-docs`; `.gitignore` keeps them out of every commit here, and everything "Start here" names under those paths is read through the link as before. The `solco-docs` skill (`.agents/skills/solco-docs/SKILL.md`) holds the map and the procedures; these rules apply to every session:
+The development record and Agent skills are private Hub-managed assets, linked into this public checkout through ignored paths (`docs/`, `.agents/`, and where present `designs/` and development-only scripts). Design originals are managed by a separate private design repository; keys are managed by bwbridge. The manifest and owner rules are in the local .agents/skills/solco-private-assets/SKILL.md.
 
-- **Read.** A path above that does not resolve means a missing link or checkout: `bash ../solco-docs/link.sh --check`, then `bash ../solco-docs/link.sh`. No `../solco-docs` at all: stop and tell the user; never recreate, stub or reconstruct those files here, never guess their content.
-- **Write.** Decisions, architecture and roadmap text, debug progress files (`docs/debug/`), design explorations with their Decision records (`designs/<topic>/`), skills, dev-only scripts, TODO and audit notes are written through the link (the edit lands in solco-docs) and committed there. A decision keeps the user's words in `docs/product-decisions.md`; this file gets its one index line below, never the paragraph. Never create real files at those paths in this repository.
-- **Commit.** Code and its rules are one commit here (`commit-paths.sh`), the matching record another in solco-docs (`commit-docs.sh`); never both in one, never `git add -A` in either. Report both hashes. Private edits do not show in this repository's `git status`: also check `git -C ../solco-docs status --short`.
-- **Authorship.** Commit as the user's GitHub identity: both scripts set it, a hand-typed `git commit` passes it (name and address: the `solco-docs` skill). Never a placeholder name, never the personal address from the global git config.
-- **No leak back.** Nothing private goes into this repository's files, commit messages or CI: decision text beyond an index title, design contents or evidence, device serials, LAN addresses, home paths, user and machine names, personal mail, tokens, key material. Those facts live in solco-docs only; a fixture uses a neutral value (`/Users/me`, user `deploy`, a placeholder subnet such as `192.168.1.x`), and `commit-paths.sh` and the gate refuse added lines that carry the real ones (`public-hygiene.py`). Tests, `go build` and CI pass on a clone without solco-docs; no code, test or workflow reads those paths at run time.
-- **Publish.** Push only when asked; a public repository after the outbound scan and author check (`solco-commit`). solco-docs stays private; no force-push and no tag there.
+- **Read / repair.** `bash .agents/skills/solco-private-assets/scripts/link-assets.sh --check` verifies links and ownership; `bash .agents/skills/solco-private-assets/scripts/link-assets.sh` repairs missing/legacy links. If the private Hub is unavailable, stop; never create substitute files in this public repository.
+- **Write / commit.** Edit through the linked path. Public code and its rules are committed with the scoped `solco-commit` helper; private development records with the scoped `solco-private-assets` commit helper in the Hub; design originals only in the private design repository. Never `git add -A` or stage linked contents into public Git.
+- **Credentials.** Signing keys and keystores belong in bwbridge/nodewarden. Until vault readback is verified, preserve the legacy private backup; no value or base64 enters a public repo, log or commit.
+- **No leak.** Public files, CI and commits cannot include private decisions, evidence, personal device/network details, machine names, home paths, account data or secret values. The standalone CI must work without the private Hub.
+- **Publish.** Push only on explicit request, after hygiene/author checks. No force-push; keep every private repository private.
 
 ## Product/runtime boundary
 

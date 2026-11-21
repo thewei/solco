@@ -18,7 +18,7 @@ frontend/dist-web/
 go.work
 go.work.sum
 
-# Private maintainer assets, symlinked from the private solco-docs (see its manifest.tsv); never committed.
+# Private maintainer assets, symlinked from the private Hub (see projects/solco/tools/private-assets.tsv); never committed.
 /docs
 /designs
 /.agents
