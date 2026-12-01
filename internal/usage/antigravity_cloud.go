@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -21,7 +22,7 @@ import (
 
 /**
  * [INPUT]: Antigravity 自己保存的 Google OAuth 登录（~/.gemini/jetski-standalone-oauth-token 或旧版 antigravity-cli/antigravity-oauth-token，其次 Keychain gemini/antigravity）；调用方给出的“已允许读取该登录”开关
- * [OUTPUT]: NewAntigravity（云端优先、本机 language server 兜底的 Fetcher）、antigravityCloud（oauth2.googleapis.com 刷新 + cloudcode-pa.googleapis.com retrieveUserQuotaSummary/loadCodeAssist）、parseAntigravityQuota 纯函数
+ * [OUTPUT]: NewAntigravity（云端优先、本机 language server 兜底的 Fetcher）、antigravityCloud（oauth2.googleapis.com / agy CLI 刷新 + cloudcode-pa.googleapis.com retrieveUserQuotaSummary/fetchAvailableModels/loadCodeAssist）、parseAntigravityQuota/parseAntigravityModels 纯函数
  * [POS]: App 未运行也能读额度；只读他人登录（用户 2026-10-30 在知悉 Google 条款风险后选定为默认来源，且须在 Usage 里逐次明确同意）；令牌只在内存、刷新后的令牌不写回、日志只含状态；Google 官方不支持第三方使用此接口，接口或客户端密钥一旦被轮换，仅 Antigravity 一家失效并退回本机 server
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -30,6 +31,7 @@ const (
 	agyTokenURL     = "https://oauth2.googleapis.com/token"
 	agyQuotaURL     = "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary"
 	agyQuotaURLProd = "https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary"
+	agyModelsURL    = "https://cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels"
 	agyLoadURL      = "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist"
 	agyKeychainSvc  = "gemini"
 	agyKeychainAcct = "antigravity"
@@ -46,9 +48,11 @@ type antigravityCloud struct {
 	client     *http.Client
 	tokenURL   string
 	quotaURLs  []string
+	modelsURL  string
 	loadURL    string
 	files      []string
 	keychain   func(ctx context.Context) ([]byte, error)
+	cliRefresh func(ctx context.Context) error
 	clientID   string
 	clientSec  string
 	userAgent  string
@@ -63,15 +67,17 @@ func newAntigravityCloud() *antigravityCloud {
 	c := &antigravityCloud{
 		client:    newHTTPClient(),
 		tokenURL:  agyTokenURL,
-		quotaURLs: []string{agyQuotaURL, agyQuotaURLProd},
+		quotaURLs: []string{agyQuotaURLProd, agyQuotaURL},
+		modelsURL: agyModelsURL,
 		loadURL:   agyLoadURL,
 		files: []string{
 			filepath.Join(home, ".gemini", "jetski-standalone-oauth-token"),
 			filepath.Join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token"),
 		},
-		keychain:  agyKeychain,
-		userAgent: "antigravity/1.11.3 " + runtime.GOOS + "/" + runtime.GOARCH,
-		now:       time.Now,
+		keychain:   agyKeychain,
+		cliRefresh: agyCLIRefresh,
+		userAgent:  "antigravity/1.11.3 " + runtime.GOOS + "/" + runtime.GOARCH,
+		now:        time.Now,
 	}
 	if v := strings.TrimSpace(os.Getenv("ANTIGRAVITY_OAUTH_CLIENT_ID")); v != "" {
 		c.clientID = v
@@ -156,6 +162,13 @@ func (c *antigravityCloud) accessToken(ctx context.Context, forceRefresh bool) (
 	}
 
 	if c.clientID == "" || c.clientSec == "" {
+		if c.cliRefresh != nil && c.cliRefresh(ctx) == nil {
+			if fresh, ok := c.credentials(ctx); ok && fresh.Token.Access != "" {
+				if exp, err := time.Parse(time.RFC3339Nano, fresh.Token.Expiry); err == nil && c.now().Add(time.Minute).Before(exp) && (!forceRefresh || fresh.Token.Access != cred.Token.Access) {
+					return fresh.Token.Access, nil
+				}
+			}
+		}
 		return "", fmt.Errorf("%w: set ANTIGRAVITY_OAUTH_CLIENT_ID and ANTIGRAVITY_OAUTH_CLIENT_SECRET to read Antigravity's cloud quota", ErrSetup)
 	}
 	form := url.Values{
@@ -220,6 +233,9 @@ func (c *antigravityCloud) Fetch(ctx context.Context) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
+	if !hasGroup(snap, "gemini") && c.modelsURL != "" {
+		snap.Windows = append(snap.Windows, c.geminiModels(ctx, token)...)
+	}
 	snap.Plan = c.plan(ctx, token)
 	snap.At = c.now()
 	return snap, nil
@@ -259,6 +275,82 @@ func (c *antigravityCloud) plan(ctx context.Context, token string) string {
 		return body.CurrentTier.Name
 	}
 	return ""
+}
+
+// agyCLIRefresh invokes `agy models` so the local agy CLI refreshes its own
+// Keychain OAuth token when Solco has no client secret configured.
+func agyCLIRefresh(ctx context.Context) error {
+	path, err := findExecutable("agy")
+	if err != nil {
+		return err
+	}
+	rctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(rctx, path, "models")
+	cmd.Env = ToolEnv(path)
+	return cmd.Run()
+}
+
+type agyModelsBody struct {
+	Models map[string]struct {
+		DisplayName string `json:"displayName"`
+		QuotaInfo   *struct {
+			RemainingFraction *float64 `json:"remainingFraction"`
+			ResetTime         string   `json:"resetTime"`
+		} `json:"quotaInfo"`
+	} `json:"models"`
+}
+
+func (c *antigravityCloud) geminiModels(ctx context.Context, token string) []Window {
+	var body agyModelsBody
+	if postJSON(ctx, c.client, c.modelsURL, c.headers(token), []byte(`{}`), &body) != nil {
+		return nil
+	}
+	return parseAntigravityModels(body)
+}
+
+func parseAntigravityModels(b agyModelsBody) []Window {
+	keys := make([]string, 0, len(b.Models))
+	for k := range b.Models {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	type group struct {
+		w     Window
+		count int
+	}
+	var order []string
+	groups := map[string]*group{}
+	for _, k := range keys {
+		m := b.Models[k]
+		if !strings.Contains(strings.ToLower(m.DisplayName), "gemini") {
+			continue
+		}
+		q := m.QuotaInfo
+		if q == nil || q.RemainingFraction == nil {
+			continue
+		}
+		key := fmt.Sprintf("%.4f|%s", *q.RemainingFraction, q.ResetTime)
+		if g := groups[key]; g != nil {
+			g.count++
+			continue
+		}
+		w := Window{Name: m.DisplayName, UsedPct: clampPct((1 - *q.RemainingFraction) * 100), Group: "Gemini models"}
+		if t, err := time.Parse(time.RFC3339, q.ResetTime); err == nil {
+			w.Resets = t
+		}
+		groups[key] = &group{w: w, count: 1}
+		order = append(order, key)
+	}
+	out := make([]Window, 0, len(order))
+	for _, key := range order {
+		g := groups[key]
+		if g.count > 1 {
+			g.w.Name += fmt.Sprintf(" +%d", g.count-1)
+		}
+		out = append(out, g.w)
+	}
+	return out
 }
 
 type agyQuotaBody struct {

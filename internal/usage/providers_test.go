@@ -614,3 +614,47 @@ func TestAntigravityNeedsPermissionForTheSavedSignIn(t *testing.T) {
 		t.Fatalf("nothing available: err = %v", err)
 	}
 }
+
+func TestAntigravityCloudRefreshesViaAgyCLIWhenNoClientSecret(t *testing.T) {
+	s := newAgyServers(t, agyCred("old-access", -time.Hour))
+	s.cloud.clientID, s.cloud.clientSec = "", ""
+	cliCalls := 0
+	s.cloud.cliRefresh = func(context.Context) error {
+		cliCalls++
+		return os.WriteFile(s.cloud.files[0], []byte(agyCred("cli-fresh-access", time.Hour)), 0o600)
+	}
+	snap, err := s.cloud.Fetch(ctx5(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cliCalls != 1 || s.refreshes != 0 || s.quotaAuth != "Bearer cli-fresh-access" || len(snap.Windows) != 2 {
+		t.Fatalf("cliCalls=%d refreshes=%d quotaAuth=%q windows=%d", cliCalls, s.refreshes, s.quotaAuth, len(snap.Windows))
+	}
+}
+
+func TestAntigravityCloudMergesGeminiFromFetchAvailableModels(t *testing.T) {
+	s := newAgyServers(t, agyCred("saved-access", time.Hour))
+	mux := http.NewServeMux()
+	mux.HandleFunc("/models", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"models":{
+			"gemini-3-flash":{"displayName":"Gemini 3 Flash","quotaInfo":{"remainingFraction":0.8,"resetTime":"2026-12-01T08:11:41Z"}},
+			"gemini-2.5-pro":{"displayName":"Gemini 2.5 Pro","quotaInfo":{"remainingFraction":0.8,"resetTime":"2026-12-01T08:11:41Z"}},
+			"claude-opus-5-5-high":{"displayName":"Claude Opus 5.5 (High)","quotaInfo":{"remainingFraction":0.9,"resetTime":"2026-12-01T08:11:41Z"}}
+		}}`))
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	s.cloud.modelsURL = srv.URL + "/models"
+
+	snap, err := s.cloud.Fetch(ctx5(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snap.Windows) != 3 {
+		t.Fatalf("windows = %+v, want 3", snap.Windows)
+	}
+	gem := snap.Windows[2]
+	if gem.Group != "Gemini models" || gem.Name != "Gemini 2.5 Pro +1" || math.Abs(gem.UsedPct-20) > 0.001 || gem.Resets.IsZero() {
+		t.Fatalf("gemini window = %+v", gem)
+	}
+}
