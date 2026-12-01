@@ -132,3 +132,33 @@ func TestTurnChangesRecognisesCursorAndAntigravityEdits(t *testing.T) {
 		}
 	}
 }
+
+func TestTurnChangesRecognisesFastApplyEditsAndClippedJSON(t *testing.T) {
+	snap := &gitworkbench.ChangesSnapshot{Root: "/repo", Files: []gitworkbench.ChangeFile{
+		{Path: "internal/a.go", Additions: 3, Deletions: 1},
+		{Path: "internal/b.go", Additions: 5, Deletions: 2},
+	}}
+	full := `{"cwd":"/repo","edits":[{"path":"internal/a.go","hunks":[{"target":"x","replacement":"y"}]},{"path":"/repo/internal/b.go","create":"package b"}]}`
+	clipped := `{"cwd":"/repo","edits":[{"path":"internal/c.go","hunks":[{"target":"long...`
+	nonEdit := `{"cwd":"/repo","queries":[{"path":"internal/d.go","pattern":"foo"}]}`
+	steps := []conversation.TimelineStep{
+		inputStep("mcp_agy-fast_fast_apply_edits", full),
+		inputStep("mcp_agy-fast_fast_apply_edits", clipped),
+		inputStep("mcp_agy-fast_fast_batch_search", nonEdit),
+		inputStep("mcp_agy-fast_fast_run_checks", `{"cwd":"/repo"}`),
+	}
+	got := TurnChanges(steps, "/repo", snap, true)
+	want := []ChatChange{
+		{Path: "internal/a.go", Additions: 3, Deletions: 1, Counted: true},
+		{Path: "internal/b.go", Additions: 5, Deletions: 2, Counted: true},
+		{Path: "internal/c.go"},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("row %d: got %+v, want %+v", i, got[i], want[i])
+		}
+	}
+}

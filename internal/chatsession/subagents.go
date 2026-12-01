@@ -178,6 +178,73 @@ func Linked(tool *conversation.ConversationToolCall, views []View) (ids []string
 				add(view)
 			}
 		}
+	case name == "invoke_subagent":
+		var args struct {
+			TypeName string `json:"TypeName"`
+			Role     string `json:"Role"`
+			Prompt   string `json:"Prompt"`
+		}
+		if json.Unmarshal([]byte(input), &args) != nil {
+			return nil, nil
+		}
+		output := ""
+		if tool.Output != nil {
+			output = *tool.Output
+		}
+		setType := func(id string) {
+			label := strings.TrimSpace(args.Role)
+			if label == "" {
+				label = strings.TrimSpace(args.TypeName)
+			}
+			if label == "" {
+				return
+			}
+			if types == nil {
+				types = map[string]string{}
+			}
+			types[id] = label
+		}
+		for _, view := range views {
+			if view.Sub.Provider == history.AgentAntigravity && view.Sub.ID != "" && output != "" && strings.Contains(output, view.Sub.ID) {
+				add(view)
+				setType(view.Sub.ID)
+			}
+		}
+		if len(ids) == 0 && strings.TrimSpace(args.Prompt) != "" {
+			for _, view := range views {
+				if view.Sub.Provider != history.AgentAntigravity {
+					continue
+				}
+				if piTaskMatches(view.Detail.Prompt, args.Prompt) {
+					add(view)
+					setType(view.Sub.ID)
+				}
+			}
+		}
+	case name == "swarm":
+		var args struct {
+			Action string `json:"action"`
+			Name   string `json:"name"`
+			Brief  string `json:"brief"`
+		}
+		if json.Unmarshal([]byte(input), &args) != nil || !strings.EqualFold(args.Action, "add") {
+			return nil, nil
+		}
+		output := ""
+		if tool.Output != nil {
+			output = *tool.Output
+		}
+		workerName := strings.TrimSpace(args.Name)
+		for _, view := range views {
+			if view.Sub.Provider != history.AgentAntigravity {
+				continue
+			}
+			idHit := view.Sub.ID != "" && output != "" && strings.Contains(output, view.Sub.ID)
+			nameHit := workerName != "" && (view.Sub.Name == workerName || strings.HasPrefix(view.Sub.Name, workerName+"-"))
+			if idHit || nameHit {
+				add(view)
+			}
+		}
 	}
 	return ids, types
 }

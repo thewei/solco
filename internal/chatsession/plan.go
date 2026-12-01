@@ -13,7 +13,7 @@ import (
 /**
  * [INPUT]: 依赖 conversation.TimelineTurn（工具调用的完整 Input / Output 文本）
  * [OUTPUT]: 提供 PlanOf：把会话里最近一次任务清单工具调用折成页面的 Tasks 面板数据（只读投影）
- * [POS]: Chat 任务清单的唯一数据口：Claude TodoWrite / Codex update_plan 读 Input，Claude TaskCreate/TaskUpdate 整窗重放（未经真机转录验证），omp todo 读自己的结果文本；
+ * [POS]: Chat 任务清单的唯一数据口：Claude TodoWrite / Codex update_plan / Antigravity update_steps 读 Input，Claude TaskCreate/TaskUpdate 整窗重放（未经真机转录验证），omp todo 读自己的结果文本；
  *        不回放操作、不持有第二份状态，找不到可解析的调用就没有面板
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -81,6 +81,8 @@ func latestPlan(turns []conversation.TimelineTurn) *ChatPlan {
 				items = claudePlanItems(deref(tool.Input))
 			case "update_plan":
 				items = codexPlanItems(deref(tool.Input))
+			case "update_steps":
+				items = agyPlanItems(deref(tool.Input))
 			case "todo":
 				items = ompPlanItems(deref(tool.Output))
 				if tool.Details != nil && len(items) == 0 {
@@ -290,6 +292,27 @@ func codexPlanItems(input string) []ChatPlanItem {
 	return items
 }
 
+// agyPlanItems parses Antigravity CLI's update_steps payload:
+// {"steps": [{"title": "...", "status": "pending|in_progress|done|skipped|failed"}]}.
+func agyPlanItems(input string) []ChatPlanItem {
+	var payload struct {
+		Steps []struct {
+			Title  string `json:"title"`
+			Status string `json:"status"`
+		} `json:"steps"`
+	}
+	if json.Unmarshal([]byte(input), &payload) != nil {
+		return nil
+	}
+	items := make([]ChatPlanItem, 0, len(payload.Steps))
+	for _, step := range payload.Steps {
+		if text := strings.TrimSpace(step.Title); text != "" {
+			items = append(items, ChatPlanItem{Text: text, Status: normalizePlanStatus(step.Status)})
+		}
+	}
+	return items
+}
+
 // ompPlanItems reads the full list omp prints after every op: "Overall: …"
 // then `  Phase:` headers over `    - [X] task (note)` rows. A result without
 // the Overall line (an error, a refusal) carries no list.
@@ -362,8 +385,10 @@ func normalizePlanStatus(status string) string {
 		return planDone
 	case "in_progress", "active", "running":
 		return planActive
-	case "cancelled", "canceled":
+	case "cancelled", "canceled", "skipped":
 		return planDropped
+	case "failed", "blocked":
+		return planBlocked
 	default:
 		return planPending
 	}

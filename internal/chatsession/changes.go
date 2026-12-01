@@ -20,9 +20,9 @@ import (
 // editToolName matches the providers' file-editing tools whose one-line
 // input preview is the target path (Claude Edit/MultiEdit/Write/NotebookEdit,
 // Pi edit/write, Cursor StrReplace/Write/Delete/ApplyPatch, Antigravity
-// edit_file/write_file). It is deliberately an allow-list: "TodoWrite" and shell
-// tools must never read as edits.
-var editToolName = regexp.MustCompile(`(?i)^(edit|multiedit|write|notebookedit|apply_?patch|str_?replace\w*|edit_file|write_file|delete)$`)
+// edit_file/write_file and mcp_*_apply_edits). It is deliberately an
+// allow-list: "TodoWrite" and shell tools must never read as edits.
+var editToolName = regexp.MustCompile(`(?i)^(edit|multiedit|write|notebookedit|apply_?patch|str_?replace\w*|edit_file|write_file|delete|apply_edits|mcp_.*apply_edits)$`)
 
 // jsonPathToken finds the first repo-style path (a slash and a file
 // extension) inside a JSON-shaped preview. Some agents (omp's hashline edit)
@@ -36,14 +36,21 @@ var jsonPathToken = regexp.MustCompile(`(?:/?[\w@.+~-]+/)+[\w@.+~-]+\.[A-Za-z0-9
 var (
 	patchFileHeader    = regexp.MustCompile(`(?m)^\*\*\* (?:Update|Add|Delete) File: (.+?)\s*$|^\*\*\* Move to: (.+?)\s*$`)
 	hashlineFileHeader = regexp.MustCompile(`(?:^|[\s"])\[([\w@.+~/ -]+)#[0-9A-Za-z]{2,8}\]`)
+	editsPathValue     = regexp.MustCompile(`"path"\s*:\s*"([^"]+)"`)
+	editsCWDValue      = regexp.MustCompile(`"cwd"\s*:\s*"([^"]+)"`)
 )
 
 // editedPaths names the files one edit tool call touches. The full input is
-// preferred when it carries file headers (several files per call); the
-// one-line preview path is the fallback for the single-path tools.
+// preferred when it carries file headers or a batch `edits` list (several files
+// per call); the one-line preview path is the fallback for the single-path
+// tools.
 func editedPaths(tool *conversation.ConversationToolCall) []string {
 	if tool.Input != nil {
-		text := *tool.Input
+		raw := *tool.Input
+		if paths := batchEditPaths(raw); len(paths) > 0 {
+			return paths
+		}
+		text := raw
 		if strings.HasPrefix(text, "{") {
 			var args map[string]any
 			if json.Unmarshal([]byte(text), &args) == nil {
@@ -77,6 +84,54 @@ func editedPaths(tool *conversation.ConversationToolCall) []string {
 		return nil
 	}
 	return []string{path}
+}
+
+// batchEditPaths extracts file paths from batch edit payloads such as
+// mcp_agy-fast_fast_apply_edits ({"cwd": "...", "edits": [{"path": "..."}]}),
+// including clipped JSON payloads whose trailing edits were truncated.
+func batchEditPaths(raw string) []string {
+	if !strings.Contains(raw, `"edits"`) {
+		return nil
+	}
+	resolve := func(cwd, p string) string {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			return ""
+		}
+		if cwd != "" && !filepath.IsAbs(p) {
+			return filepath.Join(cwd, p)
+		}
+		return p
+	}
+	var payload struct {
+		CWD   string `json:"cwd"`
+		Edits []struct {
+			Path string `json:"path"`
+		} `json:"edits"`
+	}
+	var out []string
+	seen := map[string]bool{}
+	if json.Unmarshal([]byte(raw), &payload) == nil && len(payload.Edits) > 0 {
+		cwd := strings.TrimSpace(payload.CWD)
+		for _, edit := range payload.Edits {
+			if p := resolve(cwd, edit.Path); p != "" && !seen[p] {
+				seen[p] = true
+				out = append(out, p)
+			}
+		}
+		return out
+	}
+	cwd := ""
+	if m := editsCWDValue.FindStringSubmatch(raw); m != nil {
+		cwd = strings.TrimSpace(m[1])
+	}
+	for _, m := range editsPathValue.FindAllStringSubmatch(raw, -1) {
+		if p := resolve(cwd, m[1]); p != "" && !seen[p] {
+			seen[p] = true
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // TurnChanges lists the files one settled turn's edit tools touched, in

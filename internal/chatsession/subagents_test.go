@@ -99,3 +99,32 @@ func TestLinkedPiSubagentByRunNamedInTheResult(t *testing.T) {
 		t.Fatalf("a status call linked %v", ids)
 	}
 }
+
+func TestLinkedAgySubagents(t *testing.T) {
+	views := []View{
+		{Sub: history.Subagent{ID: "conv-child-1", Provider: history.AgentAntigravity, Name: "researcher"}, Detail: history.SubagentDetail{Prompt: "Audit internal/history package"}},
+		{Sub: history.Subagent{ID: "conv-child-2", Provider: history.AgentAntigravity, Name: "worker-1"}, Detail: history.SubagentDetail{Prompt: "Implement feature B"}},
+	}
+	input := `{"TypeName":"research","Role":"Codebase Researcher","Prompt":"Audit internal/history package"}`
+	out := "Launched subagent conversationId=conv-child-1"
+	ids, types := Linked(&conversation.ConversationToolCall{Name: "invoke_subagent", Input: &input, Output: &out}, views)
+	if len(ids) != 1 || ids[0] != "conv-child-1" || types["conv-child-1"] != "Codebase Researcher" {
+		t.Fatalf("invoke_subagent by ID: ids=%v types=%v", ids, types)
+	}
+
+	// While running (no output yet), prompt prefix links the child.
+	ids, types = Linked(&conversation.ConversationToolCall{Name: "invoke_subagent", Input: &input}, views)
+	if len(ids) != 1 || ids[0] != "conv-child-1" || types["conv-child-1"] != "Codebase Researcher" {
+		t.Fatalf("invoke_subagent running fallback: ids=%v types=%v", ids, types)
+	}
+
+	swarmAdd := `{"action":"add","name":"worker","brief":"Implement feature B"}`
+	ids, _ = Linked(&conversation.ConversationToolCall{Name: "swarm", Input: &swarmAdd}, views)
+	if len(ids) != 1 || ids[0] != "conv-child-2" {
+		t.Fatalf("swarm add ids=%v, want [conv-child-2]", ids)
+	}
+	swarmStatus := `{"action":"status","name":"worker"}`
+	if ids, _ = Linked(&conversation.ConversationToolCall{Name: "swarm", Input: &swarmStatus}, views); len(ids) != 0 {
+		t.Fatalf("swarm status must not link: %v", ids)
+	}
+}

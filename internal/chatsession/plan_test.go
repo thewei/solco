@@ -133,3 +133,28 @@ func TestChatPlanReadsPiTodoSnapshot(t *testing.T) {
 		t.Fatalf("a refused call carries no snapshot and must fall back, got %+v", got)
 	}
 }
+
+func TestChatPlanReadsAgyUpdateSteps(t *testing.T) {
+	first := planTurn("update_steps", `{"steps":[{"title":"Inspect","status":"done"},{"title":"Patch","status":"in_progress"},{"title":"Skip","status":"skipped"},{"title":"Check","status":"failed"},{"title":"Ship","status":"pending"}]}`, "OK")
+	plan := PlanOf([]conversation.TimelineTurn{first})
+	if plan == nil || len(plan.Items) != 5 {
+		t.Fatalf("agy update_steps plan = %+v", plan)
+	}
+	want := []struct{ text, status string }{
+		{"Inspect", planDone},
+		{"Patch", planActive},
+		{"Skip", planDropped},
+		{"Check", planBlocked},
+		{"Ship", planPending},
+	}
+	for i, w := range want {
+		if plan.Items[i].Text != w.text || plan.Items[i].Status != w.status {
+			t.Fatalf("item %d = %+v, want %+v", i, plan.Items[i], w)
+		}
+	}
+	second := planTurn("update_steps", `{"steps":[{"title":"Final","status":"done"}]}`, "OK")
+	plan = PlanOf([]conversation.TimelineTurn{first, second})
+	if plan == nil || plan.Turn != 1 || len(plan.Items) != 1 || plan.Items[0].Text != "Final" {
+		t.Fatalf("newest update_steps must replace earlier list: %+v", plan)
+	}
+}
