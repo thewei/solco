@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"os"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/thewei/solco/internal/agent"
@@ -197,10 +198,26 @@ func (s *Shell) bindLiveFile(key agent.AgentKey, provider history.AgentID, path,
 	if s.chatLiveBackstopOverride > 0 {
 		backstop = s.chatLiveBackstopOverride
 	}
+	var firstSyncDone atomic.Bool
 	pump := history.NewLivePump(history.NewLiveWatcher(history.NewLiveSource(provider, path), decoder), wake)
 	pump.Backstop = backstop
 	pump.OnSync = func(sync history.LiveSync, syncErr error) {
-		if syncErr != nil || ctx.Err() != nil || !sync.HasUpdates() {
+		if ctx.Err() != nil {
+			return
+		}
+		first := firstSyncDone.CompareAndSwap(false, true)
+		if syncErr != nil || !sync.HasUpdates() {
+			if first {
+				s.applyOnWindow(func() {
+					if ctx.Err() != nil || generation != s.chatGen.Load() {
+						return
+					}
+					if s.chatLoading {
+						s.chatLoading = false
+						s.publishChatBridge()
+					}
+				})
+			}
 			return
 		}
 		s.applyOnWindow(func() {
@@ -237,11 +254,18 @@ func (s *Shell) bindLiveFile(key agent.AgentKey, provider history.AgentID, path,
 	s.appendPendingEchoTurn()
 	s.consumeSubagentDrawerAsk()
 	s.publishChatBridge()
-	// The first hydration runs on the bind lane (synchronous in headless
-	// tests, window-marshalled in the app); the pump goroutine only reacts
-	// to later wakes and the backstop.
-	pump.PumpOnce()
-	go pump.Run(ctx)
+	// The first hydration runs synchronously in headless tests (no window)
+	// and on the pump goroutine in the real app so reading/decoding large
+	// JSONL files never blocks the UI thread.
+	if s.win == nil {
+		pump.PumpOnce()
+		go pump.Run(ctx)
+	} else {
+		go func() {
+			pump.PumpOnce()
+			pump.Run(ctx)
+		}()
+	}
 	slog.Info("chat bound", "pane", s.chatPaneID, "provider", string(provider), "source", "live")
 	return true
 }

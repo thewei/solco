@@ -527,3 +527,18 @@ func TestLiveRebindClearsLeakedReadOnly(t *testing.T) {
 		t.Fatal("the bridge still advertises the leaked read-only state")
 	}
 }
+
+func TestBindLiveFileEmptyClearsLoading(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "empty.jsonl")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	shell, card := liveBindShell(t, "claude-code", path)
+	if !shell.bindLiveAgent(card.Key) {
+		t.Fatal("live binding must succeed on an empty file")
+	}
+	if shell.chatLoading {
+		t.Fatal("empty live transcript must clear chatLoading after initial sync")
+	}
+}
