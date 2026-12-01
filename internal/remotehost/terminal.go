@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/coder/websocket"
@@ -149,6 +150,7 @@ func (s *Server) handleTerminal(w http.ResponseWriter, r *http.Request, dev Devi
 	}
 	defer conn.CloseNow()
 	conn.SetReadLimit(2 * maxInputText)
+	tc := &termConn{Conn: conn}
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	defer s.trackConn(dev.ID, func() { _ = conn.Close(websocket.StatusPolicyViolation, "revoked"); cancel() })()
@@ -160,19 +162,19 @@ func (s *Server) handleTerminal(w http.ResponseWriter, r *http.Request, dev Devi
 		scroll = make(chan int, 16)
 		tap = make(chan pointer, 16)
 	}
-	go s.readClient(ctx, cancel, conn, dev, instance, paneID, resize, scroll, tap)
+	go s.readClient(ctx, cancel, tc, dev, instance, paneID, resize, scroll, tap)
 	slog.Info("remote host terminal open", "device", dev.ID, "terminal", terminalID, "control", control != nil)
 	defer slog.Info("remote host terminal closed", "device", dev.ID, "terminal", terminalID)
 
 	var reason string
 	if control != nil {
-		reason = s.streamControl(ctx, conn, control, instance, paneID, terminalID, g, resize, scroll, tap)
+		reason = s.streamControl(ctx, tc, control, instance, paneID, terminalID, g, resize, scroll, tap)
 	} else {
 		// Herdr's observer is a top-left window onto the Mac pane's own screen (it neither reflows nor follows the
 		// cursor), so the phone needs the pane's cell size to show all of it: sent first, and again when it moves.
-		last := s.announcePane(ctx, conn, instance, paneID, grid{})
-		go s.watchPane(ctx, conn, instance, paneID, last)
-		reason = s.streamTerminal(ctx, conn, instance, terminalID, g, resize)
+		last := s.announcePane(ctx, tc, instance, paneID, grid{})
+		go s.watchPane(ctx, tc, instance, paneID, last)
+		reason = s.streamTerminal(ctx, tc, instance, terminalID, g, resize)
 	}
 	if reason != "" {
 		_ = conn.Close(statusTerminalGone, truncate(reason, closeReasonMax))
@@ -184,7 +186,7 @@ func (s *Server) handleTerminal(w http.ResponseWriter, r *http.Request, dev Devi
 // streamTerminal runs observe children until the socket ends. A resize
 // restarts the child on the new grid. It returns a non-empty close reason when
 // Herdr ended the stream (terminal gone / observe refused).
-func (s *Server) streamTerminal(ctx context.Context, conn *websocket.Conn, instance, terminalID string, g grid, resize <-chan grid) string {
+func (s *Server) streamTerminal(ctx context.Context, conn *termConn, instance, terminalID string, g grid, resize <-chan grid) string {
 	for {
 		child, stop := context.WithCancel(ctx)
 		done := make(chan string, 1)
@@ -238,19 +240,19 @@ func (s *Server) paneGrid(instance, paneID string) (grid, bool) {
 
 // announcePane sends `{"t":"pane","cols","rows"}` when the pane's size is known and differs from last, and
 // returns the size now in force (last when nothing was sent).
-func (s *Server) announcePane(ctx context.Context, conn *websocket.Conn, instance, paneID string, last grid) grid {
+func (s *Server) announcePane(ctx context.Context, conn *termConn, instance, paneID string, last grid) grid {
 	g, ok := s.paneGrid(instance, paneID)
 	if !ok || g == last {
 		return last
 	}
-	if writeFrame(ctx, conn, map[string]any{"t": "pane", "cols": g.cols, "rows": g.rows}) != nil {
+	if conn.writeJSON(ctx, map[string]any{"t": "pane", "cols": g.cols, "rows": g.rows}) != nil {
 		return last
 	}
 	return g
 }
 
 // watchPane re-announces the pane's size when the desktop window moves it.
-func (s *Server) watchPane(ctx context.Context, conn *websocket.Conn, instance, paneID string, last grid) {
+func (s *Server) watchPane(ctx context.Context, conn *termConn, instance, paneID string, last grid) {
 	every := s.paneWatch
 	if every <= 0 {
 		every = defaultPaneWatch
@@ -283,7 +285,7 @@ func coalesceResize(first grid, more <-chan grid) grid {
 
 // runObserve runs one observe child to its end, forwarding frames. It returns
 // the close reason when Herdr ended the stream, "" for a cancelled context.
-func (s *Server) runObserve(ctx context.Context, conn *websocket.Conn, instance, terminalID string, g grid) string {
+func (s *Server) runObserve(ctx context.Context, conn *termConn, instance, terminalID string, g grid) string {
 	if no, ok := s.opts.Backend.(NativeObserver); ok {
 		stream, handled, err := no.ObserveStream(ctx, instance, terminalID)
 		if handled {
@@ -318,7 +320,7 @@ func (s *Server) runObserve(ctx context.Context, conn *websocket.Conn, instance,
 }
 
 // readClient serves the phone's upstream messages until the socket closes.
-func (s *Server) readClient(ctx context.Context, cancel context.CancelFunc, conn *websocket.Conn, dev Device, instance, paneID string, resize chan grid, scroll chan<- int, tap chan<- pointer) {
+func (s *Server) readClient(ctx context.Context, cancel context.CancelFunc, conn *termConn, dev Device, instance, paneID string, resize chan grid, scroll chan<- int, tap chan<- pointer) {
 	defer cancel()
 	for {
 		_, data, err := conn.Read(ctx)
@@ -331,7 +333,7 @@ func (s *Server) readClient(ctx context.Context, cancel context.CancelFunc, conn
 		}
 		switch msg.T {
 		case "ping":
-			_ = writeFrame(ctx, conn, map[string]string{"t": "pong"})
+			_ = conn.writeJSON(ctx, map[string]string{"t": "pong"})
 		case "resize":
 			g := grid{msg.Cols, msg.Rows}
 			if !g.valid() {
@@ -384,8 +386,8 @@ func (s *Server) readClient(ctx context.Context, cancel context.CancelFunc, conn
 	}
 }
 
-func (s *Server) handleInput(ctx context.Context, conn *websocket.Conn, dev Device, instance, paneID string, msg clientMessage) {
-	fail := func(code string) { _ = writeFrame(ctx, conn, map[string]string{"t": "input.error", "code": code}) }
+func (s *Server) handleInput(ctx context.Context, conn *termConn, dev Device, instance, paneID string, msg clientMessage) {
+	fail := func(code string) { _ = conn.writeJSON(ctx, map[string]string{"t": "input.error", "code": code}) }
 	if scopesFor(dev)&ScopeTerminalInput == 0 {
 		fail("forbidden")
 		return
@@ -410,7 +412,7 @@ func (s *Server) handleInput(ctx context.Context, conn *websocket.Conn, dev Devi
 	}
 	if err != nil {
 		slog.Warn("remote host input refused", "device", dev.ID, "pane", paneID, "error", err)
-		_ = writeFrame(ctx, conn, map[string]string{"t": "input.error", "code": "refused", "message": truncate(err.Error(), 200)})
+		_ = conn.writeJSON(ctx, map[string]string{"t": "input.error", "code": "refused", "message": truncate(err.Error(), 200)})
 	}
 }
 
@@ -431,6 +433,29 @@ func typedLiterally(text string) bool {
 
 // pointerWait bounds how long a press/release waits for the controller writer before it is dropped.
 const pointerWait = 500 * time.Millisecond
+
+// termConn serializes writes on one terminal WebSocket so a two-frame
+// terminal frame (JSON text header + ANSI binary payload) is never split by
+// concurrent pong, pane, control, or input.error frames.
+type termConn struct {
+	*websocket.Conn
+	writeMu sync.Mutex
+}
+
+func (tc *termConn) writeJSON(ctx context.Context, v any) error {
+	tc.writeMu.Lock()
+	defer tc.writeMu.Unlock()
+	return writeFrame(ctx, tc.Conn, v)
+}
+
+func (tc *termConn) writeFramePair(ctx context.Context, head, payload []byte) error {
+	tc.writeMu.Lock()
+	defer tc.writeMu.Unlock()
+	if err := writeBytes(ctx, tc.Conn, websocket.MessageText, head); err != nil {
+		return err
+	}
+	return writeBytes(ctx, tc.Conn, websocket.MessageBinary, payload)
+}
 
 func writeBytes(ctx context.Context, conn *websocket.Conn, typ websocket.MessageType, b []byte) error {
 	ctx, cancel := context.WithTimeout(ctx, wsWriteTimeout)

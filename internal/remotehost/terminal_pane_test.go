@@ -1,10 +1,16 @@
 package remotehost
 
 import (
+	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/thewei/solco/internal/herdr"
 )
 
@@ -88,5 +94,82 @@ func TestPaneGridIsClampedToTheStreamLimits(t *testing.T) {
 	g, ok := h.srv.paneGrid("default", "w1:p2")
 	if !ok || g.cols != maxCols || g.rows != minRows {
 		t.Fatalf("paneGrid = %+v, %v; want %dx%d", g, ok, maxCols, minRows)
+	}
+}
+
+func TestTermConnSerializesFramePairsAgainstConcurrentWrites(t *testing.T) {
+	const pairs = 100
+	const pongs = 100
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.CloseNow()
+		tc := &termConn{Conn: conn}
+		ctx := r.Context()
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			head := []byte(`{"t":"frame","seq":1}`)
+			body := []byte("ansi-payload")
+			for i := 0; i < pairs; i++ {
+				if tc.writeFramePair(ctx, head, body) != nil {
+					return
+				}
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			for i := 0; i < pongs; i++ {
+				if tc.writeJSON(ctx, map[string]string{"t": "pong"}) != nil {
+					return
+				}
+			}
+		}()
+		wg.Wait()
+		_ = conn.Close(websocket.StatusNormalClosure, "")
+	}))
+	defer srv.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	client, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.CloseNow()
+
+	gotPairs, gotPongs := 0, 0
+	for gotPairs < pairs || gotPongs < pongs {
+		typ, data, err := client.Read(ctx)
+		if err != nil {
+			t.Fatalf("read failed after pairs=%d pongs=%d: %v", gotPairs, gotPongs, err)
+		}
+		if typ != websocket.MessageText {
+			t.Fatalf("unexpected non-text frame before header: %v", typ)
+		}
+		var msg struct {
+			T string `json:"t"`
+		}
+		if err := json.Unmarshal(data, &msg); err != nil {
+			t.Fatal(err)
+		}
+		switch msg.T {
+		case "pong":
+			gotPongs++
+		case "frame":
+			btyp, _, err := client.Read(ctx)
+			if err != nil {
+				t.Fatalf("read binary payload failed: %v", err)
+			}
+			if btyp != websocket.MessageBinary {
+				t.Fatalf("frame header followed by %v instead of binary payload (interleaved write!)", btyp)
+			}
+			gotPairs++
+		default:
+			t.Fatalf("unexpected frame type %q", msg.T)
+		}
 	}
 }

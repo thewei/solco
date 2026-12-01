@@ -11,8 +11,6 @@ import (
 	"os/exec"
 	"strings"
 	"time"
-
-	"github.com/coder/websocket"
 )
 
 /**
@@ -49,7 +47,7 @@ const (
 // streamControl runs the controller child until the socket ends, the desktop
 // takes the terminal back, or Herdr ends the stream. resize and scroll come
 // from readClient. It returns a close reason like streamTerminal ("" = done).
-func (s *Server) streamControl(ctx context.Context, conn *websocket.Conn, cb ControlBackend, instance, paneID, terminalID string, g grid, resize <-chan grid, scroll <-chan int, tap <-chan pointer) string {
+func (s *Server) streamControl(ctx context.Context, conn *termConn, cb ControlBackend, instance, paneID, terminalID string, g grid, resize <-chan grid, scroll <-chan int, tap <-chan pointer) string {
 	argv, err := cb.ControlCommand(instance, terminalID, g.cols, g.rows)
 	if err != nil {
 		slog.Warn("remote host control command failed", "error", err)
@@ -76,7 +74,7 @@ func (s *Server) streamControl(ctx context.Context, conn *websocket.Conn, cb Con
 
 	done := make(chan string, 1)
 	go func() { done <- pumpFrames(ctx, conn, stdout) }()
-	if writeFrame(ctx, conn, map[string]any{"t": "control", "on": true, "cols": g.cols, "rows": g.rows}) != nil {
+	if conn.writeJSON(ctx, map[string]any{"t": "control", "on": true, "cols": g.cols, "rows": g.rows}) != nil {
 		stop()
 		<-done
 		return ""
@@ -164,7 +162,7 @@ func (s *Server) streamControl(ctx context.Context, conn *websocket.Conn, cb Con
 		case reason := <-done:
 			stop()
 			if reason == closeTakenOver {
-				_ = writeFrame(ctx, conn, map[string]any{"t": "control", "on": false, "reason": closeTakenOver})
+				_ = conn.writeJSON(ctx, map[string]any{"t": "control", "on": false, "reason": closeTakenOver})
 				return ""
 			}
 			return reason
@@ -228,7 +226,7 @@ func (s *Server) readScrollInfo(instance, paneID string) scrollInfo {
 // pumpFrames forwards a Herdr terminal JSON-lines stream to the socket (a JSON header text frame plus the
 // ANSI binary frame, as observe does) and returns why it ended: "taken_over" when the desktop took the
 // terminal back, "terminal_closed" otherwise, "" for a cancelled ctx.
-func pumpFrames(ctx context.Context, conn *websocket.Conn, r io.Reader) string {
+func pumpFrames(ctx context.Context, conn *termConn, r io.Reader) string {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 64<<10), maxFrameLine)
 	for sc.Scan() {
@@ -243,7 +241,7 @@ func pumpFrames(ctx context.Context, conn *websocket.Conn, r io.Reader) string {
 				continue
 			}
 			head, _ := json.Marshal(map[string]any{"t": "frame", "seq": line.Seq, "full": line.Full, "w": line.Width, "h": line.Height})
-			if writeBytes(ctx, conn, websocket.MessageText, head) != nil || writeBytes(ctx, conn, websocket.MessageBinary, raw) != nil {
+			if conn.writeFramePair(ctx, head, raw) != nil {
 				return ""
 			}
 		case "terminal.closed":
