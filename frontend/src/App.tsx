@@ -604,7 +604,7 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
       const next = await via(text);
       setState(next);
       const outcome = next.outcome ?? "";
-      if (outcome && !/already delivered/i.test(outcome)) {
+      if (outcome && !/already (?:being )?delivered/i.test(outcome)) {
         setOutbox({ text, status: /delivery uncertain/i.test(outcome) ? "uncertain" : "failed", reason: outcome });
       } else {
         setOutbox(null);
@@ -721,18 +721,15 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
     }
   };
 
-  // One stacked follow-up goes now: withdrawn from the queue first (so it cannot
-  // also go at the turn boundary; a row the worker already claimed stays put),
-  // then cut in like Interrupt & send. What is typed in the composer is untouched.
+  // One stacked follow-up goes now: the bridge atomically withdraws the
+  // unclaimed item and cuts in via InterruptAndSend (a row the worker already
+  // claimed or delivered is left alone without interrupting or re-sending).
   const sendQueuedNow = async (id: string) => {
     const item = state?.queuedItems?.find((row) => row.id === id);
     if (!item || interrupting) return;
     setInterrupting(true);
     try {
-      const next = await chat.cancelQueuedItem(id);
-      if (next) setState(next);
-      if (next?.queuedItems?.some((row) => row.id === id)) return;
-      await deliver(item.text, (t) => chat.interruptAndSend(t), true);
+      await deliver(item.text, () => chat.sendQueuedNow(id), true);
     } catch {
       refresh();
     } finally {

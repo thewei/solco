@@ -359,14 +359,21 @@ func (s *Shell) cancelChatFollowUp() {
 // cancelChatFollowUpItem withdraws one follow-up by request id before its
 // delivery commit. Racing the commit loses on purpose: the outcome says
 // the prompt is already being delivered, never that it was unsent.
-func (s *Shell) cancelChatFollowUpItem(requestID string) {
+// Returns the withdrawn item and true only when CancelItem actually removed it.
+func (s *Shell) cancelChatFollowUpItem(requestID string) (conversation.QueueItem, bool) {
 	if s.launch == nil || s.chatConversationID == "" {
-		return
+		return conversation.QueueItem{}, false
 	}
-	if _, err := s.launch.Queue().CancelItem(conversation.ConversationID(s.chatConversationID), requestID); err != nil && !errors.Is(err, conversation.ErrNoQueueItem) {
-		s.chatOutcome = "That follow-up is already being delivered."
+	item, err := s.launch.Queue().CancelItem(conversation.ConversationID(s.chatConversationID), requestID)
+	if err != nil {
+		if !errors.Is(err, conversation.ErrNoQueueItem) {
+			s.chatOutcome = "That follow-up is already being delivered."
+		}
+		s.publishChatBridge()
+		return conversation.QueueItem{}, false
 	}
 	s.publishChatBridge()
+	return item, true
 }
 
 // moveChatQueuedItem reorders one follow-up in the delivery queue (items

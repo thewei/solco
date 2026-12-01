@@ -352,10 +352,32 @@ func (b *ChatBridge) CancelQueued(ctx context.Context) (ChatBridgeState, error) 
 func (b *ChatBridge) CancelQueuedItem(ctx context.Context, requestID string) (ChatBridgeState, error) {
 	var state ChatBridgeState
 	b.shell.callOnWindow(func() {
-		b.shell.cancelChatFollowUpItem(requestID)
+		_, _ = b.shell.cancelChatFollowUpItem(requestID)
 		state = b.shell.deliverChatBridgeState()
 	})
 	return state, nil
+}
+
+// SendQueuedNow atomically withdraws one unclaimed follow-up by request id
+// and immediately delivers it via InterruptAndSend. If the background worker
+// already claimed or delivered the item, it returns the current projection
+// without interrupting or re-sending.
+func (b *ChatBridge) SendQueuedNow(ctx context.Context, requestID string) (ChatBridgeState, error) {
+	var (
+		item      conversation.QueueItem
+		cancelled bool
+		state     ChatBridgeState
+	)
+	b.shell.callOnWindow(func() {
+		item, cancelled = b.shell.cancelChatFollowUpItem(requestID)
+		if !cancelled {
+			state = b.shell.deliverChatBridgeState()
+		}
+	})
+	if !cancelled {
+		return state, nil
+	}
+	return b.InterruptAndSend(ctx, item.Text)
 }
 
 // ReorderQueued moves one queued follow-up to index to (delivery order =

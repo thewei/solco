@@ -100,6 +100,11 @@ func TestChatBridgeRPCUpdatesDeltaBaseline(t *testing.T) {
 	} else {
 		checkBaseline("LinkSession", state)
 	}
+	if state, err := bridge.SendQueuedNow(context.Background(), "already-delivered"); err != nil {
+		t.Fatalf("SendQueuedNow on already-delivered item must not error or interrupt: %v", err)
+	} else {
+		checkBaseline("SendQueuedNow(missing)", state)
+	}
 }
 
 func TestChatDeltaPatchRejectsShiftedPrefixAndMetadata(t *testing.T) {

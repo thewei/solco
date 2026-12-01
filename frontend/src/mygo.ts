@@ -1534,6 +1534,14 @@ export const chat = {
     return call("chat.CancelQueuedItem", requestID);
   },
   /**
+   * SendQueuedNow atomically withdraws one unclaimed follow-up by request id
+   * and delivers it immediately via InterruptAndSend, or returns the current
+   * projection without interrupting if it was already claimed or delivered.
+   */
+  sendQueuedNow(requestID: string): Promise<ChatBridgeState> {
+    return call("chat.SendQueuedNow", requestID);
+  },
+  /**
    * Catalog lists the Skills, commands and models the composer can offer. It
    * reads the provider's own files (and pi/omp's read-only model listing, cached
    * ten minutes) and executes no command.
