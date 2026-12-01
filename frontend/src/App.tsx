@@ -499,15 +499,22 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
       setCompletions([]);
       return;
     }
+    let alive = true;
     const timer = window.setTimeout(() => {
       chat.listFiles(token)
         .then((list) => {
+          if (!alive) return;
           setCompletions(list ?? []);
           setCompletionPick(0);
         })
-        .catch(() => setCompletions([]));
+        .catch(() => {
+          if (alive) setCompletions([]);
+        });
     }, 120);
-    return () => window.clearTimeout(timer);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
   }, [draft, isOffline]);
 
   const acceptCompletion = (index: number) => {
@@ -753,7 +760,7 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
       }
     }
     // The @ completion list owns navigation keys while it is open.
-    if (completions.length > 0) {
+    if (completions.length > 0 && !composingRef.current && !event.nativeEvent.isComposing) {
       if (event.key === "ArrowDown") {
         event.preventDefault();
         setCompletionPick((pick) => (pick + 1) % completions.length);
@@ -766,7 +773,7 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
       }
       if (event.key === "Tab" || event.key === "Enter") {
         event.preventDefault();
-        if (!event.nativeEvent.isComposing) acceptCompletion(completionPick);
+        acceptCompletion(completionPick);
         return;
       }
       if (event.key === "Escape") {
