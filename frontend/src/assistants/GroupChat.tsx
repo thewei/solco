@@ -132,22 +132,30 @@ const TASK_STATE: Record<string, string> = {
 function useGroupFeed(id: string) {
   const [feed, setFeed] = useState<GroupFeed | null>(null);
   const [error, setError] = useState("");
+  const reqSeq = useRef(0);
   const pull = useCallback(() => {
+    const seq = ++reqSeq.current;
     assistants
       .groupFeed(id, 0)
       .then((f) => {
+        if (seq !== reqSeq.current) return;
         setFeed(f);
         setError("");
       })
-      .catch((e) => setError(msg(e)));
+      .catch((e) => {
+        if (seq !== reqSeq.current) return;
+        setError(msg(e));
+      });
   }, [id]);
   useEffect(() => {
     setFeed(null);
+    setError("");
     pull();
     const timer = window.setInterval(() => !document.hidden && pull(), POLL_MS);
     const show = () => !document.hidden && pull();
     document.addEventListener("visibilitychange", show);
     return () => {
+      reqSeq.current++;
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", show);
     };

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { assistants, type NoteFile, type Notes } from "../mygo";
 
 /**
@@ -17,20 +17,30 @@ type Act = (call: () => Promise<unknown>) => Promise<string>;
 export function MemoryTab({ id, act }: { id: string; act: Act }) {
   const [notes, setNotes] = useState<Notes | null>(null);
   const [failed, setFailed] = useState("");
+  const reqSeq = useRef(0);
   const load = useCallback(() => {
+    const seq = ++reqSeq.current;
     assistants
       .notes(id)
       .then((v) => {
+        if (seq !== reqSeq.current) return;
         setNotes(v);
         setFailed("");
       })
-      .catch((e) => setFailed(e instanceof Error ? e.message.replace(/^[a-z_]+: /, "") : String(e)));
+      .catch((e) => {
+        if (seq !== reqSeq.current) return;
+        setFailed(e instanceof Error ? e.message.replace(/^[a-z_]+: /, "") : String(e));
+      });
   }, [id]);
   useEffect(() => {
     setNotes(null);
+    setFailed("");
     load();
     const timer = window.setInterval(() => !document.hidden && load(), 5000);
-    return () => window.clearInterval(timer);
+    return () => {
+      reqSeq.current++;
+      window.clearInterval(timer);
+    };
   }, [load]);
   const run: Act = useCallback(async (call) => act(call).then((refusal) => (load(), refusal)), [act, load]);
   if (!notes) return <p className="as-meta">{failed || "Loading…"}</p>;

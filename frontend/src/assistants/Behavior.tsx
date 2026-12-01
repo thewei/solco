@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { assistants, type Proactivity } from "../mygo";
 
 /**
@@ -26,18 +26,28 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 export function Behavior({ id, act }: { id: string; act: Act }) {
   const [p, setP] = useState<Proactivity | null>(null);
   const [failed, setFailed] = useState("");
+  const reqSeq = useRef(0);
   const load = useCallback(() => {
+    const seq = ++reqSeq.current;
     assistants
       .behavior(id)
       .then((v) => {
+        if (seq !== reqSeq.current) return;
         setP(v);
         setFailed("");
       })
-      .catch((e) => setFailed(e instanceof Error ? e.message.replace(/^[a-z_]+: /, "") : String(e)));
+      .catch((e) => {
+        if (seq !== reqSeq.current) return;
+        setFailed(e instanceof Error ? e.message.replace(/^[a-z_]+: /, "") : String(e));
+      });
   }, [id]);
   useEffect(() => {
     setP(null);
+    setFailed("");
     load();
+    return () => {
+      reqSeq.current++;
+    };
   }, [load]);
   const run: Act = useCallback(async (call) => act(call).then((refusal) => (load(), refusal)), [act, load]);
   if (!p) return <p className="as-meta">{failed || "Loading…"}</p>;

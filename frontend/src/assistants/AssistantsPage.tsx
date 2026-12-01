@@ -51,8 +51,19 @@ const HOLD_LIMIT_MS = 90_000;
 function useAssistants() {
   const [view, setView] = useState<AssistantsView | null>(null);
   const [error, setError] = useState("");
+  const reqSeq = useRef(0);
   const pull = useCallback(() => {
-    assistants.snapshot().then(setView).catch((e) => setError(msg(e)));
+    const seq = ++reqSeq.current;
+    assistants
+      .snapshot()
+      .then((next) => {
+        if (seq !== reqSeq.current) return;
+        setView(next);
+      })
+      .catch((e) => {
+        if (seq !== reqSeq.current) return;
+        setError(msg(e));
+      });
   }, []);
   // The launchable-agent catalog is read in the background at window start;
   // until it lands, look again soon instead of waiting a whole poll.
@@ -71,6 +82,7 @@ function useAssistants() {
     // A sidebar click is a selection the page must show now, not at the next poll.
     const off = events.assistantsSelect.on(() => pull());
     return () => {
+      reqSeq.current++;
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", show);
       off();
@@ -85,16 +97,34 @@ function useAssistants() {
 /** The More drawer's lists: read on open and while open, never otherwise. */
 function useDrawer(id: string, open: boolean) {
   const [drawer, setDrawer] = useState<AssistantsDrawer | null>(null);
+  const reqSeq = useRef(0);
   const pull = useCallback(() => {
-    if (open) assistants.drawer(id).then(setDrawer).catch(() => undefined);
+    if (!open) return;
+    const seq = ++reqSeq.current;
+    assistants
+      .drawer(id)
+      .then((next) => {
+        if (seq !== reqSeq.current) return;
+        setDrawer(next);
+      })
+      .catch(() => undefined);
   }, [id, open]);
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      reqSeq.current++;
+      return;
+    }
     pull();
     const timer = window.setInterval(() => !document.hidden && pull(), 4000);
-    return () => window.clearInterval(timer);
+    return () => {
+      reqSeq.current++;
+      window.clearInterval(timer);
+    };
   }, [open, pull]);
-  useEffect(() => setDrawer(null), [id]);
+  useEffect(() => {
+    reqSeq.current++;
+    setDrawer(null);
+  }, [id]);
   return { drawer, pull };
 }
 

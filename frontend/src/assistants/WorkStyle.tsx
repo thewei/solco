@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { assistants, type AssistantsAgent, type MCPServerState, type PersonaView } from "../mygo";
 
 /**
@@ -34,20 +34,30 @@ const SURFACE = (s: string) => (s === "coordinator" ? "Coordinator" : s.startsWi
 export function WorkStyle({ id, agents, act, between, advanced }: { id: string; agents: AssistantsAgent[]; act: Act; between?: ReactNode; advanced?: ReactNode }) {
   const [view, setView] = useState<PersonaView | null>(null);
   const [failed, setFailed] = useState("");
+  const reqSeq = useRef(0);
   const load = useCallback(() => {
+    const seq = ++reqSeq.current;
     assistants
       .persona(id)
       .then((v) => {
+        if (seq !== reqSeq.current) return;
         setView(v);
         setFailed("");
       })
-      .catch((e) => setFailed(e instanceof Error ? e.message.replace(/^[a-z_]+: /, "") : String(e)));
+      .catch((e) => {
+        if (seq !== reqSeq.current) return;
+        setFailed(e instanceof Error ? e.message.replace(/^[a-z_]+: /, "") : String(e));
+      });
   }, [id]);
   useEffect(() => {
     setView(null);
+    setFailed("");
     load();
     const timer = window.setInterval(() => !document.hidden && load(), 6000);
-    return () => window.clearInterval(timer);
+    return () => {
+      reqSeq.current++;
+      window.clearInterval(timer);
+    };
   }, [load]);
   const run: Act = useCallback(async (call) => act(call).then((refusal) => (load(), refusal)), [act, load]);
   if (!view) return <p className="as-meta">{failed || "Loading…"}</p>;
