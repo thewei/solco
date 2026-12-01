@@ -142,7 +142,7 @@ func (s *Shell) dialogs(c *ui.Context) {
 				if action == "" {
 					action = "Save"
 				}
-				if regularPrimaryButton(c, action).Clicked() {
+				if regularPrimaryButton(c, action).Disabled(strings.TrimSpace(s.dialogValue) == "").Clicked() {
 					submit = true
 				}
 			})
@@ -256,13 +256,15 @@ func (s *Shell) createWorkspace(displayName string) {
 			s.updateError(generation, err)
 			return
 		}
-		instances, _ := s.runtime.ListAllInstances()
+		instances, listErr := s.runtime.ListAllInstances()
 		slog.Info("workspace created", "instance", instance.Name)
 		s.win.Update(func() {
 			if generation != s.generation.Load() {
 				return
 			}
-			s.instances = instances
+			if listErr == nil {
+				s.instances = instances
+			}
 			s.clearLocalSelection()
 			s.closeAllTerminals()
 			s.activeInstance = instance.Name
@@ -337,12 +339,12 @@ func (s *Shell) deleteWorkspace(name string) {
 				s.projection = herdr.Projection{}
 				s.clearLocalSelection()
 				s.selected = ""
+				s.status = "Choose a Herdr workspace"
 			}
 			s.instances = instances
 			s.loading = false
 			s.errText = ""
 			s.offline = false
-			s.status = "Choose a Herdr workspace"
 		})
 	}()
 }
