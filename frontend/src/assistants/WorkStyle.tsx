@@ -63,12 +63,12 @@ export function WorkStyle({ id, agents, act, between, advanced }: { id: string; 
   if (!view) return <p className="as-meta">{failed || "Loading…"}</p>;
   return (
     <>
-      <Instructions key={`${id}:${view.instructions.revision}`} id={id} view={view} run={run} />
+      <Instructions key={id} id={id} view={view} run={run} />
       <Sleep id={id} view={view} run={run} />
       {between}
       <details className="as-adv">
         <summary className="as-meta">Advanced</summary>
-        <Runtime key={`rt:${id}:${view.runtime.profile.revision}`} id={id} view={view} agents={agents} run={run} />
+        <Runtime key={`rt:${id}`} id={id} view={view} agents={agents} run={run} />
         <MCP id={id} view={view} run={run} />
         {advanced}
       </details>
@@ -76,11 +76,61 @@ export function WorkStyle({ id, agents, act, between, advanced }: { id: string; 
   );
 }
 
+function nextReq(ref: { current: { key: string; id: string } }, key: string): string {
+  if (ref.current.key !== key || !ref.current.id) {
+    ref.current = { key, id: rid() };
+  }
+  return ref.current.id;
+}
+
 function Instructions({ id, view, run }: { id: string; view: PersonaView; run: Act }) {
   const ins = view.instructions;
+  const [base, setBase] = useState({ body: ins.body, revision: ins.revision });
   const [text, setText] = useState(ins.body);
-  const dirty = text.trim() !== ins.body.trim();
+  const [busy, setBusy] = useState(false);
+  const reqRef = useRef({ key: "", id: "" });
+  const dirty = text.trim() !== base.body.trim();
+  const conflict = dirty && ins.revision !== base.revision && ins.body.trim() !== base.body.trim();
+  useEffect(() => {
+    if (!dirty) {
+      setText(ins.body);
+      setBase({ body: ins.body, revision: ins.revision });
+    }
+  }, [dirty, ins.body, ins.revision]);
   const behind = ins.applied.filter((a) => a.revision < ins.revision);
+  const discard = () => {
+    setText(ins.body);
+    setBase({ body: ins.body, revision: ins.revision });
+    reqRef.current = { key: "", id: "" };
+  };
+  const save = async () => {
+    const trimmed = text.trim();
+    if (busy || !dirty || trimmed === "") return;
+    const reqId = nextReq(reqRef, `save:${ins.revision}:${trimmed}`);
+    setBusy(true);
+    try {
+      const refusal = await run(() => assistants.saveInstructions(reqId, id, trimmed, ins.revision));
+      if (!refusal) {
+        reqRef.current = { key: "", id: "" };
+        setBase({ body: trimmed, revision: ins.revision });
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+  const restore = async (targetRev: number) => {
+    if (busy) return;
+    const reqId = nextReq(reqRef, `restore:${ins.revision}:${targetRev}`);
+    setBusy(true);
+    try {
+      const refusal = await run(() => assistants.restoreInstructions(reqId, id, targetRev, ins.revision));
+      if (!refusal) {
+        reqRef.current = { key: "", id: "" };
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <section className="as-card">
       <div className="as-row">
@@ -88,17 +138,20 @@ function Instructions({ id, view, run }: { id: string; view: PersonaView; run: A
         <span className="as-chip">rev {ins.revision}</span>
       </div>
       <p className="as-meta">How this Assistant works and talks. Agents started after you save use the new text; one already running keeps the version it started with.</p>
+      {conflict ? (
+        <p className="as-meta">Instructions changed in the background (rev {ins.revision}). Save to overwrite or Discard to load the latest version.</p>
+      ) : null}
       <Field label="Working style">
-        <textarea rows={9} value={text} maxLength={8192} onChange={(e) => setText(e.target.value)} />
+        <textarea rows={9} value={text} maxLength={8192} disabled={busy} onChange={(e) => setText(e.target.value)} />
       </Field>
       <div className="as-row end">
         {dirty ? (
-          <button type="button" className="as-link" onClick={() => setText(ins.body)}>
+          <button type="button" className="as-link" disabled={busy} onClick={discard}>
             Discard
           </button>
         ) : null}
-        <button type="button" className="as-btn primary" disabled={!dirty || text.trim() === ""} onClick={() => run(() => assistants.saveInstructions(rid(), id, text.trim(), ins.revision))}>
-          Save
+        <button type="button" className="as-btn primary" disabled={busy || !dirty || text.trim() === ""} onClick={() => void save()}>
+          {busy ? "Saving…" : "Save"}
         </button>
       </div>
       {behind.length > 0 ? (
@@ -116,7 +169,7 @@ function Instructions({ id, view, run }: { id: string; view: PersonaView; run: A
               {h.revision === ins.revision ? (
                 <span className="as-chip active">current</span>
               ) : (
-                <button type="button" className="as-link" onClick={() => run(() => assistants.restoreInstructions(rid(), id, h.revision, ins.revision))}>
+                <button type="button" className="as-link" disabled={busy} onClick={() => void restore(h.revision)}>
                   Restore
                 </button>
               )}
@@ -138,13 +191,26 @@ const SLEEP_CHOICES: [number, string][] = [
 
 function Sleep({ id, view, run }: { id: string; view: PersonaView; run: Act }) {
   const p = view.runtime.profile;
+  const [busy, setBusy] = useState(false);
+  const reqRef = useRef({ key: "", id: "" });
   const choices = SLEEP_CHOICES.some(([v]) => v === p.idleSleepMin) ? SLEEP_CHOICES : [[p.idleSleepMin, `${p.idleSleepMin} minutes`] as [number, string], ...SLEEP_CHOICES];
+  const change = async (minutes: number) => {
+    if (busy) return;
+    const reqId = nextReq(reqRef, `sleep:${p.revision}:${minutes}`);
+    setBusy(true);
+    try {
+      const refusal = await run(() => assistants.saveRuntime(reqId, id, p.agent, p.model, p.effort, p.revision, minutes));
+      if (!refusal) reqRef.current = { key: "", id: "" };
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <section className="as-card">
       <div className="as-row">
         <strong>Sleep when idle</strong>
         <span className="as-grow" />
-        <select aria-label="Sleep after" value={p.idleSleepMin} onChange={(e) => run(() => assistants.saveRuntime(rid(), id, p.agent, p.model, p.effort, p.revision, Number(e.target.value)))}>
+        <select aria-label="Sleep after" value={p.idleSleepMin} disabled={busy} onChange={(e) => void change(Number(e.target.value))}>
           {choices.map(([v, label]) => (
             <option key={v} value={v}>
               {label}
@@ -162,20 +228,58 @@ function Sleep({ id, view, run }: { id: string; view: PersonaView; run: Act }) {
 
 function Runtime({ id, view, agents, run }: { id: string; view: PersonaView; agents: AssistantsAgent[]; run: Act }) {
   const p = view.runtime.profile;
+  const [base, setBase] = useState({ agent: p.agent, model: p.model, effort: p.effort, revision: p.revision });
   const [agent, setAgent] = useState(p.agent);
   const [model, setModel] = useState(p.model);
   const [effort, setEffort] = useState(p.effort);
+  const [busy, setBusy] = useState(false);
+  const reqRef = useRef({ key: "", id: "" });
   const effective = agent || "claude";
   const supported = effective === "claude";
-  const dirty = agent !== p.agent || model !== p.model || effort !== p.effort;
+  const dirty = agent !== base.agent || model !== base.model || effort !== base.effort;
+  const conflict = dirty && p.revision !== base.revision && (p.agent !== base.agent || p.model !== base.model || p.effort !== base.effort);
+  useEffect(() => {
+    if (!dirty) {
+      setAgent(p.agent);
+      setModel(p.model);
+      setEffort(p.effort);
+      setBase({ agent: p.agent, model: p.model, effort: p.effort, revision: p.revision });
+    }
+  }, [dirty, p.agent, p.model, p.effort, p.revision]);
+  const discard = () => {
+    setAgent(p.agent);
+    setModel(p.model);
+    setEffort(p.effort);
+    setBase({ agent: p.agent, model: p.model, effort: p.effort, revision: p.revision });
+    reqRef.current = { key: "", id: "" };
+  };
+  const save = async () => {
+    if (busy || !dirty) return;
+    const nextModel = model.trim();
+    const nextEffort = supported ? effort : "";
+    const reqId = nextReq(reqRef, `runtime:${p.revision}:${agent}:${nextModel}:${nextEffort}`);
+    setBusy(true);
+    try {
+      const refusal = await run(() => assistants.saveRuntime(reqId, id, agent, nextModel, nextEffort, p.revision, -1));
+      if (!refusal) {
+        reqRef.current = { key: "", id: "" };
+        setBase({ agent, model: nextModel, effort: nextEffort, revision: p.revision });
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <section className="as-card">
       <div className="as-row">
         <strong>Agent</strong>
       </div>
       <p className="as-meta">What new conversations and tasks start on. A running Agent is never restarted by a change here.</p>
+      {conflict ? (
+        <p className="as-meta">Agent settings changed in the background (rev {p.revision}). Save to overwrite or Discard to load the latest version.</p>
+      ) : null}
       <Field label="Agent">
-        <select value={agent} onChange={(e) => setAgent(e.target.value)}>
+        <select value={agent} disabled={busy} onChange={(e) => setAgent(e.target.value)}>
           <option value="">Default</option>
           {agents.map((x) => (
             <option key={x.id} value={x.id}>
@@ -185,14 +289,19 @@ function Runtime({ id, view, agents, run }: { id: string; view: PersonaView; age
         </select>
       </Field>
       <Field label="Model (optional)">
-        <input value={model} maxLength={120} onChange={(e) => setModel(e.target.value)} placeholder="Agent's own default" />
+        <input value={model} maxLength={120} disabled={busy} onChange={(e) => setModel(e.target.value)} placeholder="Agent's own default" />
       </Field>
       <Field label="Thinking effort (optional)">
-        <input value={supported ? effort : ""} disabled={!supported} maxLength={24} onChange={(e) => setEffort(e.target.value.trim())} placeholder={supported ? "e.g. low, medium, high" : "Not available for this Agent"} />
+        <input value={supported ? effort : ""} disabled={busy || !supported} maxLength={24} onChange={(e) => setEffort(e.target.value.trim())} placeholder={supported ? "e.g. low, medium, high" : "Not available for this Agent"} />
       </Field>
       <div className="as-row end">
-        <button type="button" className="as-btn primary" disabled={!dirty} onClick={() => run(() => assistants.saveRuntime(rid(), id, agent, model.trim(), supported ? effort : "", p.revision, -1))}>
-          Save
+        {dirty ? (
+          <button type="button" className="as-link" disabled={busy} onClick={discard}>
+            Discard
+          </button>
+        ) : null}
+        <button type="button" className="as-btn primary" disabled={busy || !dirty} onClick={() => void save()}>
+          {busy ? "Saving…" : "Save"}
         </button>
       </div>
       <strong className="as-meta">Running now</strong>
@@ -248,10 +357,23 @@ function MCP({ id, view, run }: { id: string; view: PersonaView; run: Act }) {
 
 function Server({ server: s, id, disabled, run }: { server: MCPServerState; id: string; disabled: boolean; run: Act }) {
   const where = s.agents.includes("claude") ? "" : "Codex only";
+  const [busy, setBusy] = useState(false);
+  const reqRef = useRef({ key: "", id: "" });
+  const toggle = async (checked: boolean) => {
+    if (busy) return;
+    const reqId = nextReq(reqRef, `mcp:${s.id}:${checked}`);
+    setBusy(true);
+    try {
+      const refusal = await run(() => assistants.grantMCP(reqId, id, s.id, checked));
+      if (!refusal) reqRef.current = { key: "", id: "" };
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <div className="as-mcp">
       <label className="as-row">
-        <input type="checkbox" checked={s.granted} disabled={disabled || (!s.granted && where !== "")} onChange={(e) => run(() => assistants.grantMCP(rid(), id, s.id, e.target.checked))} />
+        <input type="checkbox" checked={s.granted} disabled={busy || disabled || (!s.granted && where !== "")} onChange={(e) => void toggle(e.target.checked)} />
         <strong>{s.name}</strong>
         <span className="as-meta">{s.transport ? `${s.transport}${s.summary ? ` · ${s.summary}` : ""}` : ""}</span>
       </label>
