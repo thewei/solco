@@ -510,18 +510,25 @@ func (s *LaunchService) ExecuteHistoryContinuation(ctx context.Context, session 
 		}
 		instructionField.Briefing = agent.BuildTransferBriefing(plan.Session, plan.Target, window.Messages, limits)
 	}
-	return s.executeContinuationAttempt(ctx, s.RuntimeFor(session), plan, instructionField)
+	return s.executeContinuationAttemptFor(ctx, session, s.RuntimeFor(session), plan, instructionField)
 }
 
 // continuationAttemptKey is the registry key for one continuation intent:
-// strategy-qualified by session id, so an in-flight ContextTransfer and an
-// in-flight NativeResume for the same session never collapse onto each
-// other; the live-pane variant also pins the pane.
-func continuationAttemptKey(plan agent.ContinuationPlan) string {
-	if plan.Strategy == agent.StrategyAlreadyLive {
-		return "continuation:live:" + plan.Session.ID + ":" + plan.PaneID
+// qualified by Herdr instance, strategy, target provider, normalized project
+// path and session id, so concurrent handoffs of the same session to
+// different providers or instances never collide; the live-pane variant also
+// pins the pane.
+func continuationAttemptKey(session string, plan agent.ContinuationPlan) string {
+	project := strings.TrimSpace(plan.Session.ProjectPath)
+	if project != "" {
+		if cleaned := filepath.Clean(project); cleaned != "." {
+			project = cleaned
+		}
 	}
-	return "continuation:" + string(plan.Strategy) + ":" + plan.Session.ID
+	if plan.Strategy == agent.StrategyAlreadyLive {
+		return "continuation:live:" + session + ":" + plan.Session.ID + ":" + plan.PaneID
+	}
+	return "continuation:" + string(plan.Strategy) + ":" + session + ":" + string(plan.Target) + ":" + project + ":" + plan.Session.ID
 }
 
 // executeContinuationAttempt routes one continuation through the launch
@@ -530,10 +537,14 @@ func continuationAttemptKey(plan agent.ContinuationPlan) string {
 // intent execute the transaction exactly once, while a deliberate retry
 // (after success or failure) always runs again.
 func (s *LaunchService) executeContinuationAttempt(ctx context.Context, runtime agent.LaunchRuntime, plan agent.ContinuationPlan, instruction agent.ContinuationInstruction) (agent.ContinuationOutcome, error) {
+	return s.executeContinuationAttemptFor(ctx, "", runtime, plan, instruction)
+}
+
+func (s *LaunchService) executeContinuationAttemptFor(ctx context.Context, session string, runtime agent.LaunchRuntime, plan agent.ContinuationPlan, instruction agent.ContinuationInstruction) (agent.ContinuationOutcome, error) {
 	if s.registry == nil {
 		return agent.ExecuteContinuation(ctx, runtime, Preparer{}, plan, instruction)
 	}
-	record, err := s.registry.SubmitAttempt(ctx, continuationAttemptKey(plan), func(ctx context.Context) (agent.LaunchOutcomeRecord, error) {
+	record, err := s.registry.SubmitAttempt(ctx, continuationAttemptKey(session, plan), func(ctx context.Context) (agent.LaunchOutcomeRecord, error) {
 		outcome, err := agent.ExecuteContinuation(ctx, runtime, Preparer{}, plan, instruction)
 		if err != nil {
 			return agent.LaunchOutcomeRecord{}, err

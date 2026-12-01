@@ -228,6 +228,37 @@ func TestExecuteHistoryContinuationRetryAfterFailureReruns(t *testing.T) {
 	}
 }
 
+func TestContinuationAttemptKeyDistinguishesTargetSessionAndProject(t *testing.T) {
+	base := agent.ContinuationPlan{
+		Strategy: agent.StrategyContextTransfer,
+		Target:   history.AgentCodex,
+		Session:  agent.ContinuationSource{Agent: history.AgentClaudeCode, ID: "s1", ProjectPath: "/work/demo"},
+	}
+	kCodex := continuationAttemptKey("inst-a", base)
+
+	otherTarget := base
+	otherTarget.Target = history.AgentAntigravity
+	if kAgy := continuationAttemptKey("inst-a", otherTarget); kAgy == kCodex {
+		t.Fatalf("different target providers collided: %q", kCodex)
+	}
+
+	if kOtherSession := continuationAttemptKey("inst-b", base); kOtherSession == kCodex {
+		t.Fatalf("different herdr sessions collided: %q", kCodex)
+	}
+
+	otherProject := base
+	otherProject.Session.ProjectPath = "/work/other"
+	if kOtherProj := continuationAttemptKey("inst-a", otherProject); kOtherProj == kCodex {
+		t.Fatalf("different project paths collided: %q", kCodex)
+	}
+
+	trailingSlash := base
+	trailingSlash.Session.ProjectPath = "/work/demo/"
+	if kNorm := continuationAttemptKey("inst-a", trailingSlash); kNorm != kCodex {
+		t.Fatalf("normalized project path should match: %q != %q", kNorm, kCodex)
+	}
+}
+
 type failingPromptRuntime struct {
 	fakeAppRuntime
 }
