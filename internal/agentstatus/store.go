@@ -120,6 +120,10 @@ func (s *Store) applyProgram(paneID string, body []byte, now time.Time, agentOwn
 func (s *Store) ApplySolcoHookStatus(paneID, status string, _ time.Time) (string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.applySolcoHookStatusLocked(paneID, status)
+}
+
+func (s *Store) applySolcoHookStatusLocked(paneID, status string) (string, bool) {
 	p := s.pane(paneID)
 	p.stream = false
 	p.solco = status
@@ -149,12 +153,12 @@ func (s *Store) ApplySolcoHookStatus(paneID, status string, _ time.Time) (string
 // that a run is going, for agents (omp, pi) with no provider status hook. It
 // arbitrates exactly like a hook word but is remembered as a guess, so a
 // later Herdr edge can retire it (Observe).
-func (s *Store) ApplyStreamRunStart(paneID string, now time.Time) (string, bool) {
-	status, applied := s.ApplySolcoHookStatus(paneID, "working", now)
+func (s *Store) ApplyStreamRunStart(paneID string, _ time.Time) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	status, applied := s.applySolcoHookStatusLocked(paneID, "working")
 	if applied {
-		s.mu.Lock()
 		s.markStream(s.pane(paneID))
-		s.mu.Unlock()
 	}
 	return status, applied
 }
