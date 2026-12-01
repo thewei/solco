@@ -234,14 +234,17 @@ func (s *Shell) openAgentTerminal(card agent.AgentCardModel) {
 	s.showViewTerminal()
 }
 
-// quickPanelSubagentRows counts the nested sub-agent rows the entries show
-// (the height budget of the rows quickPanelEntryRow hangs under them).
+// quickPanelSubagentRows counts the nested sub-agent and service rows the
+// entries show (the height budget of the rows quickPanelEntryRow hangs under them).
 func (s *Shell) quickPanelSubagentRows(entries []StatusCenterEntry) int {
 	rows := 0
 	for _, entry := range entries {
 		rows += len(s.nestedSubagents(entry.Card))
 		if s.earlierSubagents(entry.Card) > 0 {
 			rows++ // the "+N earlier" row
+		}
+		if _, hasSvc := s.cardService(entry.Card); hasSvc {
+			rows++ // the nested dev server row
 		}
 	}
 	return rows

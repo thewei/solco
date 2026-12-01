@@ -94,28 +94,71 @@ func pageNavigationDecision(raw string, userInitiated bool) (open bool) {
 }
 
 // resolveChatPath turns a path shown in the page into an existing regular
-// file: absolute as is, relative against each base in turn.
+// file strictly inside one of the pane's allowed base folders (CWD or repo
+// root). Absolute paths and relative paths containing ".." cannot escape the
+// base directories.
 func resolveChatPath(path string, bases ...string) (string, bool) {
 	path = strings.TrimSpace(path)
 	if path == "" || strings.ContainsRune(path, 0) {
+		return "", false
+	}
+	var (
+		rawBases   []string
+		cleanBases []string
+	)
+	for _, base := range bases {
+		base = strings.TrimSpace(base)
+		if base == "" {
+			continue
+		}
+		absBase, err := filepath.Abs(base)
+		if err != nil {
+			continue
+		}
+		rawBases = append(rawBases, filepath.Clean(base))
+		if resolved, err := filepath.EvalSymlinks(absBase); err == nil {
+			absBase = resolved
+		}
+		cleanBases = append(cleanBases, filepath.Clean(absBase))
+	}
+	if len(cleanBases) == 0 {
 		return "", false
 	}
 	var candidates []string
 	if filepath.IsAbs(path) {
 		candidates = []string{filepath.Clean(path)}
 	} else {
-		for _, base := range bases {
-			if base != "" {
-				candidates = append(candidates, filepath.Join(base, path))
-			}
+		for _, base := range rawBases {
+			candidates = append(candidates, filepath.Clean(filepath.Join(base, path)))
 		}
 	}
 	for _, candidate := range candidates {
-		if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() {
+		info, err := os.Stat(candidate)
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		resolved := candidate
+		if realPath, err := filepath.EvalSymlinks(candidate); err == nil {
+			resolved = filepath.Clean(realPath)
+		}
+		if pathWithinAnyBase(resolved, cleanBases) {
 			return candidate, true
 		}
 	}
 	return "", false
+}
+
+func pathWithinAnyBase(target string, bases []string) bool {
+	for _, base := range bases {
+		rel, err := filepath.Rel(base, target)
+		if err != nil {
+			continue
+		}
+		if rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))) {
+			return true
+		}
+	}
+	return false
 }
 
 // ShowContextMenu pops up the chat's macOS context menu at the pointer. The

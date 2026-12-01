@@ -82,10 +82,21 @@ func TestResolveChatPathFindsOnlyExistingRegularFiles(t *testing.T) {
 	if got, ok := resolveChatPath("sub/a.go", "", "/nowhere", dir); !ok || got != file {
 		t.Fatalf("relative path: got %q %v", got, ok)
 	}
-	if got, ok := resolveChatPath(file); !ok || got != file {
-		t.Fatalf("absolute path: got %q %v", got, ok)
+	if got, ok := resolveChatPath(file, dir); !ok || got != file {
+		t.Fatalf("absolute path inside base: got %q %v", got, ok)
 	}
-	for _, miss := range []string{"sub", "missing.go", "", "sub/a.go\x00"} {
+	outsideDir := t.TempDir()
+	outsideFile := filepath.Join(outsideDir, "secret.txt")
+	if err := os.WriteFile(outsideFile, []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := resolveChatPath(outsideFile, dir); ok {
+		t.Error("absolute path outside allowed bases must not resolve")
+	}
+	if _, ok := resolveChatPath(file); ok {
+		t.Error("absolute path with no allowed base must not resolve")
+	}
+	for _, miss := range []string{"sub", "missing.go", "", "sub/a.go\x00", "../secret.txt"} {
 		if _, ok := resolveChatPath(miss, dir); ok {
 			t.Errorf("%q must not resolve", miss)
 		}
