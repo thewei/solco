@@ -25,4 +25,22 @@ describe("turn segments", () => {
     expect(segs[2].kind === "thinking" ? segs[2].items.length : 0).toBe(1);
     expect(segs[3].kind === "tools" ? segs[3].items.map((t) => t.toolName) : []).toEqual(["Edit"]);
   });
+
+  test("breaks sub-agent groups across intervening text, thinking, or tool steps", () => {
+    const known = new Map<string, unknown>([
+      ["sub-a", {}],
+      ["sub-b", {}],
+      ["sub-c", {}],
+    ]);
+    const steps: ChatStep[] = [
+      { kind: "tool", toolName: "Agent", subagentIds: ["sub-a"], toolDone: true },
+      { kind: "narration", text: "First sub-agent finished." },
+      { kind: "tool", toolName: "Agent", subagentIds: ["sub-b"], toolDone: true },
+      { kind: "tool", toolName: "Agent", subagentIds: ["sub-c"], toolDone: true },
+    ];
+    const segs = segments(steps, known);
+    expect(segs.map((s) => s.kind)).toEqual(["agents", "text", "agents"]);
+    expect(segs[0].kind === "agents" ? segs[0].ids : []).toEqual(["sub-a"]);
+    expect(segs[2].kind === "agents" ? segs[2].ids : []).toEqual(["sub-b", "sub-c"]);
+  });
 });

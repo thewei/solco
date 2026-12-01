@@ -179,6 +179,14 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
   // "nearly full" line the user closed; it returns once a compact brings the window under 70%.
   const [ctxFraction, setCtxFraction] = useState<number | null>(null);
   const [ctxHintOff, setCtxHintOff] = useState("");
+  // Persists thinking/tool fold state by stable step key across virtual list unmounts.
+  const expandedStepsRef = useRef<Map<string, boolean>>(new Map());
+  const expandedConvRef = useRef<string>("");
+  const currentConvId = state?.conversationId ?? "";
+  if (expandedConvRef.current !== currentConvId) {
+    expandedConvRef.current = currentConvId;
+    expandedStepsRef.current.clear();
+  }
   // The prompt in flight: shown at once as "Sending…", and kept (with Retry /
   // Edit) when the agent did not take it, so a failure never loses the text.
   const [outbox, setOutbox] = useState<Outbox | null>(null);
@@ -1585,6 +1593,8 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
                         // card's working phase covers every provider (omp, Codex),
                         // so the last assistant turn shimmers while it works.
                         turn={working && index === turns.length - 1 && !turn.user && !turn.live ? { ...turn, live: true } : turn}
+                        turnKey={keys[index]}
+                        expandedMap={expandedStepsRef.current}
                         startMs={index > 0 && turns[index - 1].user ? turns[index - 1].tsMs : undefined}
                         root={state?.root}
                         canReview={state?.canReview === true}

@@ -25,6 +25,10 @@ type Step = ChatStep;
 
 export interface TurnProps {
   turn: Turn;
+  /** Stable key for this turn so virtualized rows preserve expanded fold state. */
+  turnKey?: string;
+  /** Conversation-scoped map persisting thinking/tool fold state across virtual unmount. */
+  expandedMap?: Map<string, boolean>;
   /** The preceding user row's timestamp: the first run's duration boundary. */
   startMs?: number;
   /** Local repository root, to show tool paths repo-relative. */
@@ -119,7 +123,7 @@ export function OutboxRow({
   );
 }
 
-function AssistantRow({ turn, startMs, root, canReview, onReview, isLast, tap }: TurnProps & { tap: { cls: string; onClick: (event: React.MouseEvent<HTMLElement>) => void } }) {
+function AssistantRow({ turn, turnKey, expandedMap, startMs, root, canReview, onReview, isLast, tap }: TurnProps & { tap: { cls: string; onClick: (event: React.MouseEvent<HTMLElement>) => void } }) {
   const steps = effectiveSteps(turn);
   const { byId } = useContext(SubagentContext);
   const segs = segments(steps, byId);
@@ -133,6 +137,7 @@ function AssistantRow({ turn, startMs, root, canReview, onReview, isLast, tap }:
       (lastSeg.kind === "agents" && !lastSeg.ids.some((id) => byId.get(id)?.status === "running")));
   const showWorking = useDelayed(idle, 250, steps.length);
 
+  const keyPrefix = turnKey ?? "turn";
   let boundary = startMs;
   const body = segs.map((seg, index) => {
     if (seg.kind === "text") {
@@ -145,12 +150,28 @@ function AssistantRow({ turn, startMs, root, canReview, onReview, isLast, tap }:
     boundary = seg.items[seg.items.length - 1].tsMs ?? boundary;
     const live = !!turn.live && index === segs.length - 1;
     if (seg.kind === "thinking") {
-      return <ThinkingBlock key={seg.at} items={seg.items} boundary={from} live={live} />;
+      return (
+        <ThinkingBlock
+          key={seg.at}
+          foldKey={`${keyPrefix}:think:${seg.at}`}
+          expandedMap={expandedMap}
+          items={seg.items}
+          boundary={from}
+          live={live}
+        />
+      );
     }
     return (
       <div key={seg.at} className="run">
         {seg.items.map((step, i) => (
-          <ToolRow key={i} step={step} running={live && isRunning(step)} root={root} />
+          <ToolRow
+            key={i}
+            foldKey={`${keyPrefix}:tool:${seg.at}:${i}:${step.toolName ?? ""}`}
+            expandedMap={expandedMap}
+            step={step}
+            running={live && isRunning(step)}
+            root={root}
+          />
         ))}
       </div>
     );
@@ -229,6 +250,7 @@ export function segments(steps: Step[], known: ReadonlyMap<string, unknown>): Se
     }
     if (step.kind === "thinking") {
       tools = null;
+      agents = null;
       if (!thinking) {
         thinking = { kind: "thinking", items: [], at };
         out.push(thinking);
@@ -238,6 +260,7 @@ export function segments(steps: Step[], known: ReadonlyMap<string, unknown>): Se
     }
     if (step.kind === "tool") {
       thinking = null;
+      agents = null;
       if (!tools) {
         tools = { kind: "tools", items: [], at };
         out.push(tools);
@@ -247,6 +270,7 @@ export function segments(steps: Step[], known: ReadonlyMap<string, unknown>): Se
     }
     thinking = null;
     tools = null;
+    agents = null;
     out.push({ kind: "text", step, at });
   });
   return out;
@@ -261,15 +285,21 @@ function isRunning(step: Step): boolean {
 // ---- thinking (one summary line, opening into thinking blocks only) ----
 
 function ThinkingBlock({
+  foldKey,
+  expandedMap,
   items,
   boundary,
   live,
 }: {
+  foldKey: string;
+  expandedMap?: Map<string, boolean>;
   items: Step[];
   boundary?: number;
   live: boolean;
 }) {
-  const [toggled, setToggled] = useState<boolean | null>(null);
+  const [toggled, setToggled] = useState<boolean | null>(() =>
+    expandedMap?.has(foldKey) ? (expandedMap.get(foldKey) ?? null) : null,
+  );
   const open = toggled ?? live;
   const seconds = thoughtSeconds(items, boundary);
 
@@ -279,7 +309,11 @@ function ThinkingBlock({
         type="button"
         className={`runbtn${open ? " open" : ""}`}
         aria-expanded={open}
-        onClick={() => setToggled(!open)}
+        onClick={() => {
+          const next = !open;
+          expandedMap?.set(foldKey, next);
+          setToggled(next);
+        }}
       >
         {live ? <span className="spin" /> : null}
         <span>
@@ -351,8 +385,20 @@ const VERB: Record<Category, string> = {
   step: "Used",
 };
 
-function ToolRow({ step, running, root }: { step: Step; running: boolean; root?: string }) {
-  const [open, setOpen] = useState(false);
+function ToolRow({
+  foldKey,
+  expandedMap,
+  step,
+  running,
+  root,
+}: {
+  foldKey: string;
+  expandedMap?: Map<string, boolean>;
+  step: Step;
+  running: boolean;
+  root?: string;
+}) {
+  const [open, setOpen] = useState<boolean>(() => expandedMap?.get(foldKey) ?? false);
   const name = step.toolName ?? "";
   const cat = toolCategory(name);
   const input = step.toolInput ?? "";
@@ -381,7 +427,12 @@ function ToolRow({ step, running, root }: { step: Step; running: boolean; root?:
         type="button"
         className={`trow${failed ? " err" : ""}${hasDetail ? " has-detail" : ""}`}
         aria-expanded={hasDetail ? open : undefined}
-        onClick={() => hasDetail && setOpen(!open)}
+        onClick={() => {
+          if (!hasDetail) return;
+          const next = !open;
+          expandedMap?.set(foldKey, next);
+          setOpen(next);
+        }}
       >
         <span className="lead">{running ? <span className="spin" /> : <Icon name={cat as IconName} size={13} />}</span>
         <span className="verb">{VERB[cat]}</span>
