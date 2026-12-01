@@ -251,12 +251,20 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
     }
     wasOffline.current = isOffline;
   }, [isOffline, refresh]);
+  const loadedOfflineFor = useRef("");
   useEffect(() => {
-    if (offlineKey) setDraft(loadStored(offlineKey, ""));
-  }, [offlineKey]);
-  useEffect(() => {
-    if (offlineKey) saveStored(offlineKey, draft, "");
+    if (offlineKey && loadedOfflineFor.current === offlineKey) {
+      saveStored(offlineKey, draft, "");
+    }
   }, [draft, offlineKey]);
+  useEffect(() => {
+    if (offlineKey) {
+      setDraft(loadStored(offlineKey, ""));
+      loadedOfflineFor.current = offlineKey;
+    } else {
+      loadedOfflineFor.current = "";
+    }
+  }, [offlineKey]);
 
   // Follow the app-resolved appearance (Settings -> General -> Appearance,
   // carried by the bridge state once it arrives); until then, a theme the
@@ -385,26 +393,40 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
   // A fresh pane's first conversation id appears while the user may already
   // be typing: that transition keeps the draft instead of restoring one.
   const prevConversation = useRef("");
+  const loadedForRef = useRef("");
+  useEffect(() => {
+    if (conversationId && loadedForRef.current === conversationId) {
+      saveStored(draftKey(conversationId), draft, "");
+    }
+  }, [draft, conversationId]);
+  useEffect(() => {
+    if (conversationId && loadedForRef.current === conversationId) {
+      saveStored(filesKey(conversationId), JSON.stringify(files), "[]");
+    }
+  }, [files, conversationId]);
   useEffect(() => {
     const fromFresh = prevConversation.current === "";
     prevConversation.current = conversationId;
     // Another session's in-flight prompt does not follow the switch.
     if (!fromFresh) setOutbox(null);
-    if (!conversationId) return;
-    if (fromFresh && draft !== "") return;
+    if (!conversationId) {
+      loadedForRef.current = "";
+      return;
+    }
+    if (fromFresh && draft !== "") {
+      loadedForRef.current = conversationId;
+      saveStored(draftKey(conversationId), draft, "");
+      saveStored(filesKey(conversationId), JSON.stringify(files), "[]");
+      return;
+    }
     setDraft(loadStored(draftKey(conversationId), ""));
     try {
       setFiles(JSON.parse(loadStored(filesKey(conversationId), "[]")));
     } catch {
       setFiles([]);
     }
+    loadedForRef.current = conversationId;
   }, [conversationId]);
-  useEffect(() => {
-    if (conversationId) saveStored(draftKey(conversationId), draft, "");
-  }, [draft, conversationId]);
-  useEffect(() => {
-    if (conversationId) saveStored(filesKey(conversationId), JSON.stringify(files), "[]");
-  }, [files, conversationId]);
   // The composer's menu: Skills, commands and models of the bound agent
   // (read-only listing; pi/omp model lists take a second to produce).
   const paneProvider = state?.provider ?? "";
