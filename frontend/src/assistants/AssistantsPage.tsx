@@ -1153,16 +1153,36 @@ function AgentPick({ agents, value, onChange }: { agents: AssistantsAgent[]; val
 function Rename({ assistant, onClose, act }: { assistant: { id: string; name: string; revision: number }; onClose: () => void; act: Act }) {
   const [name, setName] = useState(assistant.name);
   const [failure, setFailure] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const request = useRef({ key: "", id: "" });
+  const submit = async () => {
+    const trimmed = name.trim();
+    if (submitting || !trimmed || trimmed === assistant.name) return;
+    const key = `${assistant.id}\n${assistant.revision}\n${trimmed}`;
+    if (request.current.key !== key) request.current = { key, id: rid() };
+    setSubmitting(true);
+    setFailure("");
+    try {
+      const e = await act(() => assistants.renameAssistant(request.current.id, assistant.id, name, assistant.revision));
+      if (e) {
+        setFailure(e);
+        setSubmitting(false);
+      } else {
+        onClose();
+      }
+    } catch (err) {
+      setFailure(msg(err));
+      setSubmitting(false);
+    }
+  };
   return (
     <Sheet
       title="Rename Assistant"
-      submit="Rename"
-      busy={!name.trim() || name.trim() === assistant.name}
+      submit={submitting ? "Renaming…" : "Rename"}
+      busy={submitting || !name.trim() || name.trim() === assistant.name}
       error={failure}
       onClose={onClose}
-      onSubmit={() => {
-        void act(() => assistants.renameAssistant(rid(), assistant.id, name, assistant.revision)).then((e) => (e ? setFailure(e) : onClose()));
-      }}
+      onSubmit={() => void submit()}
     >
       <Field label="Name">
         <input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
@@ -1219,27 +1239,49 @@ function NewTask({ assistantId, agents, onClose, act }: { assistantId: string; a
   const [repoPath, setRepoPath] = useState("");
   const [requireChecks, setRequireChecks] = useState(false);
   const [failure, setFailure] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const request = useRef({ key: "", id: "" });
   const valid = title.trim() !== "" && brief.trim() !== "" && (kind !== "coding" || repoPath.trim() !== "");
+  const submit = async () => {
+    if (submitting || !valid) return;
+    const trimmedTitle = title.trim();
+    const trimmedBrief = brief.trim();
+    const trimmedRepo = repoPath.trim();
+    const key = `${assistantId}\n${kind}\n${trimmedTitle}\n${trimmedBrief}\n${agent}\n${trimmedRepo}\n${requireChecks ? "1" : "0"}`;
+    if (request.current.key !== key) request.current = { key, id: rid() };
+    setSubmitting(true);
+    setFailure("");
+    try {
+      const e = await act(() =>
+        assistants.createTask(request.current.id, {
+          assistantId,
+          kind,
+          title: trimmedTitle,
+          brief: trimmedBrief,
+          agent,
+          repoPath: trimmedRepo || undefined,
+          requireChecks: kind === "coding" && requireChecks ? true : undefined,
+        }),
+      );
+      if (e) {
+        setFailure(e);
+        setSubmitting(false);
+      } else {
+        onClose();
+      }
+    } catch (err) {
+      setFailure(msg(err));
+      setSubmitting(false);
+    }
+  };
   return (
     <Sheet
       title="New task"
-      submit="Queue Task"
-      busy={!valid}
+      submit={submitting ? "Queueing…" : "Queue Task"}
+      busy={submitting || !valid}
       error={failure}
       onClose={onClose}
-      onSubmit={() => {
-        void act(() =>
-          assistants.createTask(rid(), {
-            assistantId,
-            kind,
-            title: title.trim(),
-            brief: brief.trim(),
-            agent,
-            repoPath: repoPath.trim() || undefined,
-            requireChecks: kind === "coding" && requireChecks ? true : undefined,
-          }),
-        ).then((e) => (e ? setFailure(e) : onClose()));
-      }}
+      onSubmit={() => void submit()}
     >
       <Field label="Title">
         <input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} />
