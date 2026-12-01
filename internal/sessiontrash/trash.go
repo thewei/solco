@@ -383,7 +383,14 @@ func (s *Store) summarize(item Item) history.SessionSummary {
 
 // nativeID derives the provider's native session id from the trashed file's
 // own name (entries keep the original base name), the way the scanner does.
+// Antigravity stores the session id in its parent directory path rather than
+// the transcript filename, so derive it from item.Original.
 func (s *Store) nativeID(item Item) (string, bool) {
+	if item.Agent == history.AgentAntigravity {
+		if id := history.AgyNativeID(item.Original); id != "" {
+			return id, true
+		}
+	}
 	stem := strings.TrimSuffix(filepath.Base(item.File), ".jsonl")
 	for _, root := range s.roots {
 		if root.Agent == item.Agent && root.NativeID != nil {

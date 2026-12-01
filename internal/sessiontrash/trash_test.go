@@ -562,3 +562,38 @@ func TestCopyThenRemoveIsTheCrossVolumeFallback(t *testing.T) {
 		t.Fatal("a refused copy touched a file")
 	}
 }
+
+func TestTrashAntigravitySummarizesFromOriginalPath(t *testing.T) {
+	f := newFixture(t)
+	convID := "agy-conv-777"
+	path := filepath.Join(f.home, ".gemini", "antigravity-cli", "brain", convID, ".system_generated", "logs", "transcript_full.jsonl")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	agyBody := `{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-01T10:00:00Z","content":"<USER_REQUEST>\nAudit the cache\n</USER_REQUEST>"}` + "\n" +
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-01T10:00:02Z","content":"All checked."}` + "\n"
+	if err := os.WriteFile(path, []byte(agyBody), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	meta := history.SessionMeta{
+		Key: string(history.AgentAntigravity) + ":" + convID, ID: convID, Agent: history.AgentAntigravity, FilePath: path,
+	}
+	if _, err := f.store.Trash(meta); err != nil {
+		t.Fatalf("Trash antigravity: %v", err)
+	}
+	items, err := f.store.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 {
+		t.Fatalf("List = %+v", items)
+	}
+	got := items[0].Summary.Meta
+	if got.ID != convID || got.Title != "Audit the cache" || got.MessageCount != 2 {
+		t.Fatalf("antigravity trashed summary = %+v, want ID=%q Title=%q MessageCount=2", got, convID, "Audit the cache")
+	}
+}

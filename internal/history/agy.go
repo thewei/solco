@@ -35,6 +35,13 @@ func agyTranscriptFile(brainRoot, conversationID string) string {
 	return filepath.Join(brainRoot, conversationID, ".system_generated", "logs", agyTranscriptName)
 }
 
+// AgyNativeID is the conversation id of a transcript path
+// (`…/brain/<id>/.system_generated/logs/transcript_full.jsonl` or `transcript.jsonl`), "" when the
+// path does not have that shape.
+func AgyNativeID(path string) string {
+	return agyNativeID(path)
+}
+
 // agyNativeID is the conversation id of a transcript path
 // (`…/brain/<id>/.system_generated/logs/transcript_full.jsonl` or `transcript.jsonl`), "" when the
 // path does not have that shape.

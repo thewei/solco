@@ -227,9 +227,10 @@ func TestScannerCommitsInListingOrderWhateverTheParseOrder(t *testing.T) {
 }
 
 // TestScannerParseFailureAbortsRoundWithoutCleanup pins that one unreadable
-// source fails the round and leaves the catalog uncleaned: a session whose
-// file is gone stays listed until a complete round can prove it is missing.
-func TestScannerParseFailureAbortsRoundWithoutCleanup(t *testing.T) {
+// TestScannerSkipsUnreadableSourceWithoutBlockingCleanup pins that one
+// unreadable or concurrently-vanished file does not abort the whole scan
+// round or block RemoveMissing for deleted sessions.
+func TestScannerSkipsUnreadableSourceWithoutBlockingCleanup(t *testing.T) {
 	sessions := filepath.Join(t.TempDir(), "sessions")
 	var paths []string
 	for i := 0; i < 3; i++ {
@@ -256,11 +257,15 @@ func TestScannerParseFailureAbortsRoundWithoutCleanup(t *testing.T) {
 		}
 		return parseByAgent(reference)
 	}
-	if _, err := scanner.Scan(context.Background()); err == nil || !strings.Contains(err.Error(), "unreadable source") {
-		t.Fatalf("round error = %v, want the parse failure", err)
+	res, err := scanner.Scan(context.Background())
+	if err != nil {
+		t.Fatalf("single unreadable file must not abort round: %v", err)
 	}
-	if rows := scanner.catalog.ListSessions(10); len(rows) != 3 {
-		t.Fatalf("a failed round must not clean the catalog: %+v", rows)
+	if res.Changed != 1 || res.Removed != 1 {
+		t.Fatalf("Scan result = %+v, want Changed=1 Removed=1", res)
+	}
+	if rows := scanner.catalog.ListSessions(10); len(rows) != 2 {
+		t.Fatalf("deleted session must be cleaned up despite one unreadable file: %+v", rows)
 	}
 }
 

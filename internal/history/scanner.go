@@ -2,7 +2,9 @@ package history
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -162,10 +164,13 @@ func (s *Scanner) scan(ctx context.Context, onBatch func()) (ScanResult, error) 
 			changed = append(changed, reference)
 		}
 	}
-	indexed, err := s.indexChanged(ctx, changed, onBatch)
+	indexed, vanished, err := s.indexChanged(ctx, changed, onBatch)
 	result.Changed = indexed
 	if err != nil {
 		return result, err
+	}
+	for _, path := range vanished {
+		delete(seen, path)
 	}
 	result.Removed = s.catalog.RemoveMissing(seen)
 	return result, nil
@@ -177,30 +182,34 @@ type indexedRow struct {
 	mtimeMS     int64
 	description string
 	ready       bool
+	skipped     bool
 }
 
 // indexChanged parses the changed sources on up to s.workers goroutines and
 // commits their rows in listing order, so the catalog ends up exactly as a
 // sequential round would leave it (of two files with the same session key the
-// later one wins, whichever parse finishes first). The first failure cancels
-// the rest of the round and is returned; the rows committed before it stay,
-// and the caller skips cleanup. onBatch fires after every scanBatchSize
+// later one wins, whichever parse finishes first). Individual damaged or
+// concurrently-vanished files are logged and skipped so one bad file cannot
+// stall indexing or block RemoveMissing; context cancellation still aborts
+// the round without cleanup. onBatch fires after every scanBatchSize
 // committed rows and once more for the tail, each time after the lock is
 // released and with the rows already queryable.
-func (s *Scanner) indexChanged(ctx context.Context, references []SessionFileRef, onBatch func()) (int, error) {
+func (s *Scanner) indexChanged(ctx context.Context, references []SessionFileRef, onBatch func()) (int, []string, error) {
 	if len(references) == 0 {
-		return 0, nil
+		return 0, nil, nil
 	}
 	round, cancel := context.WithCancel(ctx)
 	defer cancel()
 
 	var (
-		mu      sync.Mutex
-		rows    = make([]indexedRow, len(references))
-		next    int // first row not yet committed
-		unread  int // committed rows not yet announced to onBatch
-		failure error
-		wg      sync.WaitGroup
+		mu        sync.Mutex
+		rows      = make([]indexedRow, len(references))
+		next      int // first row not yet committed
+		committed int // rows actually put into the catalog
+		unread    int // committed rows not yet announced to onBatch
+		vanished  []string
+		failure   error
+		wg        sync.WaitGroup
 	)
 	jobs := make(chan int)
 	for range max(1, min(s.workers, len(references))) {
@@ -212,19 +221,40 @@ func (s *Scanner) indexChanged(ctx context.Context, references []SessionFileRef,
 				announce := false
 				mu.Lock()
 				switch {
-				case err != nil:
-					// A source that cannot be parsed fails the round, not the
-					// catalog: nothing is cleaned after it.
+				case err != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)):
 					if failure == nil {
 						failure = err
 						cancel()
 					}
+				case err != nil:
+					slog.Warn("skipping unreadable history source", "agent", string(references[i].Agent), "path", references[i].FilePath, "error", err)
+					if errors.Is(err, fs.ErrNotExist) {
+						vanished = append(vanished, references[i].FilePath)
+					}
+					if failure == nil {
+						rows[i] = indexedRow{ready: true, skipped: true}
+						for next < len(rows) && rows[next].ready {
+							if !rows[next].skipped {
+								s.catalog.Put(rows[next].meta, rows[next].mtimeMS, rows[next].description)
+								committed++
+								unread++
+							}
+							next++
+						}
+						if onBatch != nil && unread >= scanBatchSize {
+							unread = 0
+							announce = true
+						}
+					}
 				case failure == nil:
 					rows[i] = row
 					for next < len(rows) && rows[next].ready {
-						s.catalog.Put(rows[next].meta, rows[next].mtimeMS, rows[next].description)
+						if !rows[next].skipped {
+							s.catalog.Put(rows[next].meta, rows[next].mtimeMS, rows[next].description)
+							committed++
+							unread++
+						}
 						next++
-						unread++
 					}
 					// Only one worker wins each boundary; the observer itself
 					// runs unlocked, so it may query the catalog freely.
@@ -252,13 +282,13 @@ dispatch:
 	wg.Wait()
 
 	if failure != nil {
-		return next, failure
+		return committed, nil, failure
 	}
 	if onBatch != nil && unread > 0 && ctx.Err() == nil {
 		unread = 0
 		onBatch()
 	}
-	return next, ctx.Err()
+	return committed, vanished, ctx.Err()
 }
 
 // SummarizeSource reads one provider session file into its list-row summary
