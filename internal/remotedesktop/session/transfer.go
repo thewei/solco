@@ -55,6 +55,7 @@ type transfer struct {
 	acked    int64
 	endSeen  bool
 	finished bool
+	ended    bool
 	idle     *time.Timer
 
 	// down
@@ -225,29 +226,58 @@ func (s *Session) transferEnd(n protocol.TransferNote) {
 }
 
 func (s *Session) finishUpload(x *transfer) {
-	x.idle.Stop()
-	_ = x.file.Close()
-	media, ok := s.cap.(platform.ClipboardMedia)
-	if !ok {
-		s.failTransfer(x, protocol.TransferUnsupported)
+	s.xmu.Lock()
+	if x.ended {
+		s.xmu.Unlock()
+		if x.dir != "" {
+			_ = os.RemoveAll(x.dir)
+		}
 		return
 	}
+	idle := x.idle
+	x.idle = nil
+	file := x.file
+	x.file = nil
 	ctx, cancel := context.WithTimeout(s.ctx, 20*time.Second)
+	x.cancel = cancel
+	s.xmu.Unlock()
 	defer cancel()
+	if idle != nil {
+		idle.Stop()
+	}
+	if file != nil {
+		_ = file.Close()
+	}
+
+	media, ok := s.cap.(platform.ClipboardMedia)
+	if !ok {
+		if !s.failTransferOnce(x, protocol.TransferUnsupported) && x.dir != "" {
+			_ = os.RemoveAll(x.dir)
+		}
+		return
+	}
 	if err := media.SetClipboardMedia(ctx, x.kind, x.path); err != nil {
 		reason := protocol.TransferFailed
 		if errors.Is(err, platform.ErrBadContent) {
 			reason = protocol.TransferBadContent
 		}
-		s.failTransfer(x, reason)
+		if !s.failTransferOnce(x, reason) && x.dir != "" {
+			_ = os.RemoveAll(x.dir)
+		}
 		return
 	}
 	s.xmu.Lock()
-	if s.xfer == x {
-		s.xfer = nil
+	if !s.claimEndLocked(x) {
+		s.xmu.Unlock()
+		if x.dir != "" {
+			_ = os.RemoveAll(x.dir)
+		}
+		return
 	}
+	idle, cancelFn, file := detachTransferLocked(x)
 	s.xmu.Unlock()
-	if x.kind == protocol.TransferImage {
+	stopDetached(idle, cancelFn, file)
+	if x.kind == protocol.TransferImage && x.dir != "" {
 		_ = os.RemoveAll(x.dir) // the clipboard holds the picture itself; a file is pointed at and stays for the sweep
 	}
 	s.sendNote(protocol.TypeTransferDone, x.id, x.size, "")
@@ -404,14 +434,16 @@ func (s *Session) transferAck(n protocol.TransferNote) {
 func (s *Session) transferDone(n protocol.TransferNote) {
 	s.xmu.Lock()
 	x := s.xfer
-	if x == nil || x.up || x.id != n.ID {
+	if x == nil || x.up || x.id != n.ID || !s.claimEndLocked(x) {
 		s.xmu.Unlock()
 		return
 	}
-	s.xfer = nil
+	idle, cancel, file := detachTransferLocked(x)
 	s.xmu.Unlock()
-	s.stopTransfer(x)
-	_ = os.RemoveAll(x.dir)
+	stopDetached(idle, cancel, file)
+	if x.dir != "" {
+		_ = os.RemoveAll(x.dir)
+	}
 	s.notifyTransfer(x, "done")
 }
 
@@ -427,29 +459,52 @@ func (s *Session) transferCancel(n protocol.TransferNote) {
 
 // ---------------------------------------------------------------- ending one
 
-func (s *Session) stopTransfer(x *transfer) {
-	if x.idle != nil {
-		x.idle.Stop()
+// claimEndLocked transitions x to its one-shot ended state and detaches it from s.xfer.
+// Callers hold s.xmu. Returns false if x was already ended.
+func (s *Session) claimEndLocked(x *transfer) bool {
+	if x == nil || x.ended {
+		return false
 	}
-	if x.cancel != nil {
-		x.cancel()
+	x.ended = true
+	if s.xfer == x {
+		s.xfer = nil
 	}
-	if x.file != nil {
-		_ = x.file.Close()
+	return true
+}
+
+func detachTransferLocked(x *transfer) (idle *time.Timer, cancel context.CancelFunc, file *os.File) {
+	idle, x.idle = x.idle, nil
+	cancel, x.cancel = x.cancel, nil
+	file, x.file = x.file, nil
+	return idle, cancel, file
+}
+
+func stopDetached(idle *time.Timer, cancel context.CancelFunc, file *os.File) {
+	if idle != nil {
+		idle.Stop()
+	}
+	if cancel != nil {
+		cancel()
+	}
+	if file != nil {
+		_ = file.Close()
 	}
 }
 
 // dropTransfer ends x without a result for it (and tells the phone why when reason is not empty).
 func (s *Session) dropTransfer(x *transfer, reason string) {
 	s.xmu.Lock()
-	if s.xfer != x {
+	if s.xfer != x || !s.claimEndLocked(x) {
 		s.xmu.Unlock()
 		return
 	}
-	s.xfer = nil
+	inFinish := x.up && x.finished
+	idle, cancel, file := detachTransferLocked(x)
 	s.xmu.Unlock()
-	s.stopTransfer(x)
-	if x.dir != "" {
+	stopDetached(idle, cancel, file)
+	// When finishUpload is already running SetClipboardMedia, let it remove x.dir
+	// once SetClipboardMedia returns so the temp file is never deleted mid-read.
+	if !inFinish && x.dir != "" {
 		_ = os.RemoveAll(x.dir)
 	}
 	if reason != "" {
@@ -460,13 +515,19 @@ func (s *Session) dropTransfer(x *transfer, reason string) {
 
 func (s *Session) failTransfer(x *transfer, reason string) { s.failTransferWith(x, x.id, reason, true) }
 
-func (s *Session) failTransferWith(x *transfer, id, reason string, notify bool) {
+func (s *Session) failTransferOnce(x *transfer, reason string) bool {
+	return s.failTransferWith(x, x.id, reason, true)
+}
+
+func (s *Session) failTransferWith(x *transfer, id, reason string, notify bool) bool {
 	s.xmu.Lock()
-	if s.xfer == x {
-		s.xfer = nil
+	if !s.claimEndLocked(x) {
+		s.xmu.Unlock()
+		return false
 	}
+	idle, cancel, file := detachTransferLocked(x)
 	s.xmu.Unlock()
-	s.stopTransfer(x)
+	stopDetached(idle, cancel, file)
 	if x.dir != "" {
 		_ = os.RemoveAll(x.dir)
 	}
@@ -474,19 +535,23 @@ func (s *Session) failTransferWith(x *transfer, id, reason string, notify bool) 
 	if notify {
 		s.notifyTransfer(x, "failed")
 	}
+	return true
 }
 
 // closeTransfers runs in Close: what is in flight is dropped, and the images of this session go (a file stays for the sweep).
 func (s *Session) closeTransfers() {
 	s.xmu.Lock()
 	x := s.xfer
-	s.xfer = nil
-	s.xmu.Unlock()
-	if x != nil {
-		s.stopTransfer(x)
-		if x.dir != "" {
-			_ = os.RemoveAll(x.dir)
-		}
-		s.notifyTransfer(x, "failed")
+	if !s.claimEndLocked(x) {
+		s.xmu.Unlock()
+		return
 	}
+	inFinish := x.up && x.finished
+	idle, cancel, file := detachTransferLocked(x)
+	s.xmu.Unlock()
+	stopDetached(idle, cancel, file)
+	if !inFinish && x.dir != "" {
+		_ = os.RemoveAll(x.dir)
+	}
+	s.notifyTransfer(x, "failed")
 }
