@@ -8,11 +8,11 @@ import { WorkingLine } from "./dock";
 import { SubagentBlock, SubagentContext } from "./subagents";
 
 /**
- * One transcript row, shaped by designs/chat-view (A+B, chosen 2026-10-30):
+ * One transcript row, shaped by designs/chat-view (A+B, amended 2026-12-01):
  * the user speaks in a neutral bubble; the assistant is plain reading text
- * with no container; process (thinking + tool calls) folds into one summary
- * line per run that opens into typed ledger rows; a settled turn that edited
- * files ends in a changes card. Fenced blocks share one face: an SVG block
+ * with no container; thinking folds into its own summary line while tool calls
+ * render directly in the timeline in chronological order; a settled turn that
+ * edited files ends in a changes card. Fenced blocks share one face: an SVG block
  * previews its picture and a mermaid block renders a diagram, each with a
  * one-tap source view. Presentation only: every fact comes from the bridge
  * projection.
@@ -127,7 +127,7 @@ function AssistantRow({ turn, startMs, root, canReview, onReview, isLast, tap }:
   const idle =
     !!turn.live &&
     (segs.length === 0 ||
-      (lastSeg.kind === "run" && !runIsActive(lastSeg.items)) ||
+      (lastSeg.kind === "tools" && !lastSeg.items.some(isRunning)) ||
       (lastSeg.kind === "agents" && !lastSeg.ids.some((id) => byId.get(id)?.status === "running")));
   const showWorking = useDelayed(idle, 250, steps.length);
 
@@ -142,7 +142,16 @@ function AssistantRow({ turn, startMs, root, canReview, onReview, isLast, tap }:
     const from = boundary;
     boundary = seg.items[seg.items.length - 1].tsMs ?? boundary;
     const live = !!turn.live && index === segs.length - 1;
-    return <RunBlock key={seg.at} items={seg.items} boundary={from} live={live} root={root} />;
+    if (seg.kind === "thinking") {
+      return <ThinkingBlock key={seg.at} items={seg.items} boundary={from} live={live} />;
+    }
+    return (
+      <div key={seg.at} className="run">
+        {seg.items.map((step, i) => (
+          <ToolRow key={i} step={step} running={live && isRunning(step)} root={root} />
+        ))}
+      </div>
+    );
   });
 
   const changes = turn.changes ?? [];
@@ -189,18 +198,20 @@ function effectiveSteps(turn: Turn): Step[] {
   return steps;
 }
 
-type Seg =
+export type Seg =
   | { kind: "text"; step: Step; at: number }
   | { kind: "agents"; ids: string[]; at: number }
-  | { kind: "run"; items: Step[]; at: number };
+  | { kind: "thinking"; items: Step[]; at: number }
+  | { kind: "tools"; items: Step[]; at: number };
 
-/** Narration stays on its own; consecutive thinking/tool steps form one run.
- *  Tool calls that spawned sub-agents leave the run: all of a turn's agents
- *  gather into one block at the first spawn, so a running one is never folded
- *  away (unknown ids stay ordinary tool rows). */
-function segments(steps: Step[], known: ReadonlyMap<string, unknown>): Seg[] {
+/** Narration stays on its own; thinking folds by itself while tool calls stay
+ *  directly visible in chronological order (never swallowed by Thought).
+ *  Tool calls that spawned sub-agents gather into one block at the first spawn
+ *  (unknown ids stay ordinary tool rows). */
+export function segments(steps: Step[], known: ReadonlyMap<string, unknown>): Seg[] {
   const out: Seg[] = [];
-  let run: Extract<Seg, { kind: "run" }> | null = null;
+  let thinking: Extract<Seg, { kind: "thinking" }> | null = null;
+  let tools: Extract<Seg, { kind: "tools" }> | null = null;
   let agents: Extract<Seg, { kind: "agents" }> | null = null;
   steps.forEach((step, at) => {
     const spawned = step.kind === "tool" ? (step.subagentIds ?? []).filter((id) => known.has(id)) : [];
@@ -210,18 +221,30 @@ function segments(steps: Step[], known: ReadonlyMap<string, unknown>): Seg[] {
         out.push(agents);
       }
       for (const id of spawned) if (!agents.ids.includes(id)) agents.ids.push(id);
-      run = null;
+      thinking = null;
+      tools = null;
       return;
     }
-    if (step.kind === "thinking" || step.kind === "tool") {
-      if (!run) {
-        run = { kind: "run", items: [], at };
-        out.push(run);
+    if (step.kind === "thinking") {
+      tools = null;
+      if (!thinking) {
+        thinking = { kind: "thinking", items: [], at };
+        out.push(thinking);
       }
-      run.items.push(step);
+      thinking.items.push(step);
       return;
     }
-    run = null;
+    if (step.kind === "tool") {
+      thinking = null;
+      if (!tools) {
+        tools = { kind: "tools", items: [], at };
+        out.push(tools);
+      }
+      tools.items.push(step);
+      return;
+    }
+    thinking = null;
+    tools = null;
     out.push({ kind: "text", step, at });
   });
   return out;
@@ -233,59 +256,20 @@ function isRunning(step: Step): boolean {
   return step.kind === "tool" && !step.toolDone && !step.toolError;
 }
 
-/** A live run is "active" while its last step is thinking or any call (calls
- *  can run in parallel) has no result yet. */
-function runIsActive(items: Step[]): boolean {
-  return items[items.length - 1].kind === "thinking" || items.some(isRunning);
-}
+// ---- thinking (one summary line, opening into thinking blocks only) ----
 
-// ---- run (one summary line, opening into ledger rows) ----
-
-function RunBlock({
+function ThinkingBlock({
   items,
   boundary,
   live,
-  root,
 }: {
   items: Step[];
   boundary?: number;
   live: boolean;
-  root?: string;
 }) {
   const [toggled, setToggled] = useState<boolean | null>(null);
-  const tools = items.filter((step) => step.kind === "tool");
-  const thinks = items.filter((step) => step.kind === "thinking");
-
-  // One lone call is just its row; the fold starts at thinking or two calls.
-  if (thinks.length === 0 && tools.length === 1) {
-    return (
-      <div className="run">
-        <ToolRow step={tools[0]} running={live && isRunning(tools[0])} root={root} />
-      </div>
-    );
-  }
-
-  const last = items[items.length - 1];
-  const thinkingLive = live && last.kind === "thinking";
-  const toolRunning = live && tools.some(isRunning);
   const open = toggled ?? live;
   const seconds = thoughtSeconds(items, boundary);
-  const failed = tools.filter((step) => step.toolError).length;
-
-  const parts: React.ReactNode[] = [];
-  if (thinks.length > 0) {
-    parts.push(
-      thinkingLive ? (
-        <span key="think" className="shim">Thinking…</span>
-      ) : (
-        <span key="think" className="v">{seconds ? `Thought for ${fmtDuration(seconds)}` : "Thought"}</span>
-      ),
-    );
-  }
-  if (tools.length > 0) {
-    if (parts.length > 0) parts.push(<span key="dot" className="o"> · </span>);
-    parts.push(<Summary key="sum" tools={tools} live={toolRunning} />);
-  }
 
   return (
     <div className={`run${open ? " open" : ""}`}>
@@ -295,25 +279,21 @@ function RunBlock({
         aria-expanded={open}
         onClick={() => setToggled(!open)}
       >
-        {thinkingLive || toolRunning ? <span className="spin" /> : null}
-        <span>{parts}</span>
-        {failed > 0 ? <span className="failed">{failed} failed</span> : null}
+        {live ? <span className="spin" /> : null}
+        <span>
+          {live ? (
+            <span className="shim">Thinking…</span>
+          ) : (
+            <span className="v">{seconds ? `Thought for ${fmtDuration(seconds)}` : "Thought"}</span>
+          )}
+        </span>
         <span className="chev"><Icon name="chev" size={13} /></span>
       </button>
       {open ? (
         <div className="runbody">
-          {items.map((step, index) =>
-            step.kind === "thinking" ? (
-              <div key={index} className="think">{step.text}</div>
-            ) : (
-              <ToolRow
-                key={index}
-                step={step}
-                running={live && isRunning(step)}
-                root={root}
-              />
-            ),
-          )}
+          {items.map((step, index) => (
+            <div key={index} className="think">{step.text}</div>
+          ))}
         </div>
       ) : null}
     </div>
@@ -335,48 +315,6 @@ function thoughtSeconds(items: Step[], boundary?: number): number | undefined {
   return rounded >= 1 ? rounded : undefined;
 }
 
-function Summary({ tools, live }: { tools: Step[]; live: boolean }) {
-  const parts = summaryParts(tools, live);
-  return (
-    <>
-      {parts.map(([verb, object], index) => (
-        <React.Fragment key={verb}>
-          {index > 0 ? <span className="o">, </span> : null}
-          <span className={live ? "shim" : index === 0 ? "v" : "o"}>{index === 0 ? verb : verb.toLowerCase()}</span>{" "}
-          <span className="o">{object}</span>
-        </React.Fragment>
-      ))}
-    </>
-  );
-}
-
-function summaryParts(tools: Step[], live: boolean): [string, string][] {
-  const count = new Map<Category, number>();
-  const edited = new Set<string>();
-  for (const step of tools) {
-    const cat = toolCategory(step.toolName ?? "");
-    count.set(cat, (count.get(cat) ?? 0) + 1);
-    if (cat === "edit") edited.add(step.toolInput || `#${edited.size}`);
-  }
-  const n = (cat: Category) => count.get(cat) ?? 0;
-  const plural = (c: number, word: string) => `${c} ${word}${c === 1 ? "" : word.endsWith("ch") ? "es" : "s"}`;
-  const out: [string, string][] = [];
-  const explored = n("read") + n("search");
-  if (explored > 0) {
-    const bits: string[] = [];
-    if (n("read")) bits.push(plural(n("read"), "file"));
-    if (n("search")) bits.push(plural(n("search"), "search"));
-    out.push([live ? "Exploring" : "Explored", bits.join(", ")]);
-  }
-  if (n("edit")) out.push([live ? "Editing" : "Edited", plural(edited.size, "file")]);
-  if (n("command")) out.push([live ? "Running" : "Ran", plural(n("command"), "command")]);
-  if (n("web")) out.push([live ? "Fetching" : "Fetched", plural(n("web"), "page")]);
-  if (n("agent")) out.push([live ? "Delegating" : "Delegated", plural(n("agent"), "task")]);
-  if (n("plan")) out.push([live ? "Updating" : "Updated", "tasks"]);
-  if (n("step")) out.push([live ? "Using" : "Used", plural(n("step"), "other tool")]);
-  return out;
-}
-
 // ---- tool rows ----
 
 export type Category = "plan" | "agent" | "web" | "edit" | "read" | "search" | "command" | "step";
@@ -385,11 +323,12 @@ export type Category = "plan" | "agent" | "web" | "edit" | "read" | "search" | "
 // agent and web names are checked first so "TodoWrite" is not an edit and
 // "web_search" is not a code search.
 export function toolCategory(name: string): Category {
-  if (/todo|plan/i.test(name)) return "plan";
+  if (/todo|plan|update_steps/i.test(name)) return "plan";
   // Codex's wait/close/resume_agent only manage an agent already delegated.
   if (/^(wait|close|resume)_agent$/i.test(name)) return "step";
-  // Antigravity's manage_task reads or stops a background command, it does not delegate.
-  if (/^manage_task$/i.test(name)) return "step";
+  // Antigravity's manage_task / define_subagent / manage_subagents manage tasks or definitions rather than delegating.
+  if (/^(manage_task|define_subagent|manage_subagents)$/i.test(name)) return "step";
+  if (/^(swarm|run_workflow)$/i.test(name)) return "agent";
   if (/task|agent|dispatch|spawn/i.test(name)) return "agent";
   if (/web|fetch|http|browse/i.test(name)) return "web";
   if (/edit|write|patch|apply|replace|delete/i.test(name)) return "edit";
