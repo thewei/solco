@@ -22,7 +22,7 @@ import (
 
 /**
  * [INPUT]: Antigravity 自己保存的 Google OAuth 登录（~/.gemini/jetski-standalone-oauth-token 或旧版 antigravity-cli/antigravity-oauth-token，其次 Keychain gemini/antigravity）；调用方给出的“已允许读取该登录”开关
- * [OUTPUT]: NewAntigravity（云端优先、本机 language server 兜底的 Fetcher）、antigravityCloud（oauth2.googleapis.com / agy CLI 刷新 + cloudcode-pa.googleapis.com retrieveUserQuotaSummary/fetchAvailableModels/loadCodeAssist）、parseAntigravityQuota/parseAntigravityModels 纯函数
+ * [OUTPUT]: NewAntigravity（云端优先、本机 language server 兜底的 Fetcher）、antigravityCloud（oauth2.googleapis.com / agy CLI 刷新 + daily-cloudcode-pa.googleapis.com retrieveUserQuotaSummary/fetchAvailableModels/loadCodeAssist）、parseAntigravityQuota/parseAntigravityModels 纯函数
  * [POS]: App 未运行也能读额度；只读他人登录（用户 2026-10-30 在知悉 Google 条款风险后选定为默认来源，且须在 Usage 里逐次明确同意）；令牌只在内存、刷新后的令牌不写回、日志只含状态；Google 官方不支持第三方使用此接口，接口或客户端密钥一旦被轮换，仅 Antigravity 一家失效并退回本机 server
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -31,8 +31,8 @@ const (
 	agyTokenURL     = "https://oauth2.googleapis.com/token"
 	agyQuotaURL     = "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary"
 	agyQuotaURLProd = "https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary"
-	agyModelsURL    = "https://cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels"
-	agyLoadURL      = "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist"
+	agyModelsURL    = "https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels"
+	agyLoadURL      = "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist"
 	agyKeychainSvc  = "gemini"
 	agyKeychainAcct = "antigravity"
 	agyKeyringB64   = "go-keyring-base64:"
@@ -67,7 +67,7 @@ func newAntigravityCloud() *antigravityCloud {
 	c := &antigravityCloud{
 		client:    newHTTPClient(),
 		tokenURL:  agyTokenURL,
-		quotaURLs: []string{agyQuotaURLProd, agyQuotaURL},
+		quotaURLs: []string{agyQuotaURL, agyQuotaURLProd},
 		modelsURL: agyModelsURL,
 		loadURL:   agyLoadURL,
 		files: []string{
@@ -314,7 +314,13 @@ func parseAntigravityModels(b agyModelsBody) []Window {
 	for k := range b.Models {
 		keys = append(keys, k)
 	}
-	sort.Strings(keys)
+	sort.Slice(keys, func(i, j int) bool {
+		di, dj := b.Models[keys[i]].DisplayName, b.Models[keys[j]].DisplayName
+		if di != dj {
+			return di < dj
+		}
+		return keys[i] < keys[j]
+	})
 	type group struct {
 		w     Window
 		count int
