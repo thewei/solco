@@ -306,22 +306,23 @@
 .as-reason {
   margin: 0;
   font-size: 12px;
-  color: var(--amber, var(--text));
+  color: var(--warning);
 }
 
 .as-reason.failed_start {
-  color: var(--red, var(--text));
+  color: var(--danger);
 }
 
 /* ---- chat-first layout (designs/assistants-chat-first) ---- */
 
 .as-head {
-  height: 48px;
+  min-height: 48px;
   flex: none;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 0 16px;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  padding: 6px 16px;
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -329,6 +330,10 @@
   margin: 0;
   font-size: 14px;
   font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .as-grow {
@@ -868,6 +873,12 @@
 .gc-bubble-wrap:hover .gc-reply,
 .gc-reply:focus-visible {
   opacity: 1;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .gc-reply {
+    opacity: 1;
+  }
 }
 
 .gc-deliv {
