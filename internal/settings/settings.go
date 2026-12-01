@@ -4,6 +4,8 @@ package settings
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -517,8 +519,47 @@ type MemoryStore struct {
 	settings Settings
 }
 
+func cloneBoolPtr(p *bool) *bool {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+// Clone returns a deep copy of Settings so concurrent readers and failed
+// updates never share or mutate maps, slices, or pointer fields.
+func (s Settings) Clone() Settings {
+	out := s
+	if s.Workbench.PinnedPanes != nil {
+		out.Workbench.PinnedPanes = make(map[string][]string, len(s.Workbench.PinnedPanes))
+		for k, v := range s.Workbench.PinnedPanes {
+			out.Workbench.PinnedPanes[k] = slices.Clone(v)
+		}
+	}
+	out.Session.PaneSurfaces = maps.Clone(s.Session.PaneSurfaces)
+	out.Session.ExpandedProjects = slices.Clone(s.Session.ExpandedProjects)
+	out.Session.ExpandedTabs = slices.Clone(s.Session.ExpandedTabs)
+	out.Session.FoldedBoards = slices.Clone(s.Session.FoldedBoards)
+	out.Session.FoldedAgents = slices.Clone(s.Session.FoldedAgents)
+	out.Session.RecentHosts = slices.Clone(s.Session.RecentHosts)
+	out.Session.RecentLaunchKinds = slices.Clone(s.Session.RecentLaunchKinds)
+	out.Session.HookSessions = maps.Clone(s.Session.HookSessions)
+	out.Session.ScriptPanes = maps.Clone(s.Session.ScriptPanes)
+	out.Session.SessionOrder = slices.Clone(s.Session.SessionOrder)
+	out.Usage.Enabled = maps.Clone(s.Usage.Enabled)
+	out.Usage.SignInAllowed = maps.Clone(s.Usage.SignInAllowed)
+	out.Remote.Enabled = cloneBoolPtr(s.Remote.Enabled)
+	out.RemoteDesktop.Trusted = slices.Clone(s.RemoteDesktop.Trusted)
+	out.RemoteDesktop.IsolatedStage = cloneBoolPtr(s.RemoteDesktop.IsolatedStage)
+	out.RemoteDesktop.TextSteps = maps.Clone(s.RemoteDesktop.TextSteps)
+	out.Agents.Enabled = maps.Clone(s.Agents.Enabled)
+	out.Notifications.Channels = slices.Clone(s.Notifications.Channels)
+	return out
+}
+
 func NewMemoryStore(initial Settings) *MemoryStore {
-	return &MemoryStore{settings: initial}
+	return &MemoryStore{settings: initial.Clone()}
 }
 
 func (s *MemoryStore) Load(ctx context.Context) (Settings, error) {
@@ -527,7 +568,7 @@ func (s *MemoryStore) Load(ctx context.Context) (Settings, error) {
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.settings, nil
+	return s.settings.Clone(), nil
 }
 
 func (s *MemoryStore) Save(ctx context.Context, value Settings) error {
@@ -535,7 +576,7 @@ func (s *MemoryStore) Save(ctx context.Context, value Settings) error {
 		return err
 	}
 	s.mu.Lock()
-	s.settings = value
+	s.settings = value.Clone()
 	s.mu.Unlock()
 	return nil
 }

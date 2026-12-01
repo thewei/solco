@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sync"
 	"testing"
 
 	"github.com/thewei/solco/internal/settings"
@@ -146,4 +147,64 @@ func TestValidateSettings(t *testing.T) {
 			t.Fatalf("valid opacity %v failed validation: %v", validOpacity, err)
 		}
 	}
+}
+
+func TestSettingsServiceDeepCopyRollbackAndConcurrency(t *testing.T) {
+	init := settings.Default()
+	init.Agents.Enabled = map[string]bool{"codex": false}
+	init.RemoteDesktop.TextSteps = map[string]int{"com.apple.Terminal": 2}
+	init.Notifications.Channels = []settings.NotificationChannel{{ID: "c1", Name: "Hook", Enabled: true}}
+	flag := true
+	init.RemoteDesktop.IsolatedStage = &flag
+
+	service := NewSettingsService(settings.NewMemoryStore(init))
+
+	// A failed validation must roll back mutations to maps, slices, and pointers.
+	if _, err := service.Update(context.Background(), func(v *settings.Settings) error {
+		v.Agents.Enabled["claude"] = false
+		v.RemoteDesktop.TextSteps["com.apple.Terminal"] = 6
+		v.Notifications.Channels[0].Enabled = false
+		*v.RemoteDesktop.IsolatedStage = false
+		v.Terminal.FontSize = 99 // invalid
+		return nil
+	}); err == nil {
+		t.Fatal("expected validation failure")
+	}
+
+	cur := service.Current()
+	if !cur.Agents.IsEnabled("claude") {
+		t.Fatal("failed update leaked Agents.Enabled mutation")
+	}
+	if cur.RemoteDesktop.TextSteps["com.apple.Terminal"] != 2 {
+		t.Fatalf("failed update leaked TextSteps mutation: %d", cur.RemoteDesktop.TextSteps["com.apple.Terminal"])
+	}
+	if !cur.Notifications.Channels[0].Enabled {
+		t.Fatal("failed update leaked Notifications.Channels mutation")
+	}
+	if !cur.RemoteDesktop.StageIsolated() {
+		t.Fatal("failed update leaked IsolatedStage pointer mutation")
+	}
+
+	// Concurrent reads of Current() snapshots while Update() mutates maps must not race.
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 200; i++ {
+			snap := service.Current()
+			_ = snap.Agents.Enabled["codex"]
+			_ = snap.RemoteDesktop.TextSteps["com.apple.Terminal"]
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 200; i++ {
+			_, _ = service.Update(context.Background(), func(v *settings.Settings) error {
+				v.Agents.Enabled["codex"] = i%2 == 0
+				v.RemoteDesktop.TextSteps["com.apple.Terminal"] = i % 8
+				return nil
+			})
+		}
+	}()
+	wg.Wait()
 }

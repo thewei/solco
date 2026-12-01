@@ -35,7 +35,7 @@ func NewSettingsService(store settings.Store) *SettingsService {
 			value = settings.Default()
 		}
 	}
-	svc := &SettingsService{store: store, value: value, loadErr: err}
+	svc := &SettingsService{store: store, value: value.Clone(), loadErr: err}
 	// The first-run guide runs only on a machine that never had settings:
 	// a file-backed store whose file is absent at construction.
 	if p, ok := store.(freshStorePath); ok {
@@ -68,7 +68,7 @@ func (s *SettingsService) FreshInstall() bool {
 func (s *SettingsService) Current() settings.Settings {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.value
+	return s.value.Clone()
 }
 
 // Update applies mutate to a copy of the current settings, validates the
@@ -78,21 +78,21 @@ func (s *SettingsService) Update(ctx context.Context, mutate func(*settings.Sett
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	next := s.value
 	if mutate == nil {
-		return s.value, nil
+		return s.value.Clone(), nil
 	}
+	next := s.value.Clone()
 	if err := mutate(&next); err != nil {
-		return s.value, fmt.Errorf("apply settings update: %w", err)
+		return s.value.Clone(), fmt.Errorf("apply settings update: %w", err)
 	}
 	if err := ValidateSettings(&next); err != nil {
-		return s.value, fmt.Errorf("validate settings update: %w", err)
+		return s.value.Clone(), fmt.Errorf("validate settings update: %w", err)
 	}
 	if err := s.store.Save(ctx, next); err != nil {
-		return s.value, fmt.Errorf("persist settings update: %w", err)
+		return s.value.Clone(), fmt.Errorf("persist settings update: %w", err)
 	}
 	s.value = next
-	return s.value, nil
+	return s.value.Clone(), nil
 }
 
 // WindowStateKey returns the MyGo window-state key used for launch
