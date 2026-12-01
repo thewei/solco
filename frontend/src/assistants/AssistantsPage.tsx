@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { App, type LocalCommand, type OfflineChat } from "../App";
+import { useModalDialog } from "../dialog";
 import { Icon } from "../icons";
 import {
   assistants,
@@ -1095,19 +1096,17 @@ function ago(ms: number): string {
 
 /** A sheet: a title, fields, Cancel + submit. Esc and the backdrop close it. */
 function Sheet({ title, submit, busy, error, onClose, onSubmit, children }: { title: string; submit: string; busy: boolean; error?: string; onClose: () => void; onSubmit: () => void; children: ReactNode }) {
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    document.addEventListener("keydown", key);
-    return () => document.removeEventListener("keydown", key);
-  }, [onClose]);
+  const dialogRef = useRef<HTMLFormElement>(null);
+  const titleId = useId();
+  useModalDialog(dialogRef, onClose);
   const go = (e: FormEvent) => {
     e.preventDefault();
     onSubmit();
   };
   return (
     <div className="as-scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <form className="as-sheet" onSubmit={go}>
-        <h2>{title}</h2>
+      <form ref={dialogRef} className="as-sheet" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} onSubmit={go}>
+        <h2 id={titleId}>{title}</h2>
         {children}
         {error ? (
           <p className="as-sheet-error" role="alert">

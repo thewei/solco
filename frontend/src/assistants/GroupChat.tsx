@@ -1,5 +1,6 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { assistants, type AssistantsView, type GroupFeed, type GroupMember, type GroupMessage, type GroupTaskCard } from "../mygo";
+import { useModalDialog } from "../dialog";
 import { Markdown } from "../turn";
 import { Icon } from "../icons";
 import { resolveMentions } from "./mentions";
@@ -665,21 +666,24 @@ export function NewGroup({ view, onClose, onCreated }: { view: AssistantsView; o
 }
 
 function Dialog({ title, submit, busy, error, onClose, onSubmit, children }: { title: string; submit: string; busy: boolean; error?: string; onClose: () => void; onSubmit: () => void; children: ReactNode }) {
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    document.addEventListener("keydown", key);
-    return () => document.removeEventListener("keydown", key);
-  }, [onClose]);
+  const dialogRef = useRef<HTMLFormElement>(null);
+  const titleId = useId();
+  useModalDialog(dialogRef, onClose);
   return (
     <div className="as-scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <form
+        ref={dialogRef}
         className="as-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
         onSubmit={(e) => {
           e.preventDefault();
           onSubmit();
         }}
       >
-        <h2>{title}</h2>
+        <h2 id={titleId}>{title}</h2>
         {children}
         {error ? (
           <p className="as-sheet-error" role="alert">

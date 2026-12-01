@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Icon } from "../icons";
+import { useModalDialog } from "../dialog";
 import { feedback } from "../mygo";
 
 /**
@@ -24,12 +25,9 @@ export function TidyDialog(props: { keep: number; onClose: () => void; onChanged
   const [count, setCount] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [kept, setKept] = useState(keep);
+  const dialogRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  useModalDialog(dialogRef, onClose);
 
   useEffect(() => {
     let live = true;
@@ -63,7 +61,7 @@ export function TidyDialog(props: { keep: number; onClose: () => void; onChanged
 
   return (
     <div className="fb-scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="fb-dialog" role="dialog" aria-modal="true" aria-label="Clean up threads">
+      <div ref={dialogRef} className="fb-dialog" role="dialog" aria-modal="true" aria-label="Clean up threads" tabIndex={-1}>
         <header className="fb-dh">
           <div className="fb-dt">Clean up threads</div>
           <button className="fb-x" aria-label="Close" onClick={onClose}>
