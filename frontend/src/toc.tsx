@@ -133,7 +133,16 @@ export function TocRail({
 
   const shown = hover ? entries[hover.at] : null;
   return (
-    <nav className="toc" aria-label="Conversation outline" onMouseLeave={() => setHover(null)}>
+    <nav
+      className="toc"
+      aria-label="Conversation outline"
+      onMouseLeave={() => setHover(null)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          setHover(null);
+        }
+      }}
+    >
       {groups.map((group, index) => {
         const head = group[0];
         return (

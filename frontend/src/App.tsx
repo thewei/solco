@@ -1399,13 +1399,32 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
     const index = keys.indexOf(anchor.key);
     if (index < 0 || index === anchor.index) return; // the page has not landed yet
     let frames = 0;
+    let rafId = 0;
+    let cancelled = false;
+    const abortAnchor = () => {
+      cancelled = true;
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      anchorRef.current = null;
+    };
+    log.addEventListener("wheel", abortAnchor, { passive: true });
+    log.addEventListener("touchstart", abortAnchor, { passive: true });
     const settle = () => {
+      if (cancelled || !anchorRef.current) return;
       const at = list.top(index);
       if (at !== null) log.scrollTop = at - anchor.offset;
-      if (++frames < 8) requestAnimationFrame(settle);
+      if (++frames < 8) rafId = requestAnimationFrame(settle);
       else anchorRef.current = null;
     };
     settle();
+    return () => {
+      cancelled = true;
+      if (rafId) cancelAnimationFrame(rafId);
+      log.removeEventListener("wheel", abortAnchor);
+      log.removeEventListener("touchstart", abortAnchor);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [keys]);
   // The windowed list starts below the "Earlier messages" button.
