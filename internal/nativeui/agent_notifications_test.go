@@ -89,6 +89,25 @@ func TestRouteAgentNotificationRoutesToChatWhenPreferred(t *testing.T) {
 	}
 }
 
+func TestRouteAgentNotificationFromPlainShellKeepsChatPreference(t *testing.T) {
+	shell := workbenchTestShell(t)
+	// Currently focused on a plain shell pane (no agent card on selected pane).
+	shell.selectedPaneID = "p-plain-shell"
+	shell.rememberPaneSurface("p2", WorkspaceSurfaceChat)
+
+	shell.routeAgentNotification(agentNotificationID("default", "term-2"))
+
+	if shell.selectedPaneID != "p2" {
+		t.Fatalf("click must land on the agent's pane, got %q", shell.selectedPaneID)
+	}
+	if shell.surface.current() != WorkspaceSurfaceChat {
+		t.Fatalf("notification for chat-preferring agent from plain shell must open Chat, got %v", shell.surface.current())
+	}
+	if !shell.panePrefersChat("p2") {
+		t.Fatal("notification routing must not overwrite the agent's chat preference")
+	}
+}
+
 func TestRouteAgentNotificationStaleAgentFailsClosed(t *testing.T) {
 	shell := workbenchTestShell(t)
 	shell.router.Replace("/settings")

@@ -89,7 +89,7 @@ func (s *Shell) routeAgentNotification(id string) {
 	}
 	for _, card := range s.workbenchCards() {
 		if card.Key == key {
-			if s.panePrefersChat(card.PaneID) && s.workspaceChatAvailable() {
+			if s.panePrefersChat(card.PaneID) {
 				s.openChat(card)
 			} else {
 				s.openAgentTerminal(card)
