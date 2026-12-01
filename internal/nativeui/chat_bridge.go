@@ -11,8 +11,10 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/thewei/solco-gitkit/gitworkbench"
 	"github.com/thewei/solco/internal/agent"
+	"github.com/thewei/solco/internal/app"
 	"github.com/thewei/solco/internal/chatsession"
 	"github.com/thewei/solco/internal/conversation"
+	"github.com/thewei/solco/internal/herdr"
 	"github.com/thewei/solco/internal/history"
 	"github.com/thewei/solco/internal/settings"
 )
@@ -198,9 +200,51 @@ func (b *ChatBridge) Snapshot(ctx context.Context) (ChatBridgeState, error) {
 // returned projection carries the outcome line; the page keeps its draft
 // whenever one is set (uncertain deliveries never look like clean sends).
 func (b *ChatBridge) Send(ctx context.Context, text string) (ChatBridgeState, error) {
-	var state ChatBridgeState
+	text = strings.TrimSpace(text)
+	var (
+		state      ChatBridgeState
+		launch     *app.LaunchService
+		instance   string
+		paneID     string
+		needPrompt bool
+	)
 	b.shell.callOnWindow(func() {
-		state = b.shell.sendChatText(text)
+		if text == "" || b.shell.launch == nil || b.shell.activeInstance == "" || b.shell.chatPaneID == "" {
+			state = b.shell.chatBridgeState()
+			return
+		}
+		switch b.shell.chatDispositionNow() {
+		case conversation.DispositionSentNow:
+			launch = b.shell.launch
+			instance = b.shell.activeInstance
+			paneID = b.shell.chatPaneID
+			needPrompt = true
+		case conversation.DispositionQueuedAfterTurn:
+			b.shell.enqueueChatFollowUp(text)
+			b.shell.publishChatBridge()
+			state = b.shell.chatBridgeState()
+		default:
+			b.shell.chatOutcome = "This agent needs the terminal; prompts stay disabled."
+			b.shell.publishChatBridge()
+			state = b.shell.chatBridgeState()
+		}
+	})
+	if !needPrompt {
+		return state, nil
+	}
+	promptCtx, cancel := context.WithTimeout(ctx, chatPromptTimeout)
+	defer cancel()
+	requestID := fmt.Sprintf("chat-%s-%d", paneID, time.Now().UnixNano())
+	err := launch.PromptLiveAgent(promptCtx, instance, paneID, text)
+	b.shell.callOnWindow(func() {
+		if b.shell.activeInstance == instance && b.shell.chatPaneID == paneID {
+			b.shell.chatAfterPrompt(requestID, text, conversation.DispositionSentNow, err)
+			if err == nil {
+				b.shell.afterChatSend(text)
+			}
+			b.shell.publishChatBridge()
+		}
+		state = b.shell.chatBridgeState()
 	})
 	return state, nil
 }
@@ -223,6 +267,8 @@ const chatInterruptClearSettle = 200 * time.Millisecond
 func (b *ChatBridge) InterruptAndSend(ctx context.Context, text string) (ChatBridgeState, error) {
 	text = strings.TrimSpace(text)
 	var instance, paneID string
+	var launch *app.LaunchService
+	var rt *herdr.Manager
 	var interrupt, blocked bool
 	var guardErr error
 	b.shell.callOnWindow(func() {
@@ -231,6 +277,7 @@ func (b *ChatBridge) InterruptAndSend(ctx context.Context, text string) (ChatBri
 			return
 		}
 		instance, paneID = b.shell.activeInstance, b.shell.chatPaneID
+		launch, rt = b.shell.launch, b.shell.runtime
 		switch b.shell.chatDispositionNow() {
 		case conversation.DispositionSentNow:
 			interrupt = false
@@ -247,7 +294,10 @@ func (b *ChatBridge) InterruptAndSend(ctx context.Context, text string) (ChatBri
 		return b.shell.chatBridgeStateOnWindow(), errors.New("this agent needs the terminal")
 	}
 	if interrupt {
-		if err := b.shell.runtime.SendAgentKeys(ctx, instance, paneID, []string{"esc"}); err != nil {
+		if rt == nil {
+			return b.shell.chatBridgeStateOnWindow(), errors.New("interrupt failed: runtime unavailable")
+		}
+		if err := rt.SendAgentKeys(ctx, instance, paneID, []string{"esc"}); err != nil {
 			return b.shell.chatBridgeStateOnWindow(), fmt.Errorf("interrupt failed: %w", err)
 		}
 		select {
@@ -259,7 +309,7 @@ func (b *ChatBridge) InterruptAndSend(ctx context.Context, text string) (ChatBri
 		// without clearing the line, the pasted prompt would append to that
 		// stale text and submit both. One control-C clears a non-empty line
 		// and is a harmless no-op arm on an empty one (never sent twice).
-		if err := b.shell.runtime.SendAgentKeys(ctx, instance, paneID, []string{"ctrl+c"}); err != nil {
+		if err := rt.SendAgentKeys(ctx, instance, paneID, []string{"ctrl+c"}); err != nil {
 			return b.shell.chatBridgeStateOnWindow(), fmt.Errorf("interrupt failed: %w", err)
 		}
 		select {
@@ -268,11 +318,19 @@ func (b *ChatBridge) InterruptAndSend(ctx context.Context, text string) (ChatBri
 		case <-time.After(chatInterruptClearSettle):
 		}
 	}
+	promptCtx, cancel := context.WithTimeout(ctx, chatPromptTimeout)
+	defer cancel()
+	requestID := fmt.Sprintf("chat-%s-%d", paneID, time.Now().UnixNano())
+	err := launch.PromptLiveAgent(promptCtx, instance, paneID, text)
 	var state ChatBridgeState
 	b.shell.callOnWindow(func() {
-		requestID := fmt.Sprintf("chat-%s-%d", paneID, time.Now().UnixNano())
-		err := b.shell.launch.PromptLiveAgent(ctx, instance, paneID, text)
-		b.shell.chatAfterPrompt(requestID, text, conversation.DispositionSentNow, err)
+		if b.shell.activeInstance == instance && b.shell.chatPaneID == paneID {
+			b.shell.chatAfterPrompt(requestID, text, conversation.DispositionSentNow, err)
+			if err == nil {
+				b.shell.afterChatSend(text)
+			}
+			b.shell.publishChatBridge()
+		}
 		state = b.shell.chatBridgeState()
 	})
 	return state, nil

@@ -241,11 +241,14 @@ func (s *Shell) sendChatPrompt() {
 	s.sendChatText(s.chatDraft)
 }
 
+// chatPromptTimeout bounds PromptLiveAgent RPCs so a stalled remote SSH
+// session never hangs the chat bridge or background worker indefinitely.
+const chatPromptTimeout = 15 * time.Second
+
 // sendChatText routes one prompt through the disposition decided from live
 // sendability at commit time: SentNow delivers via the canonical
-// agent.prompt transaction; MidTurn queues; NeedsTerminal/unknown are
-// refused. Shared by the native composer and the WebView chat bridge; it
-// returns the projection after the attempt.
+// agent.prompt transaction off the UI lane; MidTurn queues; NeedsTerminal/unknown
+// are refused.
 func (s *Shell) sendChatText(text string) ChatBridgeState {
 	text = strings.TrimSpace(text)
 	if text == "" || s.launch == nil || s.activeInstance == "" || s.chatPaneID == "" {
@@ -254,12 +257,25 @@ func (s *Shell) sendChatText(text string) ChatBridgeState {
 	disposition := s.chatDispositionNow()
 	switch disposition {
 	case conversation.DispositionSentNow:
-		requestID := fmt.Sprintf("chat-%s-%d", s.chatPaneID, time.Now().UnixNano())
-		err := s.launch.PromptLiveAgent(context.Background(), s.activeInstance, s.chatPaneID, text)
-		s.chatAfterPrompt(requestID, text, disposition, err)
-		if err == nil {
-			s.afterChatSend(text)
-		}
+		launch := s.launch
+		instance := s.activeInstance
+		paneID := s.chatPaneID
+		requestID := fmt.Sprintf("chat-%s-%d", paneID, time.Now().UnixNano())
+		s.dispatch(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), chatPromptTimeout)
+			defer cancel()
+			err := launch.PromptLiveAgent(ctx, instance, paneID, text)
+			s.applyOnWindow(func() {
+				if s.activeInstance != instance || s.chatPaneID != paneID {
+					return
+				}
+				s.chatAfterPrompt(requestID, text, disposition, err)
+				if err == nil {
+					s.afterChatSend(text)
+				}
+				s.publishChatBridge()
+			})
+		})
 	case conversation.DispositionQueuedAfterTurn:
 		s.enqueueChatFollowUp(text)
 	default:
