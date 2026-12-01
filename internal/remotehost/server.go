@@ -445,6 +445,7 @@ func (s *Server) serveListeners(bound []boundListener, cfg Config) error {
 // the Settings status assume the listener is up. A broken relay config or
 // secret leaves the Host serving and just puts the relay in the error state.
 func (s *Server) startRelay() {
+	s.stopRelay()
 	rc := s.relayConfig()
 	if !rc.Enabled {
 		return

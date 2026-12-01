@@ -336,6 +336,9 @@ func (s *Server) handleChatStream(w http.ResponseWriter, r *http.Request, dev De
 						_ = conn.Close(statusNoConversation, "no_conversation")
 						return
 					}
+					if limit > 0 {
+						fresh.SetLimit(limit)
+					}
 					reader, sent, forceFull = fresh, false, true
 				}
 			}

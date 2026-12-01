@@ -1100,3 +1100,24 @@ func TestRouteToBridgeDropsSlowBridgeWithoutBlocking(t *testing.T) {
 		t.Fatal("slow bridge was not cancelled on queue overflow")
 	}
 }
+
+func TestStartRelayStopsPreviousClient(t *testing.T) {
+	h := newRelayHarness(t, nil)
+	h.waitOnline()
+
+	h.srv.mu.Lock()
+	first := h.srv.relay
+	h.srv.mu.Unlock()
+	if first == nil {
+		t.Fatal("expected active relay client")
+	}
+
+	// Re-invoking startRelay (e.g., on Start retry) must stop the previous relayClient.
+	h.srv.startRelay()
+	select {
+	case <-first.runDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("previous relay client was leaked on startRelay retry")
+	}
+	h.waitOnline()
+}
