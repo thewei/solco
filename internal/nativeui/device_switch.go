@@ -217,6 +217,7 @@ func (s *Shell) noteDeviceRecovered(instance string, generation uint64, projecti
 // went away (forgotten or disabled): the local session it came from, else the
 // Herdr default. With no local session at all the window shows the chooser.
 func (s *Shell) returnToThisMac() {
+	s.cancelDeviceSwitch()
 	local := s.localInstances()
 	if next := preferredInstanceName(local, s.devices.lastLocal); next != "" {
 		s.openInstance(next)

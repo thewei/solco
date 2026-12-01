@@ -333,7 +333,7 @@ func (s *Shell) deviceAddForm(c *ui.Context) {
 	field("Remote session", func() {
 		segmentedControl(c, &add.named, "Auto", "Named").FillWidth()
 		if add.named == addSessionName {
-			if textField(c, &add.session).Label("Session name").Placeholder("default").AutoFocus().FillWidth().Submitted() {
+			if textField(c, &add.session).Label("Session name").Placeholder("default").FillWidth().Submitted() {
 				submit = true
 			}
 			return
