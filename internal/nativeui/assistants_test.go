@@ -410,6 +410,7 @@ func coordinatorStartCalls(calls *[][2]string) (n int, stdin string) {
 func TestAssistantsEnsureChatStartsOnlyWhatIsMissing(t *testing.T) {
 	calls := stubAssistants(t, false)
 	s := openAssistantsShell(t)
+	s.router.Push(routeAssistants) // the bridge only binds while the Assistants page is on screen
 	s.launchKinds = []app.SessionKind{{ID: app.TerminalKind, Label: "Terminal"}, {ID: "omp", Label: "OMP"}, {ID: "claude-code", Label: "Claude Code"}, {ID: "droid", Label: "Droid"}}
 	b := NewAssistantsBridge(s)
 

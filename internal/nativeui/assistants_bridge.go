@@ -522,7 +522,11 @@ func (b *AssistantsBridge) BindCoordinator(ctx context.Context, assistantID stri
 	// the shared Chat (tearing the pane's live tail down every cycle). A page
 	// that is not on screen does not move the shared Chat; its asks are void
 	// before any CLI call.
-	if b.shell.router.Path() != routeAssistants {
+	var onAssistants bool
+	b.shell.callOnWindow(func() {
+		onAssistants = b.shell.router.Path() == routeAssistants
+	})
+	if !onAssistants {
 		out.Reason = "The Assistants page is not on screen."
 		return out, nil
 	}
@@ -570,6 +574,10 @@ func coordinatorReason(state string) string {
 // bindAssistantCoordinator binds the Chat to a ready Coordinator's pane. Call
 // on the window lane.
 func (s *Shell) bindAssistantCoordinator(out CoordinatorChat, co personalagent.Coordinator) CoordinatorChat {
+	if s.router.Path() != routeAssistants {
+		out.Reason = "The Assistants page is not on screen."
+		return out
+	}
 	// A previous conversation shown read-only gives way to the live one.
 	s.releaseAssistantPreview()
 	if co.PaneID == "" || !coordinatorInSession(co, herdr.ParseRef(s.activeInstance).Session) {
