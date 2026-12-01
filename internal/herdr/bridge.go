@@ -211,13 +211,18 @@ func (m *Manager) bringUpBridge(ctx context.Context, machine Machine) (*sshBridg
 		return nil, fmt.Errorf("%s: spawn ssh: %w", machine.Label, err)
 	}
 	exited := make(chan error, 1)
-	go func() { exited <- cmd.Wait() }()
+	waited := make(chan struct{})
+	go func() {
+		exited <- cmd.Wait()
+		close(waited)
+	}()
 
 	shared, err := waitForward(ctx, func() error { _, err := ping(local); return err }, exited, 250*time.Millisecond, 10*time.Second)
 	if err == nil {
 		return &sshBridge{socket: local, target: machine.Target, forwards: forwards, shared: shared, cmd: cmd}, nil
 	}
 	_ = cmd.Process.Kill()
+	<-waited
 	if shared {
 		for _, forward := range forwards {
 			cancelForward(machine.Target, forward)
@@ -284,11 +289,15 @@ func waitForward(ctx context.Context, probe func() error, exited <-chan error, i
 // path; later ensureBridge calls fail instead of reconnecting.
 func CloseBridges() {
 	bridges.mu.Lock()
-	defer bridges.mu.Unlock()
 	bridges.closing = true
+	list := make([]*sshBridge, 0, len(bridges.byID))
 	for id, bridge := range bridges.byID {
-		bridge.close()
+		list = append(list, bridge)
 		delete(bridges.byID, id)
+	}
+	bridges.mu.Unlock()
+	for _, bridge := range list {
+		bridge.close()
 	}
 }
 
