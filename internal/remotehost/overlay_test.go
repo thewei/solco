@@ -1,6 +1,7 @@
 package remotehost
 
 import (
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -192,5 +193,26 @@ func TestEnrollBindsLegacyDeviceOnce(t *testing.T) {
 	}
 	if rec := h.as("192.168.1.9:4000", "POST", "/api/v3/connect/enroll", "", `{"clientKey":"`+keyA+`"}`); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("no token = %d, want 401", rec.Code)
+	}
+}
+
+func TestAllowPeerRejectsBeyondWindowPeerCap(t *testing.T) {
+	h := newHarness(t)
+	if _, _, err := h.srv.pairing.Start(); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 64; i++ {
+		k := fmt.Sprintf("nodekey:%064x", i+1)
+		if !h.srv.allowPeer(k) {
+			t.Fatalf("peer %d should be admitted within cap", i)
+		}
+	}
+	// Already-tracked peer stays admitted.
+	if !h.srv.allowPeer(fmt.Sprintf("nodekey:%064x", 1)) {
+		t.Fatal("already tracked window peer should remain admitted")
+	}
+	// 65th distinct unknown peer must be rejected so it cannot bypass sweepWindowPeers.
+	if h.srv.allowPeer(fmt.Sprintf("nodekey:%064x", 65)) {
+		t.Fatal("65th unknown peer in pairing window must be rejected")
 	}
 }

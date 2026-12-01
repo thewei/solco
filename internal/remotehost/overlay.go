@@ -168,7 +168,11 @@ func (s *Server) allowPeer(peerKey string) bool {
 	if s.overlay.windowPeers == nil {
 		s.overlay.windowPeers = map[string]struct{}{}
 	}
-	if len(s.overlay.windowPeers) < 64 { // a window is minutes long and one phone is expected
+	if _, seen := s.overlay.windowPeers[peerKey]; !seen {
+		if len(s.overlay.windowPeers) >= 64 { // a window is minutes long and one phone is expected
+			s.overlay.mu.Unlock()
+			return false
+		}
 		s.overlay.windowPeers[peerKey] = struct{}{}
 	}
 	s.overlay.mu.Unlock()
