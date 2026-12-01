@@ -115,3 +115,25 @@ func TestReadUsageSkipsHugeLinesAndRefusesUnsupported(t *testing.T) {
 		t.Fatal("a missing file is an error")
 	}
 }
+
+func TestReadUsageAntigravity(t *testing.T) {
+	path := writeUsageFile(t,
+		`{"type":"USER_INPUT","content":"hi"}`,
+		`{"type":"PLANNER_RESPONSE","model":"gemini-4-neon-xhigh","input_tokens":1000,"cache_read_tokens":400,"output_tokens":100}`,
+		`{"type":"GENERIC","status":"DONE","content":"ok"}`,
+		`{"type":"PLANNER_RESPONSE","model":"gemini-4-neon-xhigh","input_tokens":1200,"cache_read_tokens":800,"output_tokens":50}`,
+		`{"type":"PLANNER_RESPONSE","model":"gemini-4-hydrogen-medium","input_tokens":500,"cache_read_tokens":0,"output_tokens":25}`,
+	)
+	u, err := ReadUsage(context.Background(), AgentAntigravity, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.Input != 2700 || u.Output != 175 || u.CacheRead != 1200 || u.Total() != 2875 {
+		t.Fatalf("totals = %+v", u)
+	}
+	if len(u.Routes) != 2 ||
+		u.Routes[0] != (UsageRoute{Provider: "antigravity", Model: "gemini-4-neon", Level: "xhigh", Calls: 2, Tokens: 2350}) ||
+		u.Routes[1] != (UsageRoute{Provider: "antigravity", Model: "gemini-4-hydrogen", Level: "medium", Calls: 1, Tokens: 525}) {
+		t.Fatalf("routes = %+v", u.Routes)
+	}
+}

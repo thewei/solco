@@ -37,13 +37,20 @@ func agySubagents(sessionPath string) []Subagent {
 
 	parentHex := hex.EncodeToString([]byte(parentID))
 	query := fmt.Sprintf(
-		"select hex(conversation_id)||'|'||hex(title)||'|'||hex(agent_name)||'|'||hex(status)||'|'||killed||'|'||hex(last_modified_time)||'|'||nesting_depth from conversation_summaries where hex(parent_conversation_id) = '%s';",
-		parentHex,
+		"select hex(conversation_id)||'|'||hex(title)||'|'||hex(agent_name)||'|'||hex(status)||'|'||killed||'|'||hex(last_modified_time)||'|'||nesting_depth from conversation_summaries where hex(parent_conversation_id) = '%s' or conversation_id in (select conversation_id from conversation_parents where hex(parent_id) = '%s');",
+		parentHex, parentHex,
 	)
 
 	out, err := querySQLite(agySQLiteRunner, dbPath, query)
 	if err != nil {
-		return nil
+		fallback := fmt.Sprintf(
+			"select hex(conversation_id)||'|'||hex(title)||'|'||hex(agent_name)||'|'||hex(status)||'|'||killed||'|'||hex(last_modified_time)||'|'||nesting_depth from conversation_summaries where hex(parent_conversation_id) = '%s';",
+			parentHex,
+		)
+		out, err = querySQLite(agySQLiteRunner, dbPath, fallback)
+		if err != nil {
+			return nil
+		}
 	}
 
 	var list []Subagent

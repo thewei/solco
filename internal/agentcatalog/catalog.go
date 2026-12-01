@@ -252,29 +252,54 @@ func builtins(provider history.AgentID) []Entry {
 			terminal("/usage", "Show plan and on-demand usage"),
 		}
 	case history.AgentAntigravity:
-		// Antigravity CLI 1.4.12.
+		// Antigravity CLI 1.5.20.
+		compact.Insert = "/compact "
 		return []Entry{
+			compact,
 			resume,
 			terminal("/model", "Choose a model"),
 			terminal("/add-dir ", "Add a directory to the workspace"),
 			terminal("/agents", "List available custom agents"),
-			terminal("/btw ", "Ask a side question without interrupting the task"),
+			terminal("/agy-customizations ", "Create, fix, or explain rules, skills, plugins, and hooks"),
+			terminal("/antigravity-guide ", "Ask how to use or configure Antigravity"),
+			terminal("/artifact", "Open the Artifact Review panel"),
+			{"/boost", "/boost ", "Run multi-agent deep reasoning loops", KindText},
+			{"/browser", "/browser ", "Delegate web browsing and UI verification", KindText},
+			{"/btw", "/btw ", "Ask a side question without interrupting the task", KindText},
+			terminal("/changelog", "Show release notes"),
 			terminal("/clear", "Clear the conversation and start a new one"),
+			terminal("/codesearch ", "Search code across the workspace"),
 			terminal("/config", "Open the settings panel"),
 			terminal("/context", "Visualize current context usage"),
 			terminal("/copy", "Copy the last planner response"),
+			terminal("/credits", "View remaining AI credits"),
+			terminal("/diff", "Open the interactive diff viewer"),
+			terminal("/effort ", "Set or inspect the reasoning effort level"),
+			terminal("/feedback", "Open the feedback submission panel"),
 			terminal("/fork", "Branch the conversation at this point"),
-			terminal("/goal ", "Run until the goal is finished"),
+			{"/goal", "/goal ", "Run until the goal is finished", KindText},
+			{"/grill-me", "/grill-me ", "Interview me one question at a time before starting", KindText},
 			terminal("/help", "Show commands and keybindings"),
 			terminal("/hooks", "Manage hook configurations"),
+			terminal("/keybindings", "Open the keyboard shortcut editor"),
+			{"/learn", "/learn ", "Capture session corrections as persistent rules or skills", KindText},
 			terminal("/mcp", "Manage MCP servers"),
+			terminal("/open ", "Open a path in your default system editor"),
 			terminal("/permissions", "Manage tool permissions"),
-			terminal("/plan ", "Plan carefully before executing"),
+			{"/plan", "/plan ", "Plan carefully before executing", KindText},
+			terminal("/plugin", "Manage plugins"),
+			terminal("/remote-control", "Toggle Remote Control for this session"),
 			terminal("/rename ", "Rename the conversation"),
 			terminal("/rewind", "Rewind to a previous message"),
+			{"/schedule", "/schedule ", "Set a one-shot timer or recurring cron schedule", KindText},
 			terminal("/skills", "List available skills"),
+			terminal("/statusline", "Customize the status bar"),
+			{"/swarm", "/swarm ", "Run a swarm of named workers on a shared board", KindText},
 			terminal("/tasks", "View background tasks"),
+			{"/teamwork", "/teamwork ", "Launch collaborative multi-agent teams", KindText},
+			terminal("/title", "Toggle or set terminal window title updates"),
 			terminal("/usage", "View model quota usage"),
+			terminal("/voice", "Talk with the agent or dictate a prompt"),
 		}
 	case history.AgentOMP:
 		return []Entry{
@@ -406,10 +431,7 @@ func Load(ctx context.Context, provider history.AgentID, root string) Catalog {
 			filepath.Join(home, ".cursor", "skills"), filepath.Join(home, ".cursor", "skills-cursor"),
 			filepath.Join(home, ".claude", "skills"), filepath.Join(home, ".agents", "skills"))
 	case history.AgentAntigravity:
-		cat.Skills = skills("/",
-			filepath.Join(root, ".agents", "skills"),
-			filepath.Join(home, ".gemini", "skills"), filepath.Join(home, ".gemini", "antigravity-cli", "skills"),
-			filepath.Join(home, ".claude", "skills"))
+		cat.Skills = skills("/", agySkillDirs(home, root)...)
 		cat.ModelVerb = ModelVerb(provider)
 		cat.Models = groupAgyEfforts(agyModels(ctx))
 		if cat.DefaultModel == "" && len(cat.Models) > 0 {
@@ -485,6 +507,25 @@ func skills(prefix string, dirs ...string) []Entry {
 	return out
 }
 
+func agySkillDirs(home, root string) []string {
+	var dirs []string
+	if root != "" {
+		dirs = append(dirs, filepath.Join(root, ".agents", "skills"), filepath.Join(root, ".agent", "skills"))
+	}
+	dirs = append(dirs, filepath.Join(home, ".gemini", "config", "skills"))
+	if plugins, err := filepath.Glob(filepath.Join(home, ".gemini", "config", "plugins", "*", "skills")); err == nil {
+		sort.Strings(plugins)
+		dirs = append(dirs, plugins...)
+	}
+	dirs = append(dirs,
+		filepath.Join(home, ".gemini", "skills"),
+		filepath.Join(home, ".gemini", "antigravity-cli", "skills"),
+		filepath.Join(home, ".gemini", "antigravity-cli", "builtin", "skills"),
+		filepath.Join(home, ".claude", "skills"),
+	)
+	return dirs
+}
+
 // ListSkills lists every Skill any supported Agent would find from root (project folders first, then the user's
 // own): the union of the directories Load reads per provider. Read-only; Feedback uses it to let the user point an
 // Agent at a Skill file.
@@ -492,16 +533,24 @@ func ListSkills(root string) []Skill {
 	home, _ := os.UserHomeDir()
 	var dirs []string
 	if root != "" {
-		for _, d := range []string{".agents", ".claude", ".cursor", ".omp", ".pi"} {
+		for _, d := range []string{".agents", ".agent", ".claude", ".cursor", ".omp", ".pi"} {
 			dirs = append(dirs, filepath.Join(root, d, "skills"))
 		}
 	}
-	return scanSkills(append(dirs,
+	dirs = append(dirs,
 		filepath.Join(home, ".agents", "skills"), filepath.Join(home, ".claude", "skills"),
 		filepath.Join(home, ".cursor", "skills"), filepath.Join(home, ".cursor", "skills-cursor"),
 		filepath.Join(codexHome(home), "skills"), filepath.Join(home, ".omp", "agent", "skills"),
-		filepath.Join(home, ".pi", "agent", "skills"), filepath.Join(home, ".gemini", "skills"),
-		filepath.Join(home, ".gemini", "antigravity-cli", "skills"))...)
+		filepath.Join(home, ".pi", "agent", "skills"), filepath.Join(home, ".gemini", "config", "skills"))
+	if plugins, err := filepath.Glob(filepath.Join(home, ".gemini", "config", "plugins", "*", "skills")); err == nil {
+		sort.Strings(plugins)
+		dirs = append(dirs, plugins...)
+	}
+	dirs = append(dirs,
+		filepath.Join(home, ".gemini", "skills"),
+		filepath.Join(home, ".gemini", "antigravity-cli", "skills"),
+		filepath.Join(home, ".gemini", "antigravity-cli", "builtin", "skills"))
+	return scanSkills(dirs...)
 }
 
 // prompts reads <dir>/**.md as user prompt commands ("a/b.md" -> "a:b").
@@ -877,14 +926,14 @@ func claudeDefaultModel(config string) string {
 }
 
 // EffortVerb is the typed command that sets the thinking effort of a running
-// session ("" = none): pi `/thinking low`, omp and Claude Code `/effort low`
-// (verified on real devices 2026-11-01; Antigravity's effort is part of the
-// model name, Codex's is the second step of its `/model` picker).
+// session ("" = none): pi `/thinking low`, omp, Claude Code and Antigravity CLI
+// `/effort low` (verified on real devices; Antigravity also embeds effort in
+// model variant names, Codex's is the second step of its `/model` picker).
 func EffortVerb(provider history.AgentID) string {
 	switch provider {
 	case history.AgentPi:
 		return "/thinking "
-	case history.AgentOMP, history.AgentClaudeCode:
+	case history.AgentOMP, history.AgentClaudeCode, history.AgentAntigravity:
 		return "/effort "
 	}
 	return ""
@@ -1013,7 +1062,7 @@ func groupAgyEfforts(models []Model) []Model {
 	return out
 }
 
-var agyEffortSuffix = regexp.MustCompile(`^(.+) \((High|Medium|Low|Minimal)\)$`)
+var agyEffortSuffix = regexp.MustCompile(`^(.+) \((XHigh|High|Medium|Low|Minimal)\)$`)
 
 func splitAgyEffort(name string) (base, level string, ok bool) {
 	match := agyEffortSuffix.FindStringSubmatch(name)

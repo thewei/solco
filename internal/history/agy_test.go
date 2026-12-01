@@ -210,3 +210,41 @@ func TestAgyListRefsUsesSummariesForTitleAndSkipsChildren(t *testing.T) {
 		t.Fatalf("index title and workspace must reach the row: %+v", parsed.Meta)
 	}
 }
+
+func TestAgyPlannerModelInvalidStatusAndToolPreviews(t *testing.T) {
+	jsonl := "" +
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-01T04:00:00Z","content":"<USER_REQUEST>\nDo work.\n</USER_REQUEST>"}` + "\n" +
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","model":"gemini-4-neon-xhigh","created_at":"2026-12-01T04:00:01Z","input_tokens":500,"cache_read_tokens":100,"output_tokens":40,"tool_calls":[{"name":"update_steps","args":{"steps":[{"title":"Step 1","status":"done"},{"title":"Step 2","status":"in_progress"}]}},{"name":"mcp_agy-fast_fast_apply_edits","args":{"cwd":"/repo","edits":[{"path":"a.go","hunks":[]}]}}]}` + "\n" +
+		`{"step_index":2,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-12-01T04:00:02Z","content":"OK"}` + "\n" +
+		`{"step_index":3,"source":"MODEL","type":"GENERIC","status":"INVALID","error":"invalid path","created_at":"2026-12-01T04:00:03Z","content":""}` + "\n" +
+		`{"step_index":4,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","model":"gemini-pro-orchestrator-neon","created_at":"2026-12-01T04:00:04Z","input_tokens":600,"output_tokens":20,"tool_calls":[{"name":"schedule","args":{"DurationSeconds":30,"Prompt":"Check build"}}]}` + "\n" +
+		`{"step_index":5,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-12-01T04:00:05Z","content":"Scheduled"}` + "\n"
+
+	path := agyTranscriptFile(filepath.Join(t.TempDir(), "brain"), "conv-new")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(jsonl), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := ParseAgyTranscript(SessionFileRef{Agent: AgentAntigravity, NativeID: "conv-new", FilePath: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsed.Meta.Model == nil || *parsed.Meta.Model != "Orchestrator (Neon)" {
+		t.Fatalf("latest planner model = %v, want Orchestrator (Neon)", parsed.Meta.Model)
+	}
+	calls := parsed.Mainline[1].ToolCalls
+	if len(calls) != 3 {
+		t.Fatalf("calls = %+v", calls)
+	}
+	if calls[0].InputPreview != "2 steps (1 done)" {
+		t.Fatalf("update_steps preview = %q", calls[0].InputPreview)
+	}
+	if calls[1].InputPreview != "a.go" || !calls[1].IsError {
+		t.Fatalf("INVALID status must mark call errored and extract single path: %+v", calls[1])
+	}
+	if calls[2].InputPreview != "in 30s · Check build" {
+		t.Fatalf("schedule preview = %q", calls[2].InputPreview)
+	}
+}

@@ -120,6 +120,13 @@ func TestClassifyHandsTerminalCommandsOver(t *testing.T) {
 		{history.AgentAntigravity, "/model", KindTerminal},
 		{history.AgentAntigravity, "/model Claude Sonnet 4.6 (Thinking)", ""}, // typed switch stays in Chat
 		{history.AgentAntigravity, "/permissions", KindTerminal},
+		{history.AgentAntigravity, "/compact", ""},
+		{history.AgentAntigravity, "/effort", KindTerminal},
+		{history.AgentAntigravity, "/effort high", ""},
+		{history.AgentAntigravity, "/effort xhigh", ""},
+		{history.AgentAntigravity, "/goal finish it", ""},
+		{history.AgentAntigravity, "/plan draft it", ""},
+		{history.AgentAntigravity, "/swarm worker", ""},
 		{history.AgentCursor, "/model", KindTerminal},
 		{history.AgentCursor, "/model gemini 3.8", KindTerminal}, // first match may be a dearer model: Terminal
 		{history.AgentCursor, "/plan make a plan", KindTerminal},
@@ -336,6 +343,37 @@ func TestClaudeEffortsAreFixedAndNoted(t *testing.T) {
 	for _, provider := range []history.AgentID{history.AgentCodex, history.AgentCursor} {
 		if got := Load(context.Background(), provider, t.TempDir()); len(got.Efforts) != 0 {
 			t.Fatalf("%s must not offer efforts: %+v", provider, got.Efforts)
+		}
+	}
+}
+
+func TestAgyXHighVariantsAndConfigPluginBuiltinSkills(t *testing.T) {
+	out := "gemini-4-neon-xhigh\tGemini 4 Neon (XHigh)\ngemini-4-neon-high\tGemini 4 Neon (High)\ngemini-4-neon-medium\tGemini 4 Neon (Medium)\n"
+	got := groupAgyEfforts(parseAgyModels(out))
+	if len(got) != 1 || got[0].ID != "Gemini 4 Neon" || len(got[0].Efforts) != 3 ||
+		got[0].Efforts[0] != (Effort{Label: "XHigh", Send: "/model Gemini 4 Neon (XHigh)"}) {
+		t.Fatalf("xhigh family = %+v", got)
+	}
+
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	root := t.TempDir()
+	write(t, filepath.Join(root, ".agent", "skills", "proj-skill", "SKILL.md"), "---\nname: proj-skill\n---\n")
+	write(t, filepath.Join(home, ".gemini", "config", "skills", "cfg-skill", "SKILL.md"), "---\nname: cfg-skill\n---\n")
+	write(t, filepath.Join(home, ".gemini", "config", "plugins", "demo", "skills", "plug-skill", "SKILL.md"), "---\nname: plug-skill\n---\n")
+	write(t, filepath.Join(home, ".gemini", "antigravity-cli", "builtin", "skills", "built-skill", "SKILL.md"), "---\nname: built-skill\n---\n")
+	modelMu.Lock()
+	modelCache["agy"] = modelEntry{at: time.Now(), models: []Model{{ID: "Gemini 4 Neon (High)", Detail: "gemini-4-neon-high"}}}
+	modelMu.Unlock()
+
+	cat := Load(context.Background(), history.AgentAntigravity, root)
+	have := map[string]bool{}
+	for _, s := range cat.Skills {
+		have[s.Name] = true
+	}
+	for _, want := range []string{"/proj-skill", "/cfg-skill", "/plug-skill", "/built-skill"} {
+		if !have[want] {
+			t.Fatalf("missing agy skill %s in %v", want, have)
 		}
 	}
 }

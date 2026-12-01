@@ -103,6 +103,9 @@ func ReadUsage(ctx context.Context, agent AgentID, path string) (SessionUsage, e
 	case AgentCodex:
 		c := &codexUsage{}
 		consume, finish = c.feed, c.finish
+	case AgentAntigravity:
+		c := &agyUsage{}
+		consume, finish = c.feed, c.finish
 	default:
 		return SessionUsage{}, ErrNoUsage
 	}
@@ -360,4 +363,49 @@ func (c *codexUsage) finish() SessionUsage {
 	sum.Window = c.window
 	sum.Routes = c.book.routes()
 	return sum
+}
+
+// ---- Antigravity CLI ----
+
+type agyUsage struct {
+	sum  SessionUsage
+	book routeBook
+}
+
+func (a *agyUsage) feed(line []byte) {
+	if !strings.Contains(string(line), "PLANNER_RESPONSE") {
+		return
+	}
+	var row struct {
+		Type   string   `json:"type"`
+		Model  string   `json:"model"`
+		Input  *float64 `json:"input_tokens"`
+		Output *float64 `json:"output_tokens"`
+		CacheR *float64 `json:"cache_read_tokens"`
+	}
+	if json.Unmarshal(line, &row) != nil || row.Type != "PLANNER_RESPONSE" {
+		return
+	}
+	in, out, cacheR := num(row.Input), num(row.Output), num(row.CacheR)
+	a.sum.Input += in
+	a.sum.Output += out
+	a.sum.CacheRead += cacheR
+	if row.Model != "" {
+		model, level := splitAgyUsageModel(row.Model)
+		a.book.add("antigravity", model, level, in+out)
+	}
+}
+
+func splitAgyUsageModel(raw string) (model, level string) {
+	for _, suffix := range []string{"-xhigh", "-high", "-medium", "-low", "-minimal"} {
+		if strings.HasSuffix(raw, suffix) {
+			return strings.TrimSuffix(raw, suffix), strings.TrimPrefix(suffix, "-")
+		}
+	}
+	return raw, ""
+}
+
+func (a *agyUsage) finish() SessionUsage {
+	a.sum.Routes = a.book.routes()
+	return a.sum
 }

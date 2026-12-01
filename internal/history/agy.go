@@ -60,6 +60,7 @@ type agyParseState struct {
 	createdAt    int64
 	lastTS       int64
 	model        *string
+	modelSlug    string
 	tokensUsed   int64
 	unknownLines uint32
 	messages     []TranscriptMessage
@@ -206,11 +207,98 @@ func (s *agyParseState) noteModel(content string) {
 	if match := agyModelSetting.FindStringSubmatch(content); match != nil {
 		if name := strings.TrimSpace(match[1]); name != "" && name != "None" {
 			s.model = &name
+			s.modelSlug = normalizeAgyModelKey(name)
 		}
 	}
 }
 
+var agyKnownModels = map[string]string{
+	"gemini-pro-orchestrator-neon":  "Orchestrator (Neon)",
+	"gemini-pro-orchestrator":       "Orchestrator (Carbon)",
+	"gemini-pro-orchestrator-argon": "Orchestrator (Argon)",
+}
+
+var agySlugLevels = map[string]string{
+	"minimal": "Minimal",
+	"low":     "Low",
+	"medium":  "Medium",
+	"high":    "High",
+	"xhigh":   "XHigh",
+}
+
+func normalizeAgyModelKey(name string) string {
+	var b strings.Builder
+	prevDash := false
+	for _, r := range strings.ToLower(name) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+			prevDash = false
+		} else if !prevDash && b.Len() > 0 {
+			b.WriteByte('-')
+			prevDash = true
+		}
+	}
+	return strings.TrimSuffix(b.String(), "-")
+}
+
+func formatAgyModelSlug(slug string) string {
+	slug = strings.TrimSpace(slug)
+	if slug == "" {
+		return ""
+	}
+	if known, ok := agyKnownModels[slug]; ok {
+		return known
+	}
+	parts := strings.Split(slug, "-")
+	level := ""
+	if n := len(parts); n > 1 {
+		if label, ok := agySlugLevels[parts[n-1]]; ok {
+			level = label
+			parts = parts[:n-1]
+		}
+	}
+	words := make([]string, 0, len(parts))
+	for i := 0; i < len(parts); i++ {
+		p := parts[i]
+		if p == "" {
+			continue
+		}
+		if len(p) == 1 && p[0] >= '0' && p[0] <= '9' && i+1 < len(parts) && len(parts[i+1]) == 1 && parts[i+1][0] >= '0' && parts[i+1][0] <= '9' {
+			words = append(words, p+"."+parts[i+1])
+			i++
+			continue
+		}
+		words = append(words, strings.ToUpper(p[:1])+p[1:])
+	}
+	base := strings.Join(words, " ")
+	if base == "" {
+		return slug
+	}
+	if level != "" {
+		return base + " (" + level + ")"
+	}
+	return base
+}
+
+func (s *agyParseState) notePlannerModel(slug string) {
+	slug = strings.TrimSpace(slug)
+	if slug == "" {
+		return
+	}
+	key := normalizeAgyModelKey(slug)
+	if s.model != nil && (s.modelSlug == key || formatAgyModelSlug(slug) == *s.model) {
+		s.modelSlug = key
+		return
+	}
+	display := formatAgyModelSlug(slug)
+	s.model = &display
+	s.modelSlug = key
+}
+
 func (s *agyParseState) feedPlanner(row map[string]any, content string, timestamp int64) {
+	if model, _ := row["model"].(string); model != "" {
+		s.notePlannerModel(model)
+	}
 	text := strings.TrimSpace(content)
 	thinking, _ := row["thinking"].(string)
 	thinking = strings.TrimSpace(thinking)
@@ -226,7 +314,7 @@ func (s *agyParseState) feedPlanner(row map[string]any, content string, timestam
 			if name == "" {
 				name = "tool"
 			}
-			preview, full := agyToolInput(call["args"])
+			preview, full := agyToolInput(name, call["args"])
 			tools = append(tools, ToolCall{
 				// agy states no call id: the step number is the stable one.
 				ID:           "agy-" + strconv.FormatInt(step, 10) + "-" + strconv.Itoa(at),
@@ -315,7 +403,7 @@ func (s *agyParseState) feedResult(row map[string]any, content, status string) {
 	}
 	call := &s.messages[pos[0]].ToolCalls[pos[1]]
 	text := content
-	if status == "ERROR" {
+	if status == "ERROR" || status == "INVALID" {
 		call.IsError = true
 		if failure, _ := row["error"].(string); strings.TrimSpace(failure) != "" && strings.TrimSpace(text) == "" {
 			text = failure
@@ -347,13 +435,17 @@ func (s *agyParseState) pushText(role Role, kind MessageKind, text string, times
 }
 
 // agyToolInput is toolInput for agy's argument names (`CommandLine`,
-// `Path`, `Query`, …): the one-line preview is the command, path or query,
-// and the full input stays the arguments' JSON.
-func agyToolInput(input any) (preview string, full *string) {
+// `Path`, `Query`, …): the one-line preview is the command, path, query, or
+// checklist/schedule summary, and the full input stays the arguments' JSON.
+func agyToolInput(name string, input any) (preview string, full *string) {
 	preview, full = toolInput(input)
 	object, ok := input.(map[string]any)
 	if !ok {
 		return preview, full
+	}
+	if p := agySpecialToolPreview(name, object); p != "" {
+		clipped, _ := clipText(p, 200)
+		return clipped, full
 	}
 	for _, key := range []string{"CommandLine", "Path", "AbsolutePath", "TargetFile", "Query", "query", "Url", "URL", "toolSummary", "Role", "Prompt", "TypeName", "Action"} {
 		if value, ok := object[key].(string); ok && strings.TrimSpace(value) != "" {
@@ -362,6 +454,56 @@ func agyToolInput(input any) (preview string, full *string) {
 		}
 	}
 	return preview, full
+}
+
+func agySpecialToolPreview(name string, object map[string]any) string {
+	switch name {
+	case "update_steps":
+		steps, _ := object["steps"].([]any)
+		if len(steps) == 0 {
+			return ""
+		}
+		done := 0
+		for _, item := range steps {
+			if m, ok := item.(map[string]any); ok {
+				if st, _ := m["status"].(string); st == "done" {
+					done++
+				}
+			}
+		}
+		if done > 0 {
+			return fmt.Sprintf("%d steps (%d done)", len(steps), done)
+		}
+		return fmt.Sprintf("%d steps", len(steps))
+	case "schedule":
+		var parts []string
+		if cron, _ := object["CronExpression"].(string); strings.TrimSpace(cron) != "" {
+			parts = append(parts, strings.TrimSpace(cron))
+		} else if secs, ok := object["DurationSeconds"].(float64); ok && secs > 0 {
+			parts = append(parts, fmt.Sprintf("in %ds", int64(secs)))
+		}
+		if prompt, _ := object["Prompt"].(string); strings.TrimSpace(prompt) != "" {
+			parts = append(parts, strings.TrimSpace(prompt))
+		}
+		return strings.Join(parts, " · ")
+	}
+	if edits, ok := object["edits"].([]any); ok && len(edits) > 0 {
+		first := ""
+		if m, ok := edits[0].(map[string]any); ok {
+			first, _ = m["path"].(string)
+			first = strings.TrimSpace(first)
+		}
+		if len(edits) == 1 && first != "" {
+			return first
+		}
+		if summary, _ := object["toolSummary"].(string); strings.TrimSpace(summary) != "" {
+			return strings.TrimSpace(summary)
+		}
+		if first != "" {
+			return fmt.Sprintf("%s (+%d more)", first, len(edits)-1)
+		}
+	}
+	return ""
 }
 
 // agySummary is what Antigravity's own conversation index knows about one
