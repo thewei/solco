@@ -35,7 +35,7 @@ func agySubagents(sessionPath string) []Subagent {
 		return nil
 	}
 
-	parentHex := hex.EncodeToString([]byte(parentID))
+	parentHex := strings.ToUpper(hex.EncodeToString([]byte(parentID)))
 	query := fmt.Sprintf(
 		"select hex(conversation_id)||'|'||hex(title)||'|'||hex(agent_name)||'|'||hex(status)||'|'||killed||'|'||hex(last_modified_time)||'|'||nesting_depth from conversation_summaries where hex(parent_conversation_id) = '%s' or conversation_id in (select conversation_id from conversation_parents where hex(parent_id) = '%s');",
 		parentHex, parentHex,
