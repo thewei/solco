@@ -349,21 +349,25 @@ func (q *FollowUpQueue) CancelAll(id ConversationID) (int, error) {
 		return 0, ErrNoQueueItem
 	}
 	cancelled := 0
-	kept := cq.Items[:0]
+	kept := make([]*QueueItem, 0, len(cq.Items))
 	for _, item := range cq.Items {
 		switch item.State {
 		case Queued, WaitingForTurnBoundary, FailedRecoverable:
-			q.cancelLocked(cq, item, "")
+			item.State = Cancelled
 			cancelled++
 		case DeliveryUncertain:
-			q.cancelLocked(cq, item, "uncertain delivery acknowledged")
+			item.State = Cancelled
+			item.Detail = "uncertain delivery acknowledged"
 			cancelled++
 		default:
 			kept = append(kept, item)
 		}
 	}
 	cq.Items = kept
-	changed := q.changed()
+	var changed func()
+	if cancelled > 0 {
+		changed = q.changed()
+	}
 	q.mu.Unlock()
 	if changed != nil {
 		changed()

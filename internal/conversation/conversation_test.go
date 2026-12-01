@@ -123,6 +123,41 @@ func TestFollowUpQueueLifecycle(t *testing.T) {
 	}
 }
 
+func TestFollowUpQueueCancelAllPreservesDeliveringAndDropsAllQueued(t *testing.T) {
+	queue := NewFollowUpQueue()
+	id := ConversationID("live:claude:cancel-all")
+	_ = queue.Enqueue(QueueItem{RequestID: "a", ConversationID: id, Text: "A"})
+	_ = queue.Enqueue(QueueItem{RequestID: "b", ConversationID: id, Text: "B"})
+	_ = queue.Enqueue(QueueItem{RequestID: "c", ConversationID: id, Text: "C"})
+	if _, err := queue.ClaimDelivery(id, "b"); err != nil {
+		t.Fatal(err)
+	}
+
+	n, err := queue.CancelAll(id)
+	if err != nil || n != 2 {
+		t.Fatalf("CancelAll = (%d, %v), want (2, nil)", n, err)
+	}
+	items, ok := queue.Items(id)
+	if !ok || len(items) != 1 || items[0].RequestID != "b" || items[0].State != Delivering {
+		t.Fatalf("remaining items = %+v, want only delivering B", items)
+	}
+	if _, err := queue.CompleteDelivery(id, "b", true, ""); err != nil {
+		t.Fatalf("CompleteDelivery after CancelAll failed: %v", err)
+	}
+
+	// All-queued list must cancel all 3 without leaving cancelled tail items.
+	_ = queue.Enqueue(QueueItem{RequestID: "d", ConversationID: id, Text: "D"})
+	_ = queue.Enqueue(QueueItem{RequestID: "e", ConversationID: id, Text: "E"})
+	_ = queue.Enqueue(QueueItem{RequestID: "f", ConversationID: id, Text: "F"})
+	n, err = queue.CancelAll(id)
+	if err != nil || n != 3 {
+		t.Fatalf("CancelAll all-queued = (%d, %v), want (3, nil)", n, err)
+	}
+	if items, ok := queue.Items(id); ok || len(items) != 0 {
+		t.Fatalf("items after all-queued CancelAll = %+v, want empty", items)
+	}
+}
+
 func TestFollowUpQueueUncertainTombstone(t *testing.T) {
 	queue := NewFollowUpQueue()
 	id := ConversationID("live:codex:s9")
