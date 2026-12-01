@@ -211,6 +211,11 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
   const [dragging, setDragging] = useState(false);
   const [switching, setSwitching] = useState(false);
   const previews = useRef(new Map<string, string>());
+  const clearPreviews = useCallback(() => {
+    for (const url of previews.current.values()) URL.revokeObjectURL(url);
+    previews.current.clear();
+  }, []);
+  useEffect(() => clearPreviews, [clearPreviews]);
   const composingRef = useRef(false);
   const logRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
@@ -410,6 +415,7 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
     // Another session's in-flight prompt does not follow the switch.
     if (!fromFresh) setOutbox(null);
     if (!conversationId) {
+      if (!fromFresh) clearPreviews();
       loadedForRef.current = "";
       return;
     }
@@ -419,6 +425,7 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
       saveStored(filesKey(conversationId), JSON.stringify(files), "[]");
       return;
     }
+    clearPreviews();
     setDraft(loadStored(draftKey(conversationId), ""));
     try {
       setFiles(JSON.parse(loadStored(filesKey(conversationId), "[]")));
@@ -590,6 +597,7 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
     if (!keepDraft) {
       setDraft("");
       setFiles([]);
+      clearPreviews();
     }
     stickToBottom.current = true;
     try {
@@ -948,7 +956,11 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
     for (const file of list) {
       try {
         const path = await chat.saveAttachment(await fileToBase64(file), file.type, file.name);
-        if (IMAGE_EXT.test(path)) previews.current.set(path, URL.createObjectURL(file));
+        if (IMAGE_EXT.test(path)) {
+          const prev = previews.current.get(path);
+          if (prev) URL.revokeObjectURL(prev);
+          previews.current.set(path, URL.createObjectURL(file));
+        }
         addFile(path);
       } catch (err) {
         setVoiceError(err instanceof Error ? err.message : "Could not attach the file");
