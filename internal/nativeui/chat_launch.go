@@ -12,8 +12,8 @@ import (
 
 /**
  * [INPUT]: app.SessionKind（launch 菜单的种类）、Shell.surface（WorkspacePrimarySurface 状态机）、workspaceEmptyBanner/compactPrimaryButton（chat_ui.go 既有空态控件）、Shell.applyTabSelection（selection.go 唯一选择收口）
- * [OUTPUT]: Shell.pendingLaunch（启动持有的主表面状态）、Shell.beginLaunch/finishLaunch/failLaunch/expireLaunch、Shell.launchHold、Shell.adoptPendingLaunchTab、Shell.retireForeignLaunch、Shell.launchOpenTerminal、Shell.renderLaunchState、errTransactionNoPane
- * [POS]: 2026-11-03 用户拍板的启动落地面：New Pane 选 Agent 从点击瞬间以 Launching 态持有 Chat 主表面（agent pane 在后台启动），Loading 期间无 composer 即禁止输入；失败卡给出 Open Terminal 主动入口。hold 期间 syncWorkspaceForSelection/reconcilePaneSurface 一切记忆/可用性决策让位——Chat↔Terminal 不再由过渡投影的时序决定。无第二运行时，无新 Herdr 方法，无对话内容入日志。
+ * [OUTPUT]: Shell.pendingLaunch（按打开意图持有 Terminal 或 Chat 主表面的启动态）、Shell.launchTargetSurface/beginLaunch/finishLaunch/failLaunch/expireLaunch、Shell.launchHold/terminalLaunchHeld、Shell.adoptPendingLaunchTab、Shell.retireForeignLaunch、Shell.launchOpenTerminal、Shell.renderLaunchState/renderTerminalLaunchState/renderLaunchingBody、errTransactionNoPane
+ * [POS]: 2026-11-03 启动落地面扩展：所有新建 Tab 入口（Terminal 与各 Agent）均按意图持有对应目标表面——开 Terminal 立即切入 Terminal 并显示 Terminal 等待页，绝不闪现 Agent/Chat 等待页；开 Agent 按 Default Agent view（Chat 或 Terminal）决定目标等待表面，Loading 期间无 composer 禁止输入；失败卡给出明确退出动作。hold 期间 syncWorkspaceForSelection/reconcilePaneSurface 让位。无第二运行时，无新 Herdr 方法，无对话内容入日志。
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 
@@ -35,9 +35,23 @@ type pendingLaunch struct {
 	RequestID string
 	ProjectID string
 	Kind      app.SessionKind
+	Surface   WorkspaceSurfaceKind
 	At        time.Time
 	Failed    bool
 	ErrText   string
+}
+
+// launchTargetSurface resolves which primary surface a new-tab launch intends
+// to land on: Terminal tabs always target Terminal; Agent tabs honor Settings →
+// General → Default Agent view (Chat vs Terminal).
+func (s *Shell) launchTargetSurface(kind app.SessionKind) WorkspaceSurfaceKind {
+	if kind.ID == app.TerminalKind {
+		return WorkspaceSurfaceTerminal
+	}
+	if s.settings.General.AgentChatFirst() {
+		return WorkspaceSurfaceChat
+	}
+	return WorkspaceSurfaceTerminal
 }
 
 // launchHold reports whether an in-flight launch owns the primary surface.
@@ -46,18 +60,39 @@ func (s *Shell) launchHold() bool {
 	return s.pendingLaunch != nil
 }
 
-// beginLaunch records the launch intent and lands the Chat surface in its
-// launching state at click time — before any Herdr object exists. The render
-// path shows the launching card (no composer, so nothing can be typed into
-// a pane that is not there yet).
+// terminalLaunchHeld reports whether an active launch is holding the Terminal
+// surface with its own waiting/failure card.
+func (s *Shell) terminalLaunchHeld() bool {
+	return s.pendingLaunch != nil && s.pendingLaunch.Surface == WorkspaceSurfaceTerminal
+}
+
+// chatLaunchHeld reports whether an active launch is holding the Chat surface.
+func (s *Shell) chatLaunchHeld() bool {
+	return s.pendingLaunch != nil && s.pendingLaunch.Surface == WorkspaceSurfaceChat
+}
+
+// beginLaunch records the launch intent and lands the intended surface in its
+// waiting state at click time — before any Herdr object exists.
 func (s *Shell) beginLaunch(projectID string, kind app.SessionKind, requestID string) {
-	s.pendingLaunch = &pendingLaunch{RequestID: requestID, ProjectID: projectID, Kind: kind, At: time.Now()}
+	surface := s.launchTargetSurface(kind)
+	s.pendingAgentOpen = nil
+	s.pendingLaunch = &pendingLaunch{
+		RequestID: requestID,
+		ProjectID: projectID,
+		Kind:      kind,
+		Surface:   surface,
+		At:        time.Now(),
+	}
 	if s.router.Path() != routeWorkspace {
 		s.router.Push(routeWorkspace)
 	}
-	s.surface.openChat(s.workspaceContext())
-	slog.Info("agent launch held chat", "kind", kind.ID)
-	time.AfterFunc(launchPatience, func() { s.applyOnWindow(s.expireLaunch) })
+	if surface == WorkspaceSurfaceChat {
+		s.surface.openChat(s.workspaceContext())
+	} else {
+		s.surface.resetToTerminal(s.workspaceContext())
+	}
+	slog.Info("tab launch held surface", "kind", kind.ID, "surface", string(surface))
+	time.AfterFunc(launchPatience, func() { s.applyOnWindow(func() { s.expireLaunchFor(requestID) }) })
 }
 
 // finishLaunch clears the hold once the pane landed; the normal surface
@@ -88,7 +123,18 @@ func (s *Shell) expireLaunch() {
 		return
 	}
 	l.Failed = true
-	l.ErrText = "The agent did not answer in time. You can open its Terminal to check on it."
+	if l.Kind.ID == app.TerminalKind {
+		l.ErrText = "The terminal did not open in time."
+	} else {
+		l.ErrText = "The agent did not answer in time. You can open its Terminal to check on it."
+	}
+}
+
+func (s *Shell) expireLaunchFor(requestID string) {
+	if s.pendingLaunch == nil || s.pendingLaunch.RequestID != requestID {
+		return
+	}
+	s.expireLaunch()
 }
 
 // launchOpenTerminal is the failure card's action: the user explicitly
@@ -129,12 +175,24 @@ func (s *Shell) adoptPendingLaunchTab(p herdr.Projection) {
 }
 
 // retireForeignLaunch drops the hold when the user navigates into another
-// project while the launch is in flight: their navigation wins, the launch
-// keeps running in the background.
+// project while the launch is in flight, or navigates anywhere after a failure:
+// their navigation wins, the launch keeps running in the background.
 func (s *Shell) retireForeignLaunch(projectID string) {
-	if l := s.pendingLaunch; l != nil && projectID != "" && projectID != l.ProjectID {
+	if l := s.pendingLaunch; l != nil && (l.Failed || (projectID != "" && projectID != l.ProjectID)) {
 		s.pendingLaunch = nil
 	}
+}
+
+// renderLaunchingBody draws the centered spinner + status copy shared by
+// Chat-held and post-launch card-pending states.
+func (s *Shell) renderLaunchingBody(c *ui.Context, title, subtitle string) {
+	sp := Spacing()
+	t := c.Theme()
+	ui.Column(c).Grow(1).MinWidth(0).Center().Gap(sp.M).Padding(sp.XL).Children(func() {
+		ui.Spinner(c).Size(24, 24)
+		ui.Text(c, title).FontSize(Typography().Body).FontWeight(WeightSemibold).TextColor(t.Text)
+		ui.Text(c, subtitle).FontSize(Typography().BodySmall).TextColor(t.TextMuted)
+	})
 }
 
 // renderLaunchState is the Chat surface body while a launch holds it:
@@ -154,12 +212,30 @@ func (s *Shell) renderLaunchState(c *ui.Context) {
 		})
 		return
 	}
-	sp := Spacing()
-	t := c.Theme()
-	ui.Column(c).Grow(1).MinWidth(0).Center().Gap(sp.M).Padding(sp.XL).Children(func() {
-		ui.Spinner(c).Size(24, 24)
-		ui.Text(c, "Starting "+l.Kind.Label+"…").FontSize(Typography().Body).FontWeight(WeightSemibold).TextColor(t.Text)
-		ui.Text(c, "The agent pane starts in the background. Chat opens here as soon as it is ready.").
-			FontSize(Typography().BodySmall).TextColor(t.TextMuted)
+	s.renderLaunchingBody(c, "Starting "+l.Kind.Label+"…", "The agent pane starts in the background. Chat opens here as soon as it is ready.")
+}
+
+// renderTerminalLaunchState is the Terminal surface body while a Terminal tab
+// or TUI-mode Agent tab is starting: it renders a Terminal-appropriate waiting
+// or failure view without ever touching Chat.
+func (s *Shell) renderTerminalLaunchState(c *ui.Context) {
+	l := s.pendingLaunch
+	if l == nil {
+		return
+	}
+	gorexContentCard(c, gorexColorsOf(c.Theme().Dark), func() {
+		if l.Failed {
+			workspaceEmptyBanner(c, iconTerminal, "Could not open "+l.Kind.Label, l.ErrText, func() {
+				if compactPrimaryButton(c, "Dismiss").Clicked() {
+					s.finishLaunch()
+				}
+			})
+			return
+		}
+		if l.Kind.ID == app.TerminalKind {
+			s.renderLaunchingBody(c, "Opening Terminal…", "Creating a new shell tab in this workspace.")
+			return
+		}
+		s.renderLaunchingBody(c, "Starting "+l.Kind.Label+"…", "Opening the agent terminal as soon as it is ready.")
 	})
 }

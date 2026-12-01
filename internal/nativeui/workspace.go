@@ -29,7 +29,7 @@ func (s *Shell) workspacePage(c *ui.Context) {
 // the strip beside the right panel are one colour (2026-11-08); every other
 // route and surface keeps the canvas.
 func (s *Shell) contentGround(dark bool) ui.Color {
-	if s.router.Path() == routeWorkspace && (s.surface.current() == WorkspaceSurfaceDetail || s.surface.current() == WorkspaceSurfaceTerminal && len(s.terminals) > 0) {
+	if s.router.Path() == routeWorkspace && (s.surface.current() == WorkspaceSurfaceDetail || s.surface.current() == WorkspaceSurfaceTerminal && len(s.terminals) > 0 && !s.terminalLaunchHeld()) {
 		if ground, ok := paneGround(dark); ok {
 			return ground
 		}
@@ -118,6 +118,10 @@ func (s *Shell) workspaceHomeCenter(c *ui.Context) {
 // exists ONLY while this surface is visible (GWB-040); attachments stay
 // alive underneath (GWB-041) and receive no input while hidden (GWB-039).
 func (s *Shell) terminalSurface(c *ui.Context) {
+	if s.terminalLaunchHeld() {
+		s.renderTerminalLaunchState(c)
+		return
+	}
 	t := c.Theme()
 	if len(s.terminals) == 0 {
 		if s.shellState() != stateLoading && s.status == "" {
@@ -416,11 +420,15 @@ func (s *Shell) syncWorkspaceForSelection() {
 		// terminal sync here — applyProjection and syncSelectionPresentation
 		// own it around every selection change.
 		if s.launchHold() {
-			// The launch holds the surface (chat_launch.go): bind the pane's
-			// Chat once it is available, never fall back to Terminal for a
-			// pane that is still booting.
-			if s.workspaceChatAvailable() {
-				s.openWorkspaceChat()
+			// The launch holds its target surface (chat_launch.go): bind Chat
+			// only when the launch intends Chat and the card is available,
+			// and keep Terminal-intended launches on Terminal.
+			if s.chatLaunchHeld() {
+				if s.workspaceChatAvailable() {
+					s.openWorkspaceChat()
+				}
+			} else {
+				s.surface.resetToTerminal(ctx)
 			}
 		} else if s.panePrefersChat(s.selectedPaneID) && s.workspaceChatAvailable() {
 			s.openWorkspaceChat()

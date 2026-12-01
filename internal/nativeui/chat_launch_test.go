@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/thewei/solco/internal/app"
 	"github.com/thewei/solco/internal/herdr"
 )
@@ -124,5 +125,86 @@ func TestExpireLaunchTimesOutOnlyItsOwnLaunch(t *testing.T) {
 	s.expireLaunch()
 	if !s.pendingLaunch.Failed {
 		t.Fatal("a launch past its patience must expire into the failure card")
+	}
+}
+
+func TestBeginTerminalLaunchLeavesChatAndShowsTerminalWaiting(t *testing.T) {
+	s := chatFirstShell()
+	s.loading = false
+	s.surface.openChat(s.workspaceContext())
+	s.beginLaunch("w1", app.SessionKind{ID: app.TerminalKind, Label: "Terminal"}, "req-term")
+	if s.pendingLaunch == nil || s.pendingLaunch.Surface != WorkspaceSurfaceTerminal {
+		t.Fatalf("pendingLaunch = %+v, want Terminal surface hold", s.pendingLaunch)
+	}
+	if s.surface.current() != WorkspaceSurfaceTerminal {
+		t.Fatalf("surface = %v, want Terminal immediately from the click", s.surface.current())
+	}
+
+	// Transitional projection adopts the new tab without flipping to Chat.
+	next := s.projection
+	next.Tabs = append(next.Tabs, herdr.Tab{ID: "t-term", ProjectID: "w1", Label: "Shell"})
+	next.Panes = append(next.Panes, herdr.Pane{ID: "p-term", ProjectID: "w1", TabID: "t-term"})
+	s.adoptPendingLaunchTab(next)
+	s.syncWorkspaceForSelection()
+	if s.surface.current() != WorkspaceSurfaceTerminal {
+		t.Fatalf("surface = %v, want Terminal kept through transitional projection", s.surface.current())
+	}
+
+	tester := ui.NewTester(s.View, 1200, 800)
+	tester.Frame()
+	if !tester.HasText("Opening Terminal…") {
+		t.Fatalf("expected Terminal waiting screen, got texts=%q", tester.Texts())
+	}
+	if tester.HasText("Starting ") || tester.HasText("Agent Chat") {
+		t.Fatalf("Terminal launch must never show Agent waiting view, got texts=%q", tester.Texts())
+	}
+}
+
+func TestTUIModeAgentLaunchHoldsTerminalNeverChat(t *testing.T) {
+	fake := &fakeStarter{kinds: testKinds, pane: "p-new"}
+	s := tabBarShell(1, "t1")
+	s.loading = false
+	s.settings.General.AgentView = "tui"
+	s.paneSurfaceMemo = nil
+	s.newTabStarter = fake
+	s.runtime = nil
+	s.surface.openChat(s.workspaceContext())
+
+	s.beginLaunch("w1", app.SessionKind{ID: "pi", Label: "Pi"}, "req-tui")
+	if s.surface.current() != WorkspaceSurfaceTerminal {
+		t.Fatalf("TUI-mode agent launch must hold Terminal, got %v", s.surface.current())
+	}
+	tester := ui.NewTester(s.View, 1200, 800)
+	tester.Frame()
+	if !tester.HasText("Starting Pi…") || !tester.HasText("Opening the agent terminal as soon as it is ready.") {
+		t.Fatalf("expected Terminal-targeted agent waiting text, got %q", tester.Texts())
+	}
+
+	s.projection.Panes = append(s.projection.Panes, herdr.Pane{ID: "p-new", ProjectID: "w1", TabID: "t1"})
+	s.projection.Agents = append(s.projection.Agents, herdr.Agent{PaneID: "p-new", Kind: "pi", TerminalID: "term-new", Status: "working"})
+	s.startNewTab(s.projection.Projects[0], app.SessionKind{ID: "pi", Label: "Pi"})
+	if s.pendingLaunch != nil || s.selectedPaneID != "p-new" || s.surface.current() != WorkspaceSurfaceTerminal {
+		t.Fatalf("hold=%v sel=%q surface=%v, want landed on Terminal", s.pendingLaunch, s.selectedPaneID, s.surface.current())
+	}
+}
+
+func TestDelayedAgentCardShowsLaunchingInsteadOfNoAgentBanner(t *testing.T) {
+	fake := &fakeStarter{kinds: testKinds, pane: "p-late"}
+	s := chatFirstShell()
+	s.loading = false
+	s.settings.General.WebViewChat = false
+	s.newTabStarter = fake
+	s.runtime = nil
+	s.projection.Panes = append(s.projection.Panes, herdr.Pane{ID: "p-late", ProjectID: "w1", TabID: "t1"})
+
+	// StartSession succeeded with PaneID, before its Agent card exists in projection.
+	s.startNewTab(s.projection.Projects[0], app.SessionKind{ID: "pi", Label: "Pi"})
+	if s.surface.current() != WorkspaceSurfaceChat {
+		t.Fatalf("surface = %v, want Chat", s.surface.current())
+	}
+	tester := ui.NewTester(s.View, 1200, 800)
+	tester.Frame()
+	if !tester.HasText("Starting Pi…") || tester.HasText("No agent in this pane") {
+		t.Fatalf("delayed agent card must keep launching state instead of No agent banner, got texts=%q", tester.Texts())
 	}
 }

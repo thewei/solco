@@ -8,7 +8,11 @@ package nativeui
  */
 
 import (
+	"fmt"
+	"time"
+
 	"github.com/egoist/mygo/ui"
+	"github.com/thewei/solco/internal/app"
 	"github.com/thewei/solco/internal/herdr"
 	"github.com/thewei/solco/internal/solcogit"
 )
@@ -240,11 +244,48 @@ func treeHostedPage(path string) bool {
 	return path == routeAssistants || path == routeFeedback || path == routeAutomations
 }
 
-// newProjectTab opens a Tab in project: the project row's hover "+" and its
-// context menu's New Tab share it.
+// newProjectTab opens a Terminal Tab in project: the "+" menu's Terminal item,
+// ⌘T when Terminal was last used, the project row's hover "+", and its context
+// menu's New Tab share it. It holds the Terminal surface from the click so
+// opening a shell never flashes an Agent or Chat waiting screen.
 func (s *Shell) newProjectTab(project herdr.Project) {
-	s.mutateSelecting(func() (herdr.Projection, error) {
-		return s.runtime.CreateTab(s.activeInstance, project.ID, project.CWD)
+	if s.activeInstance == "" || s.loading {
+		return
+	}
+	if s.runtime == nil {
+		s.pendingLaunch = nil
+		s.pendingAgentOpen = nil
+		s.surface.resetToTerminal(s.workspaceContext())
+		return
+	}
+	requestID := fmt.Sprintf("tab-terminal-%d", time.Now().UnixNano())
+	s.beginLaunch(project.ID, app.SessionKind{ID: app.TerminalKind, Label: "Terminal"}, requestID)
+	generation := s.generation.Add(1)
+	s.loading = true
+	s.errText = ""
+	instance := s.activeInstance
+	s.dispatch(func() {
+		projection, err := s.runtime.CreateTab(instance, project.ID, project.CWD)
+		s.applyOnWindow(func() {
+			if generation != s.generation.Load() {
+				return
+			}
+			s.loading = false
+			if err != nil {
+				s.failLaunch("Terminal", err)
+				s.errText = err.Error()
+				s.status = "Could not open Terminal"
+				return
+			}
+			if s.activeInstance != instance {
+				s.finishLaunch()
+				return
+			}
+			s.offline = false
+			s.status = ""
+			s.finishLaunch()
+			s.applyMutationResult(projection, true)
+		})
 	})
 }
 

@@ -192,10 +192,10 @@ func (s *Shell) startNewTab(project herdr.Project, kind app.SessionKind) {
 	if spec.Agent == history.AgentAntigravity {
 		spec.Permission = agent.PermissionFullAccess
 	}
-	// The launch holds the Chat surface from the click (2026-11-03): the
-	// launching card shows immediately, the new Tab is followed the moment
-	// a projection carries it, and no intermediate projection can flip the
-	// surface while the pane boots in the background.
+	// The launch holds the intended surface (Chat when Agent view = Chat,
+	// Terminal when Agent view = TUI) from the click: the waiting card shows
+	// immediately, the new Tab is followed as soon as a projection carries it,
+	// and no intermediate projection can flip the surface while the pane boots.
 	s.beginLaunch(project.ID, kind, requestID)
 	s.dispatch(func() {
 		result, err := starter.StartSession(context.Background(), instance, spec)
@@ -223,13 +223,19 @@ func (s *Shell) startNewTab(project herdr.Project, kind app.SessionKind) {
 			if projection != nil {
 				s.applyProjection(*projection, false)
 			}
-			// Terminal keeps its own landing; an Agent pane lands by launch
-			// intent (see landLaunchedPane).
-			s.landLaunchedPane(result.PaneID)
-			if err == nil && s.settings.General.AgentChatFirst() {
-				s.pendingAgentOpen = &pendingAgentOpen{PaneID: result.PaneID, At: time.Now()}
+			if s.settings.General.AgentChatFirst() {
+				// Terminal keeps its own landing; an Agent pane lands by launch
+				// intent (see landLaunchedPane).
+				s.landLaunchedPane(result.PaneID)
+				if _, ok := s.agentCardForPane(result.PaneID); !ok {
+					s.pendingAgentOpen = &pendingAgentOpen{PaneID: result.PaneID, Kind: kind, At: time.Now()}
+				}
+				s.finishLaunch()
+				return
 			}
 			s.finishLaunch()
+			s.selectPane(result.PaneID)
+			s.enterTerminalSurface()
 		})
 	})
 }
@@ -256,6 +262,7 @@ func (s *Shell) landLaunchedPane(paneID string) {
 // as its Agent card exists (Settings → General → Agent view = Chat).
 type pendingAgentOpen struct {
 	PaneID string
+	Kind   app.SessionKind
 	At     time.Time
 }
 
