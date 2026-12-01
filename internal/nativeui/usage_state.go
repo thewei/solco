@@ -72,8 +72,6 @@ type usageState struct {
 	// site mirrors Settings → Zhipu platform for the fetch goroutine, which
 	// must not read the UI-lane settings.
 	site atomic.Pointer[string]
-	// agySignIn mirrors Usage.SignInAllowed[antigravity] for the same reason.
-	agySignIn atomic.Bool
 
 	// tokens says which providers have a token stored; it is read off the UI
 	// lane (a first read may move an old Keychain item over) when first needed.
@@ -128,7 +126,7 @@ func newUsageState() *usageState {
 		usage.NewCursorCached(st.secrets, usageSigninKey(usage.Cursor), token(usage.Cursor)),
 		usage.NewZhipu(token(usage.Zhipu), site),
 		usage.NewCopilot(token(usage.Copilot)),
-		usage.NewAntigravity(st.agySignIn.Load),
+		usage.NewAntigravity(),
 	)
 	if home, err := os.UserHomeDir(); err == nil {
 		st.daily = history.NewDailyUsageReader(history.DefaultRoots(home))
@@ -167,7 +165,6 @@ func (s *Shell) refreshUsage(force bool) { s.refreshUsageIDs(s.usageEnabled(), f
 func (s *Shell) refreshUsageIDs(ids []usage.ID, force bool) {
 	site := s.settings.Usage.ZhipuSite
 	s.usage.site.Store(&site)
-	s.usage.agySignIn.Store(s.settings.Usage.SignInAllowed[string(usage.Antigravity)])
 	if len(ids) == 0 {
 		return // nothing switched on: nothing is read, not even the Keychain
 	}
@@ -358,7 +355,7 @@ func (s *Shell) openUsageApp(id usage.ID) {
 // Solco reads it only after the user said so (product decision 2026-10-30).
 func usageNeedsConsent(id usage.ID) bool {
 	switch id {
-	case usage.Claude, usage.Cursor, usage.Copilot, usage.Antigravity:
+	case usage.Claude, usage.Cursor, usage.Copilot:
 		return true
 	}
 	return false

@@ -15,7 +15,7 @@ Usage 是 Solco 的只读额度读取域（2026-10-30 产品决策）：把各 A
 - `zhipu.go`：`api.z.ai`（国际）/ `open.bigmodel.cn`（中国）额度接口，Bearer API key。
 - `signin.go`：`SigninCache` 接口（Get/Set/Delete，生产为 nativeui 的 appSecrets（secretstore 加密文件）、测试为内存）——借用的他人登录经同意读取一次后把凭据副本存进 Solco 自己的条目，之后的读取不再触发对对方应用的 macOS 钥匙串询问；副本失效即删、下次重取。
 - `antigravity.go`：本机来源——`ps`+`lsof` 找 language_server 的 CSRF 与端口，仅回环请求；应用未运行即不可用。
-- `antigravity_cloud.go`：离线来源（默认，需用户同意）——读 Antigravity 自存的 Google OAuth（`~/.gemini/jetski-standalone-oauth-token`→旧 `antigravity-cli/…`→Keychain `gemini/antigravity`，含 go-keyring-base64），过期则用 installed-app 客户端在内存里刷新（不写回；凭据由 `ANTIGRAVITY_OAUTH_CLIENT_ID`/`ANTIGRAVITY_OAUTH_CLIENT_SECRET` 提供，未设置时回退调用本机 `agy models` 让 agy CLI 自刷 Keychain），POST `retrieveUserQuotaSummary`（daily 主机→生产主机，UA `antigravity/hub/2.24.0` 以同时返回 Gemini Models 与 Claude/GPT 的 5-hour/Weekly 窗口）+ 缺 Gemini 组时 `fetchAvailableModels` 兜底补齐（遇 429 透传退避）+ `loadCodeAssist` 取套餐（内存缓存 1 小时）；`agy models` 刷新带 5 分钟冷却；按模型组产出 5-hour/Weekly 与 Gemini 窗口（Group）。`NewAntigravity(allowed)` 先云端后本机，未允许时只问本机；缺 Gemini 组时并入本机 Gemini 窗口。官方不支持第三方使用，风险由用户承担；客户端凭据只来自 `ANTIGRAVITY_OAUTH_CLIENT_ID/SECRET`（2026-11-01 应 GitHub push protection 移除内嵌值）。
+- `antigravity_cli.go`：默认零凭据来源——通过本机 `agy -p "/usage" --output-format json --print-timeout 15s` 读额度（调用前先用 `os.Stat` 与不带 `-w` 的 `security find-generic-password` 确认存在已保存登录态，绝不读密码内容、绝不触发浏览器交互登录；遇 `Authentication required` 立即杀进程组返回 `ErrUnauthorized`），失败或未安装/未登录时回退本机运行中的 `language_server`；不再读取 OAuth 令牌、不再直连 `cloudcode-pa.googleapis.com`，也不再需要 `ANTIGRAVITY_OAUTH_CLIENT_ID/SECRET`。
 - `*_test.go`：httptest/假 Fetcher/注入时钟的表驱动测试（含令牌不泄漏检查，`-race` 通过）。
 
 法则: 只读·逐家同意·只访问自家域名·令牌与同意后的副本不落盘不进日志·不记历史

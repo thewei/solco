@@ -195,40 +195,28 @@ func TestUsageFailureKeepsLastValuesAndOffersAFix(t *testing.T) {
 	}
 }
 
-func TestUsageAntigravityWithoutPermissionOffersToAllowTheSignIn(t *testing.T) {
+func TestUsageAntigravityUnavailableOffersOpenAndRetryWithoutConsent(t *testing.T) {
 	ag := &fakeUsageFetcher{id: usage.Antigravity, err: usage.ErrSetup}
 	s, _ := usageTestShell(t, ag)
 	s.setUsageEnabled(usage.Antigravity, true)
 	tester := ui.NewTester(s.usagePage, 1000, 800)
 	settleFrames(tester, 3)
-	for _, want := range []string{"Allow Sign-In…", "Open Antigravity"} {
+	for _, want := range []string{"Open Antigravity", "Retry Now"} {
 		if !tester.HasText(want) {
 			t.Errorf("page lacks %q; texts=%q", want, tester.Texts())
 		}
 	}
+	if tester.HasText("Allow Sign-In…") {
+		t.Errorf("zero-credential agy CLI path must not offer Allow Sign-In…; texts=%q", tester.Texts())
+	}
 }
 
-func TestUsageAntigravityConsentRecordsAndSwitchOffWithdrawsIt(t *testing.T) {
+func TestUsageAntigravityNeedsNoConsentDialog(t *testing.T) {
 	s, _ := usageTestShell(t)
 	s.applySettings(func(v *settings.Settings) error { v.Usage.Configured = true; return nil })
 	s.requestUsageProvider(usage.Antigravity, true)
-	if !s.usage.consentOpen || s.usageEnabledFor(usage.Antigravity) {
-		t.Fatal("turning Antigravity on must ask before using its saved sign-in")
-	}
-	if _, msg := usageConsentText(usage.Antigravity); !strings.Contains(msg, "at your own risk") {
-		t.Fatalf("consent must state the risk: %q", msg)
-	}
-	s.usageConsentAllowed()
-	if !s.usageEnabledFor(usage.Antigravity) || !s.settings.Usage.SignInAllowed["antigravity"] {
-		t.Fatalf("Allow must switch it on and record the yes: %+v", s.settings.Usage)
-	}
-	if !s.usage.agySignIn.Load() {
-		t.Fatal("the fetch goroutine's mirror must follow")
-	}
-	s.setUsageEnabled(usage.Antigravity, false)
-	s.setUsageProvider(usage.Antigravity, false)
-	if s.settings.Usage.SignInAllowed["antigravity"] {
-		t.Fatal("switching Antigravity off must withdraw the permission")
+	if s.usage.consentOpen || !s.usageEnabledFor(usage.Antigravity) {
+		t.Fatalf("Antigravity must enable without consent dialog; consent=%v enabled=%v", s.usage.consentOpen, s.usageEnabledFor(usage.Antigravity))
 	}
 }
 

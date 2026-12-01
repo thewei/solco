@@ -8,7 +8,7 @@ import (
 )
 
 /**
- * [INPUT]: 依赖 settings.Usage（开关与同意）、internal/usage.Service（TTL 缓存、底线与限速）、usageState 的 site/agySignIn 原子镜像、applyOnWindow/invalidateQuickPanel
+ * [INPUT]: 依赖 settings.Usage（开关）、internal/usage.Service（TTL 缓存、底线与限速）、usageState 的 site 原子镜像、applyOnWindow/invalidateQuickPanel
  * [OUTPUT]: 对外提供 Shell.hostUsage（Host goroutine 取手机 Quota 视图数据）与 quotaProviderOf/quotaStateOf/quotaWindowOf（usage.Result → 线格式）
  * [POS]: 手机端 Quota 与桌面 /quota 同源同语义：读哪些 provider、是否已同意，完全沿用桌面设置（手机没有任何凭据路径）；
  *        手机打开视图 = 桌面打开页面的同一次「读一次」，force = 手动 Refresh（Service 的底线与限速语义不变）；
@@ -27,7 +27,6 @@ func (s *Shell) hostUsage(ctx context.Context, force bool) remotehost.Quota {
 	cfg := s.settingsService.Current().Usage
 	site := cfg.ZhipuSite
 	s.usage.site.Store(&site)
-	s.usage.agySignIn.Store(cfg.SignInAllowed[string(usage.Antigravity)])
 
 	var ids []usage.ID
 	for _, id := range usage.All {

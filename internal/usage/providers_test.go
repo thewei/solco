@@ -3,7 +3,6 @@ package usage
 import (
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -480,247 +479,159 @@ func TestFailuresCarryNoToken(t *testing.T) {
 	}
 }
 
-// ---- Antigravity cloud ----
+// ---- Antigravity CLI ----
 
-const agyQuotaJSON = `{"groups":[{"displayName":"Claude and GPT models","buckets":[
- {"bucketId":"3p-weekly","displayName":"Weekly Limit Remaining","remainingFraction":0.75,"resetTime":"2026-11-06T08:15:53Z","window":"weekly"},
- {"bucketId":"3p-5h","displayName":"Five Hour Limit Remaining","remainingFraction":0.9,"resetTime":"2026-10-30T13:15:53Z","window":"5h"}]}]}`
+const agyCLIUsageJSON = `{"conversation_id":"","status":"SUCCESS","response":"...","command":{"name":"usage","data":{"groups":[
+ {"name":"Gemini Models","buckets":[
+  {"id":"gemini-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":0.84,"reset_time":"2026-12-04T01:38:43Z"},
+  {"id":"gemini-5h","name":"Five Hour Limit Remaining","window":"5h","remaining_fraction":0.72,"reset_time":"2026-12-01T06:31:38Z"}
+ ]},
+ {"name":"Claude and GPT models","buckets":[
+  {"id":"3p-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z"},
+  {"id":"3p-5h","name":"Five Hour Limit Remaining","window":"5h","remaining_fraction":0.9,"reset_time":"2026-12-01T09:15:00Z"}
+ ]}
+]}}}`
 
-type agyServers struct {
-	cloud                *antigravityCloud
-	refreshes            int
-	form                 url.Values
-	quotaAuth, loadAuth  string
-	quotaCalls, loadCall int
-}
-
-func newAgyServers(t *testing.T, credJSON string) *agyServers {
-	t.Helper()
-	s := &agyServers{}
-	mux := http.NewServeMux()
-	mux.HandleFunc("/token", func(w http.ResponseWriter, r *http.Request) {
-		s.refreshes++
-		_ = r.ParseForm()
-		s.form = r.PostForm
-		_, _ = w.Write([]byte(`{"access_token":"fresh-access","expires_in":3599}`))
-	})
-	mux.HandleFunc("/quota", func(w http.ResponseWriter, r *http.Request) {
-		s.quotaCalls++
-		s.quotaAuth = r.Header.Get("Authorization")
-		_, _ = w.Write([]byte(agyQuotaJSON))
-	})
-	mux.HandleFunc("/load", func(w http.ResponseWriter, r *http.Request) {
-		s.loadCall++
-		s.loadAuth = r.Header.Get("Authorization")
-		_, _ = w.Write([]byte(`{"currentTier":{"name":"Antigravity"},"paidTier":{"name":"Google AI Pro"}}`))
-	})
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-	file := filepath.Join(t.TempDir(), "token")
-	if credJSON != "" {
-		if err := os.WriteFile(file, []byte(credJSON), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	s.cloud = &antigravityCloud{
-		client: srv.Client(), tokenURL: srv.URL + "/token", quotaURLs: []string{srv.URL + "/quota"}, loadURL: srv.URL + "/load",
-		files: []string{file}, keychain: func(context.Context) ([]byte, error) { return nil, errors.New("none") },
-		clientID: "cid", clientSec: "csec", userAgent: "ua", now: time.Now,
-	}
-	return s
-}
-
-func agyCred(access string, expiresIn time.Duration) string {
-	return fmt.Sprintf(`{"token":{"access_token":%q,"refresh_token":"refresh-1","expiry":%q}}`, access, time.Now().Add(expiresIn).Format(time.RFC3339Nano))
-}
-
-func TestAntigravityCloudUsesSavedTokenWhileValid(t *testing.T) {
-	s := newAgyServers(t, agyCred("saved-access", time.Hour))
-	snap, err := s.cloud.Fetch(ctx5(t))
+func TestParseAntigravityCLIParsesGroupsAndIgnoresEpochZero(t *testing.T) {
+	snap, err := parseAntigravityCLI([]byte("noise line\n" + agyCLIUsageJSON + "\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.refreshes != 0 || s.quotaAuth != "Bearer saved-access" || s.loadAuth != "Bearer saved-access" {
-		t.Fatalf("refreshes=%d quotaAuth=%q", s.refreshes, s.quotaAuth)
+	if len(snap.Windows) != 4 {
+		t.Fatalf("windows = %+v, want 4", snap.Windows)
 	}
-	if snap.Plan != "Google AI Pro" || len(snap.Windows) != 2 {
-		t.Fatalf("snap = %+v", snap)
+	// Gemini Models: 5-hour first, then Weekly
+	g5, gw := snap.Windows[0], snap.Windows[1]
+	if g5.Group != "Gemini Models" || g5.Name != "5-hour" || g5.Span != 5*time.Hour || math.Abs(g5.UsedPct-28) > 0.001 || g5.Resets.IsZero() {
+		t.Errorf("gemini 5h = %+v", g5)
 	}
-	five, week := snap.Windows[0], snap.Windows[1]
-	if five.Name != "5-hour" || five.Group != "Claude and GPT models" || math.Abs(five.UsedPct-10) > 0.001 || five.Span != 5*time.Hour {
-		t.Errorf("five = %+v", five)
+	if gw.Group != "Gemini Models" || gw.Name != "Weekly" || gw.Span != 7*24*time.Hour || math.Abs(gw.UsedPct-16) > 0.001 || gw.Resets.IsZero() {
+		t.Errorf("gemini weekly = %+v", gw)
 	}
-	if week.Name != "Weekly" || math.Abs(week.UsedPct-25) > 0.001 || week.Span != 7*24*time.Hour || week.Resets.IsZero() {
-		t.Errorf("week = %+v", week)
+	// Claude and GPT models: epoch-0 reset_time stays zero
+	c5, cw := snap.Windows[2], snap.Windows[3]
+	if c5.Group != "Claude and GPT models" || c5.Name != "5-hour" || math.Abs(c5.UsedPct-10) > 0.001 || c5.Resets.IsZero() {
+		t.Errorf("3p 5h = %+v", c5)
 	}
-}
-
-func TestAntigravityCloudRefreshesAnExpiredTokenInMemory(t *testing.T) {
-	s := newAgyServers(t, agyCred("old-access", -time.Hour))
-	if _, err := s.cloud.Fetch(ctx5(t)); err != nil {
-		t.Fatal(err)
-	}
-	if s.refreshes != 1 || s.quotaAuth != "Bearer fresh-access" {
-		t.Fatalf("refreshes=%d quotaAuth=%q", s.refreshes, s.quotaAuth)
-	}
-	if s.form.Get("refresh_token") != "refresh-1" || s.form.Get("client_id") != "cid" || s.form.Get("grant_type") != "refresh_token" {
-		t.Errorf("refresh form = %v", s.form)
-	}
-	// The refreshed token is reused; the saved file is never written back.
-	if _, err := s.cloud.Fetch(ctx5(t)); err != nil || s.refreshes != 1 {
-		t.Fatalf("second read refreshed again: %d, %v", s.refreshes, err)
-	}
-	if raw, _ := os.ReadFile(s.cloud.files[0]); strings.Contains(string(raw), "fresh-access") {
-		t.Fatal("refreshed token was written back to Antigravity's file")
+	if cw.Group != "Claude and GPT models" || cw.Name != "Weekly" || cw.UsedPct != 0 || !cw.Resets.IsZero() {
+		t.Errorf("3p weekly = %+v (epoch zero reset_time must stay zero)", cw)
 	}
 }
 
-func TestAntigravityCloudWithoutASavedSignIn(t *testing.T) {
-	s := newAgyServers(t, "")
-	if _, err := s.cloud.Fetch(ctx5(t)); !errors.Is(err, ErrSetup) {
+func TestAntigravityCLIDoesNotInvokeWhenNotSignedIn(t *testing.T) {
+	ran := false
+	cli := &antigravityCLI{
+		findCLI:       func(string) (string, error) { return "/usr/local/bin/agy", nil },
+		files:         []string{filepath.Join(t.TempDir(), "missing")},
+		keychainCheck: func(context.Context) bool { return false },
+		run: func(context.Context, string) ([]byte, error) {
+			ran = true
+			return nil, nil
+		},
+		now: time.Now,
+	}
+	if _, err := cli.Fetch(ctx5(t)); !errors.Is(err, ErrSetup) {
 		t.Fatalf("err = %v, want ErrSetup", err)
 	}
-}
-
-func TestParseAgyCredentialsKeyringWrapper(t *testing.T) {
-	raw := agyKeyringB64 + base64.StdEncoding.EncodeToString([]byte(agyCred("kc-access", time.Hour)))
-	cred, ok := parseAgyCredentials([]byte(raw))
-	if !ok || cred.Token.Access != "kc-access" {
-		t.Fatalf("cred = %+v ok=%v", cred, ok)
-	}
-	if _, ok := parseAgyCredentials([]byte("garbage")); ok {
-		t.Fatal("garbage parsed as credentials")
+	if ran {
+		t.Fatal("agy must not be invoked when no saved sign-in exists (would trigger browser auth)")
 	}
 }
 
-func TestAntigravityNeedsPermissionForTheSavedSignIn(t *testing.T) {
-	s := newAgyServers(t, agyCred("saved-access", time.Hour))
-	down := &antigravity{client: http.DefaultClient, discover: func(context.Context) (string, []int, error) {
-		return "", nil, fmt.Errorf("%w: Antigravity is not running", ErrUnavailable)
-	}}
-	allowed := false
-	both := &antigravityBoth{cloud: s.cloud, local: down, allowed: func() bool { return allowed }}
-	if _, err := both.Fetch(ctx5(t)); !errors.Is(err, ErrSetup) || s.quotaCalls != 0 {
-		t.Fatalf("without permission: err=%v quotaCalls=%d (must not touch the sign-in)", err, s.quotaCalls)
+func TestAntigravityCLIFetchesWithSavedTokenFileOrKeychain(t *testing.T) {
+	tokenFile := filepath.Join(t.TempDir(), "jetski-standalone-oauth-token")
+	if err := os.WriteFile(tokenFile, []byte(`{}`), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	allowed = true
+	var gotBin string
+	cli := &antigravityCLI{
+		findCLI:       func(string) (string, error) { return "/opt/homebrew/bin/agy", nil },
+		files:         []string{tokenFile},
+		keychainCheck: func(context.Context) bool { return false },
+		run: func(_ context.Context, binary string) ([]byte, error) {
+			gotBin = binary
+			return []byte(agyCLIUsageJSON), nil
+		},
+		now: time.Now,
+	}
+	snap, err := cli.Fetch(ctx5(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotBin != "/opt/homebrew/bin/agy" || len(snap.Windows) != 4 {
+		t.Fatalf("bin=%q snap=%+v", gotBin, snap)
+	}
+}
+
+func TestAntigravityCLIMapsErrorsAndFallsBackToLocal(t *testing.T) {
+	// Error JSON mapping
+	if _, err := parseAntigravityCLI([]byte(`{"status":"ERROR","error":{"message":"429 RESOURCE_EXHAUSTED"}}`)); err == nil || !strings.Contains(err.Error(), "rate limited") {
+		t.Fatalf("429 err = %v", err)
+	}
+	if _, err := parseAntigravityCLI([]byte(`{"status":"ERROR","error":{"message":"401 UNAUTHENTICATED"}}`)); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("401 err = %v, want ErrUnauthorized", err)
+	}
+
+	// Fallback: CLI unavailable -> local language server succeeds
+	localSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(antigravityBodyJSON))
+	}))
+	defer localSrv.Close()
+	u, _ := url.Parse(localSrv.URL)
+	livePort, _ := strconv.Atoi(u.Port())
+	local := &antigravity{
+		client:   localSrv.Client(),
+		discover: func(context.Context) (string, []int, error) { return "tok", []int{livePort}, nil },
+	}
+	noCLI := &antigravityCLI{
+		findCLI: func(string) (string, error) { return "", fmt.Errorf("%w: agy not found", ErrSetup) },
+	}
+	both := &antigravityBoth{cli: noCLI, local: local}
 	snap, err := both.Fetch(ctx5(t))
 	if err != nil || len(snap.Windows) != 2 {
-		t.Fatalf("with permission: %+v, %v", snap, err)
+		t.Fatalf("fallback to local: snap=%+v err=%v", snap, err)
 	}
-	// No saved sign-in and no running app.
-	empty := newAgyServers(t, "")
-	both = &antigravityBoth{cloud: empty.cloud, local: down, allowed: func() bool { return true }}
-	if _, err := both.Fetch(ctx5(t)); !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("nothing available: err = %v", err)
+
+	// Neither CLI sign-in nor running app -> ErrSetup
+	downLocal := &antigravity{
+		client: http.DefaultClient,
+		discover: func(context.Context) (string, []int, error) {
+			return "", nil, fmt.Errorf("%w: not running", ErrUnavailable)
+		},
+	}
+	both = &antigravityBoth{cli: noCLI, local: downLocal}
+	if _, err := both.Fetch(ctx5(t)); !errors.Is(err, ErrSetup) {
+		t.Fatalf("nothing available: err = %v, want ErrSetup", err)
+	}
+
+	// RateLimitedError from CLI is propagated without falling back to local
+	rateLimitedCLI := &antigravityCLI{
+		findCLI:       func(string) (string, error) { return "/bin/agy", nil },
+		keychainCheck: func(context.Context) bool { return true },
+		run: func(context.Context, string) ([]byte, error) {
+			return []byte(`{"status":"ERROR","error":{"message":"429 rate limit"}}`), nil
+		},
+		now: time.Now,
+	}
+	both = &antigravityBoth{cli: rateLimitedCLI, local: local}
+	if _, err := both.Fetch(ctx5(t)); err == nil || !strings.Contains(err.Error(), "rate limited") {
+		t.Fatalf("rate limit must propagate: err = %v", err)
 	}
 }
 
-func TestAntigravityCloudRefreshesViaAgyCLIWhenNoClientSecret(t *testing.T) {
-	s := newAgyServers(t, agyCred("old-access", -time.Hour))
-	s.cloud.clientID, s.cloud.clientSec = "", ""
-	cliCalls := 0
-	s.cloud.cliRefresh = func(context.Context) error {
-		cliCalls++
-		return os.WriteFile(s.cloud.files[0], []byte(agyCred("cli-fresh-access", time.Hour)), 0o600)
-	}
-	snap, err := s.cloud.Fetch(ctx5(t))
-	if err != nil {
+func TestRunAgyUsageCLIAbortsImmediatelyOnAuthPrompt(t *testing.T) {
+	dir := t.TempDir()
+	script := filepath.Join(dir, "agy")
+	content := "#!/bin/sh\necho 'Authentication required. Please visit the URL to log in:'\nsleep 30\n"
+	if err := os.WriteFile(script, []byte(content), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if cliCalls != 1 || s.refreshes != 0 || s.quotaAuth != "Bearer cli-fresh-access" || len(snap.Windows) != 2 {
-		t.Fatalf("cliCalls=%d refreshes=%d quotaAuth=%q windows=%d", cliCalls, s.refreshes, s.quotaAuth, len(snap.Windows))
+	start := time.Now()
+	_, err := runAgyUsageCLI(ctx5(t), script)
+	if !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("err = %v, want ErrUnauthorized", err)
 	}
-}
-
-func TestAntigravityCloudMergesGeminiFromFetchAvailableModels(t *testing.T) {
-	s := newAgyServers(t, agyCred("saved-access", time.Hour))
-	mux := http.NewServeMux()
-	mux.HandleFunc("/models", func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"models":{
-			"gemini-3-flash":{"displayName":"Gemini 3 Flash","quotaInfo":{"remainingFraction":0.8,"resetTime":"2026-12-01T08:11:41Z"}},
-			"gemini-2.5-pro":{"displayName":"Gemini 2.5 Pro","quotaInfo":{"remainingFraction":0.8,"resetTime":"2026-12-01T08:11:41Z"}},
-			"claude-opus-5-5-high":{"displayName":"Claude Opus 5.5 (High)","quotaInfo":{"remainingFraction":0.9,"resetTime":"2026-12-01T08:11:41Z"}}
-		}}`))
-	})
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-	s.cloud.modelsURL = srv.URL + "/models"
-
-	snap, err := s.cloud.Fetch(ctx5(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(snap.Windows) != 3 {
-		t.Fatalf("windows = %+v, want 3", snap.Windows)
-	}
-	gem := snap.Windows[2]
-	if gem.Group != "Gemini models" || gem.Name != "Gemini 2.5 Pro +1" || math.Abs(gem.UsedPct-20) > 0.001 || gem.Resets.IsZero() {
-		t.Fatalf("gemini window = %+v", gem)
-	}
-	// Plan (loadCodeAssist) is cached for 1 hour across refreshes.
-	if _, err := s.cloud.Fetch(ctx5(t)); err != nil {
-		t.Fatal(err)
-	}
-	if s.loadCall != 1 {
-		t.Fatalf("loadCall = %d, want 1 (cached)", s.loadCall)
-	}
-}
-
-func TestAntigravityCloudModelsRateLimitPropagatesAndCLIRefreshHasCooldown(t *testing.T) {
-	s := newAgyServers(t, agyCred("old-access", -time.Hour))
-	s.cloud.clientID, s.cloud.clientSec = "", ""
-	cliCalls := 0
-	s.cloud.cliRefresh = func(context.Context) error {
-		cliCalls++
-		return errors.New("agy failed")
-	}
-	if _, err := s.cloud.Fetch(ctx5(t)); !errors.Is(err, ErrSetup) {
-		t.Fatalf("first err = %v, want ErrSetup", err)
-	}
-	if _, err := s.cloud.Fetch(ctx5(t)); !errors.Is(err, ErrSetup) || cliCalls != 1 {
-		t.Fatalf("cliCalls = %d, want 1 within cooldown", cliCalls)
-	}
-
-	s2 := newAgyServers(t, agyCred("saved-access", time.Hour))
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusTooManyRequests)
-	}))
-	t.Cleanup(srv.Close)
-	s2.cloud.modelsURL = srv.URL
-	if _, err := s2.cloud.Fetch(ctx5(t)); err == nil || !strings.Contains(err.Error(), "rate limited") {
-		t.Fatalf("err = %v, want RateLimitedError", err)
-	} else if s2.loadCall != 0 {
-		t.Fatalf("loadCall = %d, must stop before loadCodeAssist on 429", s2.loadCall)
-	}
-}
-
-func TestParseAntigravityQuotaIncludesGemini5hAndWeekly(t *testing.T) {
-	var body agyQuotaBody
-	raw := `{"groups":[
-		{"displayName":"Gemini Models","buckets":[
-			{"bucketId":"gemini-weekly","window":"weekly","remainingFraction":0.84,"resetTime":"2026-12-04T01:38:43Z"},
-			{"bucketId":"gemini-5h","window":"5h","remainingFraction":0.72,"resetTime":"2026-12-01T06:31:38Z"}
-		]},
-		{"displayName":"Claude and GPT models","buckets":[
-			{"bucketId":"3p-weekly","window":"weekly","remainingFraction":1},
-			{"bucketId":"3p-5h","window":"5h","remainingFraction":1}
-		]}
-	]}`
-	if err := json.Unmarshal([]byte(raw), &body); err != nil {
-		t.Fatal(err)
-	}
-	snap, err := parseAntigravityQuota(body, time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(snap.Windows) != 4 || !hasGroup(snap, "gemini") {
-		t.Fatalf("snap = %+v", snap)
-	}
-	if snap.Windows[0].Group != "Gemini Models" || snap.Windows[0].Name != "5-hour" || snap.Windows[0].Span != 5*time.Hour {
-		t.Errorf("first = %+v", snap.Windows[0])
-	}
-	if snap.Windows[1].Group != "Gemini Models" || snap.Windows[1].Name != "Weekly" || snap.Windows[1].Span != 7*24*time.Hour {
-		t.Errorf("second = %+v", snap.Windows[1])
+	if time.Since(start) > 2*time.Second {
+		t.Fatalf("took %v to abort on auth prompt", time.Since(start))
 	}
 }

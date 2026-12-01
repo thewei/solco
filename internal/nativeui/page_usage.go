@@ -200,10 +200,7 @@ func (s *Shell) usageSource(id usage.ID) string {
 		}
 		return "GitHub CLI sign-in · api.github.com"
 	case usage.Antigravity:
-		if s.settings.Usage.SignInAllowed[string(id)] {
-			return "Antigravity's saved sign-in · cloudcode-pa.googleapis.com"
-		}
-		return "Antigravity's local server · this Mac only"
+		return "Antigravity CLI on this Mac · no sign-in read"
 	}
 	return ""
 }
@@ -319,7 +316,7 @@ func usageConsentNote(id usage.ID) string {
 	case usage.Copilot:
 		return "Uses your GitHub CLI sign-in after you allow it — or your token"
 	case usage.Antigravity:
-		return "Uses Antigravity's saved sign-in, after you allow it — works with the app closed"
+		return "Asks the local agy CLI (or running app); reads no sign-in"
 	}
 	return ""
 }
@@ -630,11 +627,6 @@ func (s *Shell) usageProblem(c *ui.Context, id usage.ID, res usage.Result, now t
 		ui.Row(c).Gap(sp.S).Children(func() {
 			switch {
 			case id == usage.Antigravity && (res.State == usage.StateUnavailable || res.State == usage.StateSetup || res.State == usage.StateExpired):
-				if !s.settings.Usage.SignInAllowed[string(id)] {
-					if compactPrimaryButton(c, "Allow Sign-In…").Clicked() {
-						s.usage.consentOpen, s.usage.consentFor = true, id
-					}
-				}
 				if compactButton(c, "Open Antigravity").Clicked() {
 					s.openUsageApp(id)
 				}
@@ -997,9 +989,6 @@ func usageConsentText(id usage.ID) (title, message string) {
 	case usage.Copilot:
 		return "Allow Solco to use your GitHub CLI sign-in?",
 			"Solco asks the gh command for your GitHub token, only to ask api.github.com for your Copilot usage. It is never stored or sent anywhere else."
-	case usage.Antigravity:
-		return "Allow Solco to use Antigravity's saved sign-in?",
-			"Solco reads the Google sign-in Antigravity saved on this Mac (a file in ~/.gemini, or its Keychain item) and uses it only to ask Google's cloudcode-pa.googleapis.com for your quota, so limits show even while Antigravity is closed. A refreshed token stays in memory. Google does not offer this as a supported API for other apps; using it is at your own risk, and your account could be restricted."
 	}
 	return "Allow Solco to read this sign-in?", ""
 }

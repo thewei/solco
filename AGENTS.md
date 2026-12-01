@@ -172,6 +172,7 @@ The user-approved decisions behind the rules above are kept word for word in `do
 - 2026-11-19 · Phone Feedback: the page stays up on a bad network, loads before it is opened, and reads in order (amends the 2026-11-09 Feedback entries)
 - 2026-11-19 · Phone Feedback, second batch: a slow first read shows the saved copy, failing reads back off, urgent threads are saved (amends the entry above)
 - 2026-12-01 · Chat view: separate Thinking folds from tool calls (amends Chat view: the A+B direction)
+- 2026-12-01 · Antigravity quota reads through the agy CLI (amends Quota page)
 
 ## Git safety
 
