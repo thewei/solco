@@ -269,6 +269,9 @@ func RunLaunchTransaction(ctx context.Context, runtime LaunchRuntime, preparer P
 		if sessionMatches && started.InteractiveReady {
 			break
 		}
+		if started.Status == "blocked" {
+			return LaunchOutcome{}, readinessFailure("agent is blocked waiting for user input")
+		}
 		if !time.Now().Before(deadline) {
 			return LaunchOutcome{}, readinessFailure(fmt.Sprintf(
 				"agent identity/readiness verification failed (interactive_ready=%t)", started.InteractiveReady))

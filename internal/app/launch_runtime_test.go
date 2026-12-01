@@ -1,14 +1,22 @@
 package app
 
 import (
+	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
+	"net"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/thewei/solco/internal/agent"
+	"github.com/thewei/solco/internal/conversation"
+	"github.com/thewei/solco/internal/herdr"
 	"github.com/thewei/solco/internal/history"
 )
 
@@ -226,4 +234,211 @@ type failingPromptRuntime struct {
 
 func (failingPromptRuntime) PromptAgentOnce(ctx context.Context, paneID string, text string) error {
 	return errors.New("pane went away")
+}
+
+func startFakeHerdrSocket(t *testing.T, onWait func(until []string) error) {
+	t.Helper()
+	shortRoot, err := os.MkdirTemp("/tmp", "shapp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(shortRoot) })
+	home := filepath.Join(shortRoot, "home")
+	socketDir := filepath.Join(home, ".config", "herdr")
+	if err := os.MkdirAll(socketDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	listener, err := net.Listen("unix", filepath.Join(socketDir, "herdr.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { listener.Close() })
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				reader := bufio.NewReader(c)
+				for {
+					line, err := reader.ReadBytes('\n')
+					if err != nil {
+						return
+					}
+					var req struct {
+						Method string         `json:"method"`
+						Params map[string]any `json:"params"`
+					}
+					if json.Unmarshal(line, &req) != nil {
+						continue
+					}
+					var env map[string]any
+					switch req.Method {
+					case "ping":
+						env = map[string]any{"result": map[string]any{"type": "pong", "protocol": 22, "version": "fake"}}
+					case "agent.wait":
+						rawUntil, _ := req.Params["until"].([]any)
+						until := make([]string, 0, len(rawUntil))
+						for _, u := range rawUntil {
+							if s, ok := u.(string); ok {
+								until = append(until, s)
+							}
+						}
+						if err := onWait(until); err != nil {
+							env = map[string]any{"error": map[string]string{"code": "timeout", "message": err.Error()}}
+						} else {
+							env = map[string]any{"result": map[string]any{"type": "agent_info", "agent": map[string]any{"pane_id": "pane-1", "agent_status": "done", "interactive_ready": true}}}
+						}
+					default:
+						env = map[string]any{"error": map[string]string{"code": "unexpected", "message": req.Method}}
+					}
+					b, _ := json.Marshal(env)
+					c.Write(append(b, '\n'))
+				}
+			}(conn)
+		}
+	}()
+}
+
+// TestHerdrLaunchRuntimeWaitAgentIdleAcceptsDoneAndBlocked verifies that an
+// unfocused newly launched agent (which Herdr marks "done" instead of "idle"
+// once startup finishes, or "blocked" on a trust prompt) satisfies WaitAgentIdle.
+func TestHerdrLaunchRuntimeWaitAgentIdleAcceptsDoneAndBlocked(t *testing.T) {
+	var seen []string
+	startFakeHerdrSocket(t, func(until []string) error {
+		seen = until
+		if !slices.Contains(until, "done") || !slices.Contains(until, "blocked") {
+			return errors.New("timed out waiting for idle only")
+		}
+		return nil
+	})
+	rt := (&LaunchService{manager: herdr.NewManager()}).RuntimeFor("default")
+	if err := rt.WaitAgentIdle(context.Background(), "pane-1", 5000); err != nil {
+		t.Fatalf("WaitAgentIdle(until=%v) failed: %v", seen, err)
+	}
+}
+
+// TestHerdrDeliveryTransportWaitTurnBoundaryAcceptsDone verifies that queued
+// follow-ups settle when an unfocused pane finishes its turn as "done".
+func TestHerdrDeliveryTransportWaitTurnBoundaryAcceptsDone(t *testing.T) {
+	var seen []string
+	startFakeHerdrSocket(t, func(until []string) error {
+		seen = until
+		if !slices.Contains(until, "done") || slices.Contains(until, "blocked") {
+			return errors.New("unexpected until states")
+		}
+		return nil
+	})
+	tr := &herdrDeliveryTransport{manager: herdr.NewManager()}
+	if err := tr.WaitTurnBoundary(context.Background(), conversation.QueueItem{Instance: "default", AgentPaneID: "pane-1"}); err != nil {
+		t.Fatalf("WaitTurnBoundary(until=%v) failed: %v", seen, err)
+	}
+}
+
+// TestWorkspaceIDForPathSkipsOrphansAndResolvesSymlinks pins two Continue bugs:
+// (1) herdr-core's synthetic "terminals" gathering carries a terminal's cwd,
+// which must never match as a target workspace (ErrCoreUnplaced on tab.create);
+// (2) symlinked project paths match the existing workspace instead of creating
+// a duplicate.
+func TestWorkspaceIDForPathSkipsOrphansAndResolvesSymlinks(t *testing.T) {
+	shortRoot, err := os.MkdirTemp("/tmp", "solco-ws")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(shortRoot) })
+
+	realDir := filepath.Join(shortRoot, "real-repo")
+	linkDir := filepath.Join(shortRoot, "link-repo")
+	orphanDir := filepath.Join(shortRoot, "orphan-repo")
+	for _, d := range []string{realDir, orphanDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(realDir, linkDir); err != nil {
+		t.Fatal(err)
+	}
+	resolvedReal, err := filepath.EvalSymlinks(realDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sock := filepath.Join(shortRoot, "hc.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	t.Setenv("HC_SOCKET", sock)
+
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				r := bufio.NewReader(c)
+				line, err := r.ReadBytes('\n')
+				if err != nil {
+					return
+				}
+				var req struct {
+					ID     any    `json:"id"`
+					Method string `json:"method"`
+				}
+				if json.Unmarshal(line, &req) != nil {
+					return
+				}
+				var result any
+				switch req.Method {
+				case "terminal.list":
+					result = map[string]any{
+						"terminals": []map[string]any{
+							{"address": "t1", "state": "live", "cwd": orphanDir},
+							{"address": "t2", "state": "live", "cwd": resolvedReal, "labels": map[string]string{"herdr.space": "sp1", "herdr.tab": "tb1"}},
+						},
+					}
+				case "doc.get":
+					result = map[string]any{
+						"version": 1,
+						"value": map[string]any{
+							"spaces": []map[string]any{{
+								"id": "sp1", "name": "real-repo", "folder": resolvedReal,
+								"tabs": []map[string]any{{
+									"id": "tb1", "name": "main",
+									"root": map[string]any{"id": "tb1", "type": "row", "children": []any{map[string]any{"id": "p1", "type": "block", "content": map[string]any{"terminal": "t2"}}}},
+								}},
+							}},
+						},
+					}
+				}
+				resp, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": result})
+				_, _ = c.Write(append(resp, '\n'))
+			}(conn)
+		}
+	}()
+
+	svc := NewLaunchService(herdr.NewManager())
+	rt := svc.RuntimeFor("core/default")
+
+	got, err := rt.WorkspaceIDForPath(context.Background(), linkDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "sp1" {
+		t.Fatalf("symlink WorkspaceIDForPath = %q, want sp1", got)
+	}
+
+	gotOrphan, err := rt.WorkspaceIDForPath(context.Background(), orphanDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotOrphan != "" {
+		t.Fatalf("orphan WorkspaceIDForPath = %q, want empty (must skip terminals)", gotOrphan)
+	}
 }

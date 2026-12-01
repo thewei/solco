@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/thewei/solco/internal/history"
 )
@@ -35,6 +36,7 @@ type fakeLaunchRuntime struct {
 	// (the uncertain-start reconciliation proof).
 	startAgentAppears bool
 	identityReady     bool
+	agentStatus       string
 }
 
 func (f *fakeLaunchRuntime) CreateTabWithoutFocus(ctx context.Context, workspaceID, cwd string) (TabCreated, error) {
@@ -100,6 +102,7 @@ func (f *fakeLaunchRuntime) AgentByPane(ctx context.Context, paneID string) (*St
 		PaneID: paneID, Agent: kind,
 		AgentSession:     kind + ":session-1",
 		InteractiveReady: f.identityReady,
+		Status:           f.agentStatus,
 	}, nil
 }
 
@@ -472,4 +475,34 @@ type failingKeysRuntime struct {
 
 func (f *failingKeysRuntime) SendAgentKeys(ctx context.Context, paneID string, keys []string) error {
 	return f.keysErr
+}
+
+func TestTransactionReturnsEarlyWhenStartedAgentIsBlocked(t *testing.T) {
+	rt := &fakeLaunchRuntime{
+		workspaceID:       "w1",
+		startAgentAppears: true,
+		agentKind:         "agy",
+		agentStatus:       "blocked",
+		identityReady:     false,
+	}
+	intent := launchTestIntent()
+	intent.Agent = history.AgentAntigravity
+	intent.SkipInitialPrompt = true
+	timings := TransactionTimings{
+		ShellReadyTimeoutMS:     500,
+		AgentStartTimeoutMS:     500,
+		ReadinessTimeoutMS:      500,
+		IdentityVerifyTimeoutMS: 2000,
+		IdentityPollMS:          50,
+		RetrySettleMS:           50,
+	}
+	start := time.Now()
+	_, failure := RunLaunchTransaction(context.Background(), rt, readyPreparer{}, intent, timings)
+	elapsed := time.Since(start)
+	if failure == nil || failure.Kind != "agent-created" || failure.Phase != PhaseNotReady {
+		t.Fatalf("failure = %+v, want agent-created not-ready", failure)
+	}
+	if elapsed >= 500*time.Millisecond {
+		t.Fatalf("blocked startup burned %v polling instead of returning early", elapsed)
+	}
 }

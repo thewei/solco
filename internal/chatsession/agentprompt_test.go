@@ -118,11 +118,12 @@ func TestDetectAgentPromptIgnoresOrdinaryScreens(t *testing.T) {
 
 func TestDetectTerminalDialog(t *testing.T) {
 	for screen, want := range map[string]string{
-		"  │  ⚠ Workspace Trust Required   │":                                             "Cursor Agent is asking whether to trust this folder.",
-		" │ ↑/↓ option · ←/→ question · Space select · Enter next/submit · Esc to skip │": "Cursor Agent is asking a question in the terminal.",
-		"Do you trust the contents of this project?\n> Yes, I trust this folder":          "Antigravity CLI is asking whether to trust this folder.",
-		"Terms of Service & Data Use":                                                     "Antigravity CLI is showing its first-run setup.",
-		"Welcome\nChoose your color scheme:":                                              "Antigravity CLI is showing its first-run setup.",
+		"  │  ⚠ Workspace Trust Required   │":                                                                         "Cursor Agent is asking whether to trust this folder.",
+		" │ ↑/↓ option · ←/→ question · Space select · Enter next/submit · Esc to skip │":                             "Cursor Agent is asking a question in the terminal.",
+		"Do you trust the contents of this project?\n> Yes, I trust this folder":                                      "Antigravity CLI is asking whether to trust this folder.",
+		"Terms of Service & Data Use":                                                                                 "Antigravity CLI is showing its first-run setup.",
+		"Welcome\nChoose your color scheme:":                                                                          "Antigravity CLI is showing its first-run setup.",
+		"Welcome to the Antigravity CLI. You are currently not signed in.\n\nSelect login method:\n> 1. Google OAuth": "Antigravity CLI is waiting for sign-in in the terminal.",
 	} {
 		if got, ok := DetectTerminalDialog(screen); !ok || got != want {
 			t.Errorf("%q -> %q %v", screen, got, ok)
@@ -130,5 +131,8 @@ func TestDetectTerminalDialog(t *testing.T) {
 	}
 	if _, ok := DetectTerminalDialog("  → Add a follow-up\n  Composer 2.5"); ok {
 		t.Error("an ordinary Cursor screen is not a dialog")
+	}
+	if _, ok := DetectTerminalDialog("Welcome to the Antigravity CLI. You are currently not signed in.\n\n ⣟  Signing in..."); ok {
+		t.Error("automatic sign-in spinner must not be treated as a terminal-only login prompt")
 	}
 }

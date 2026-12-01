@@ -197,18 +197,21 @@ func clip(text string, limit int) string {
 // signal. Each reason is shown to the user.
 var terminalDialogs = []struct {
 	marker *regexp.Regexp
+	ignore *regexp.Regexp
 	reason string
 }{
-	{regexp.MustCompile(`Workspace Trust Required`), "Cursor Agent is asking whether to trust this folder."},
-	{regexp.MustCompile(`Space select · Enter next/submit`), "Cursor Agent is asking a question in the terminal."},
-	{regexp.MustCompile(`Do you trust the contents of this project\?`), "Antigravity CLI is asking whether to trust this folder."},
-	{regexp.MustCompile(`Terms of Service & Data Use|Choose your color scheme`), "Antigravity CLI is showing its first-run setup."},
+	{marker: regexp.MustCompile(`Workspace Trust Required`), reason: "Cursor Agent is asking whether to trust this folder."},
+	{marker: regexp.MustCompile(`Space select · Enter next/submit`), reason: "Cursor Agent is asking a question in the terminal."},
+	{marker: regexp.MustCompile(`Do you trust the contents of this project\?`), reason: "Antigravity CLI is asking whether to trust this folder."},
+	{marker: regexp.MustCompile(`Terms of Service & Data Use|Choose your color scheme`), reason: "Antigravity CLI is showing its first-run setup."},
+	{marker: regexp.MustCompile(`Select login method:`), reason: "Antigravity CLI is waiting for sign-in in the terminal."},
+	{marker: regexp.MustCompile(`You are currently not signed in\.`), ignore: regexp.MustCompile(`Signing in\.\.\.`), reason: "Antigravity CLI is waiting for sign-in in the terminal."},
 }
 
 // DetectTerminalDialog reports a terminal-only page showing on screen.
 func DetectTerminalDialog(screen string) (string, bool) {
 	for _, dialog := range terminalDialogs {
-		if dialog.marker.MatchString(screen) {
+		if dialog.marker.MatchString(screen) && (dialog.ignore == nil || !dialog.ignore.MatchString(screen)) {
 			return dialog.reason, true
 		}
 	}

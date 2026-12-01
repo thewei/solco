@@ -197,7 +197,7 @@ func (t *herdrDeliveryTransport) WaitTurnBoundary(ctx context.Context, item conv
 	if t.manager == nil {
 		return errors.New("herdr transport unavailable")
 	}
-	return t.manager.WaitAgentState(ctx, item.Instance, item.AgentPaneID, []string{"idle"}, deliveryWaitTimeoutMS)
+	return t.manager.WaitAgentState(ctx, item.Instance, item.AgentPaneID, []string{"idle", "done"}, deliveryWaitTimeoutMS)
 }
 
 func (t *herdrDeliveryTransport) OccupantFingerprint(ctx context.Context, item conversation.QueueItem) (string, error) {
@@ -339,7 +339,10 @@ func (r *herdrLaunchRuntime) ErrorIsUncertain(err error) bool {
 }
 
 func (r *herdrLaunchRuntime) WaitAgentIdle(ctx context.Context, paneID string, timeoutMS int64) error {
-	return r.manager.WaitAgentState(ctx, r.session, paneID, []string{"idle"}, timeoutMS)
+	// Unfocused tabs settle from startup spinners into "done" instead of "idle",
+	// and blocked prompts (e.g. folder trust) must surface to blockedOnHuman
+	// instead of burning the 60s readiness timeout.
+	return r.manager.WaitAgentState(ctx, r.session, paneID, []string{"idle", "done", "blocked"}, timeoutMS)
 }
 
 func (r *herdrLaunchRuntime) AgentByPane(ctx context.Context, paneID string) (*agent.StartedAgent, error) {
