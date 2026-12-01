@@ -1840,6 +1840,7 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
                 <span className="sp" />
                 {state?.contextTokens && !recording ? (
                   <ContextControl
+                    key={conversationId}
                     used={state.contextTokens}
                     open={panel === "context"}
                     onToggle={() => setPanel(panel === "context" ? null : "context")}

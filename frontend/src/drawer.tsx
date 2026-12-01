@@ -12,6 +12,7 @@ import { TurnRow } from "./turn";
  */
 
 const POLL_MS = 1500;
+const RETRY_BACKOFF_MS = [3000, 6000, 10000];
 
 // Drawer sizing bounds: the reader drags the drawer's left edge between
 // them; App carries the width on the chat root's --drawer-w, so the
@@ -36,10 +37,12 @@ export function SubagentDrawer({
   const [dragging, setDragging] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  const retryRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     let alive = true;
     let timer = 0;
+    let failures = 0;
     setView(null);
     setFailed(false);
     stick.current = true;
@@ -48,17 +51,30 @@ export function SubagentDrawer({
         .openSubagent(id)
         .then((next) => {
           if (!alive) return;
+          failures = 0;
           setView(next);
           setFailed(false);
           if (next.subagent.status === "running") timer = window.setTimeout(load, POLL_MS);
         })
         .catch(() => {
-          if (alive) setFailed(true);
+          if (!alive) return;
+          failures += 1;
+          setFailed(true);
+          const delay = RETRY_BACKOFF_MS[Math.min(failures - 1, RETRY_BACKOFF_MS.length - 1)];
+          timer = window.setTimeout(load, delay);
         });
+    };
+    retryRef.current = () => {
+      if (!alive) return;
+      window.clearTimeout(timer);
+      failures = 0;
+      setFailed(false);
+      load();
     };
     load();
     return () => {
       alive = false;
+      retryRef.current = null;
       window.clearTimeout(timer);
     };
   }, [id]);
@@ -147,7 +163,14 @@ export function SubagentDrawer({
           stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
         }}
       >
-        {failed ? <div className="chat-note">Can't read this sub-agent.</div> : null}
+        {failed ? (
+          <div className="chat-note">
+            Can't read this sub-agent.{" "}
+            <button type="button" className="ghost" onClick={() => retryRef.current?.()}>
+              Retry
+            </button>
+          </div>
+        ) : null}
         {view?.error ? <div className="chat-note">{view.error}</div> : null}
         {!view && !failed ? <div className="chat-note">Loading…</div> : null}
         {turns.map((turn, index) => (
