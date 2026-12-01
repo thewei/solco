@@ -702,28 +702,30 @@ function withSvgNamespace(svg: string): string {
 let mermaidApi: Promise<typeof import("mermaid")["default"]> | null = null;
 let mermaidTheme = "";
 
+const MERMAID_BASE_CONFIG = {
+  startOnLoad: false,
+  // strict sanitizes labels and disables click callbacks: the page
+  // renders agent-authored text, so the library's safe mode stays on.
+  securityLevel: "strict" as const,
+  // Parse failures surface as our own muted line, not the library's
+  // error-bomb SVG injected into the page.
+  suppressErrorRendering: true,
+  fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif',
+};
+
 function loadMermaid(theme: string) {
   if (!mermaidApi) {
-    mermaidApi = import("mermaid").then((mod) => {
-      mod.default.initialize({
-        startOnLoad: false,
-        // strict sanitizes labels and disables click callbacks: the page
-        // renders agent-authored text, so the library's safe mode stays on.
-        securityLevel: "strict",
-        // Parse failures surface as our own muted line, not the library's
-        // error-bomb SVG injected into the page.
-        suppressErrorRendering: true,
-        fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif',
-      });
-      return mod.default;
-    });
+    mermaidApi = import("mermaid").then((mod) => mod.default);
   }
-  // initialize merges config: a theme flip is one more call, and the next
-  // render redraws every block in the new palette.
+  // Pass the full base config on every initialize call so theme flips never
+  // overwrite suppressErrorRendering, securityLevel, or fontFamily.
   if (mermaidTheme !== theme) {
     mermaidTheme = theme;
     return mermaidApi.then((mermaid) => {
-      mermaid.initialize({ theme: theme === "dark" ? "dark" : "default" });
+      mermaid.initialize({
+        ...MERMAID_BASE_CONFIG,
+        theme: theme === "dark" ? "dark" : "default",
+      });
       return mermaid;
     });
   }
@@ -855,8 +857,18 @@ function CodeBlock({ children, ...rest }: React.HTMLAttributes<HTMLPreElement>) 
         </div>
       ) : null}
       {mmShow ? (
-        // strict mode sanitizes the SVG before it reaches this attribute.
-        <div className="mmprev" role="img" aria-label="Diagram preview" dangerouslySetInnerHTML={{ __html: mmSvg }} />
+        // Isolate rendered Mermaid SVG inside an <img> data URI so scripts and
+        // DOM access cannot execute in the WebView origin.
+        <div className="mmprev">
+          <img
+            src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(withSvgNamespace(mmSvg))}`}
+            alt="Diagram preview"
+            onError={() => {
+              setMmSvg("");
+              setMmError("This diagram could not be rendered");
+            }}
+          />
+        </div>
       ) : null}
       {mmError && isMermaid && view === "preview" && !mmShow ? <div className="mmerr">{mmError}</div> : null}
       <pre ref={ref} {...rest} hidden={preview} style={folded ? { maxHeight: `${FOLDED_LINES * 1.62}em` } : undefined}>

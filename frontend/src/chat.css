@@ -539,7 +539,8 @@ html[data-host="phone"] .turn:not(.open):not(.last) .foot {
   overflow-x: auto;
 }
 
-.codeb .mmprev svg {
+.codeb .mmprev svg,
+.codeb .mmprev img {
   max-width: 100%;
   height: auto;
 }
