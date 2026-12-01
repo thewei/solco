@@ -312,6 +312,7 @@ type Shell struct {
 	recentHosts               []string      // ssh aliases last connected from Hosts, newest first (persisted in the session)
 	commandCenterSelected     int
 	commandCenterReveal       int
+	commandCenterPointer      switcherPointer
 	commandCenterQueryFocused bool
 	commandCenterIndexCache   *commandcenter.Index
 	// automations is the com.whstudio.solco.automations plugin gate

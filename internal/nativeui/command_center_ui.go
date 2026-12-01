@@ -179,6 +179,7 @@ func (s *Shell) openCommandCenter(scope commandcenter.Scope) {
 	s.commandCenterChip = 0
 	s.commandCenterSelected = 0
 	s.commandCenterReveal = commandCenterNoReveals
+	s.commandCenterPointer = switcherPointer{}
 	s.commandCenterOpen = true
 }
 
@@ -187,6 +188,7 @@ func (s *Shell) closeCommandCenter() {
 	s.commandCenterQuery = ""
 	s.commandCenterSelected = 0
 	s.commandCenterReveal = commandCenterNoReveals
+	s.commandCenterPointer = switcherPointer{}
 }
 
 // buildCommandCenterActions derives the Action Registry from the current
@@ -363,6 +365,10 @@ func (s *Shell) commandCenterOverlay(c *ui.Context) {
 			}
 		}
 		results := s.commandCenterResults()
+		total := len(results)
+		if total > commandCenterMaxShown {
+			results = results[:commandCenterMaxShown]
+		}
 		if s.commandCenterSelected >= len(results) {
 			s.commandCenterSelected = len(results) - 1
 		}
@@ -373,11 +379,11 @@ func (s *Shell) commandCenterOverlay(c *ui.Context) {
 		if field.Submitted() {
 			// The submitted action recomputes from the CURRENT query: an
 			// IME commit or fast typing may land in the same pass.
-			s.commandCenterSubmit(s.commandCenterResults())
-		}
-		total := len(results)
-		if total > commandCenterMaxShown {
-			results = results[:commandCenterMaxShown]
+			submitted := s.commandCenterResults()
+			if len(submitted) > commandCenterMaxShown {
+				submitted = submitted[:commandCenterMaxShown]
+			}
+			s.commandCenterSubmit(submitted)
 		}
 		if total == 0 {
 			ui.Text(c, "No matching commands").FontSize(Typography().Body).TextColor(c.Theme().TextMuted).FillWidth().TextAlign(ui.Center).Padding(sp.XL, sp.L)
@@ -388,6 +394,7 @@ func (s *Shell) commandCenterOverlay(c *ui.Context) {
 		// the pointer wanders (ScrollIntoView every frame would fight the
 		// user's scrolling).
 		ui.Scroll(c).FillWidth().MaxHeight(commandCenterListCap).Children(func() {
+			fresh := !s.commandCenterPointer.seen
 			flat := 0
 			for gi, group := range groupCommandCenterResults(results) {
 				if gi > 0 {
@@ -405,7 +412,7 @@ func (s *Shell) commandCenterOverlay(c *ui.Context) {
 				// A group of one kind already says it in its header (AGENTS,
 				// APP); the right-hand label returns where kinds mix.
 				for _, result := range group.Results {
-					s.commandCenterRow(c, flat, result, len(kinds) > 1)
+					s.commandCenterRow(c, flat, result, len(kinds) > 1, fresh)
 					flat++
 				}
 			}
@@ -491,9 +498,10 @@ func (s *Shell) commandCenterLeading(c *ui.Context, action commandcenter.Action,
 // already open: the list's scope changed, or a longer list grew.
 var commandCenterRowFade = ui.ElementTransition{Duration: motionRow, Enter: &ui.Motion{}}
 
-// commandCenterRow builds one result row: hover selects it, click runs
-// it, and the row the keyboard moved to reveals itself in the list.
-func (s *Shell) commandCenterRow(c *ui.Context, i int, result commandcenter.Result, showKind bool) {
+// commandCenterRow builds one result row: hover selects it only when the
+// pointer actually moves, click runs it, and the row the keyboard moved to
+// reveals itself in the list.
+func (s *Shell) commandCenterRow(c *ui.Context, i int, result commandcenter.Result, showKind, fresh bool) {
 	sp := Spacing()
 	// Keyed by chip and position: switching scope builds new rows, which fade
 	// in (commandCenterRowFade); typing keeps its rows and only changes them.
@@ -522,12 +530,26 @@ func (s *Shell) commandCenterRow(c *ui.Context, i int, result commandcenter.Resu
 		row.ScrollIntoView()
 		s.commandCenterReveal = commandCenterNoReveals
 	}
-	if row.Hovered() {
-		s.commandCenterSelected = i
+	if x, y, over := row.PointerPosition(); over {
+		s.hoverCommandCenterRow(i, x, y, fresh)
 	}
 	if row.Clicked() {
 		s.executeCommandCenterResult(result)
 	}
+}
+
+func (s *Shell) hoverCommandCenterRow(index int, x, y float32, fresh bool) {
+	here := switcherPointer{seen: true, row: index, x: x, y: y}
+	p := &s.commandCenterPointer
+	if fresh && !p.seen {
+		*p = here
+		return
+	}
+	if *p == here {
+		return
+	}
+	*p = here
+	s.commandCenterSelected = index
 }
 
 // commandCenterListKeys claims the palette's list keys on the search
