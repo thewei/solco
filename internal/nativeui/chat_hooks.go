@@ -381,6 +381,9 @@ func (s *Shell) handleAppHookSession(evt apphook.SessionEvent) {
 		return
 	}
 	paneID := s.resolveHookPaneID(evt.PaneID, evt.Agent, evt.CWD)
+	if herdr.ParseRef(s.activeInstance).Core && evt.Agent != "" {
+		s.runtime.NoteCoreHook(paneID, evt.Agent, "")
+	}
 	slog.Info("hook session event", "pane", paneID, "agent", evt.Agent, "session_id", evt.AgentSessionID)
 
 	source := evt.Source

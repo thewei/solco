@@ -17,6 +17,7 @@ func TestResumeArgsMatchRustAuthority(t *testing.T) {
 		{history.AgentCodex, []string{"resume", "s1"}},
 		{history.AgentCopilot, []string{"--resume=s1"}},
 		{history.AgentPi, []string{"--session", "s1"}},
+		{history.AgentOMP, []string{"--resume", "s1"}},
 		{history.AgentAntigravity, []string{"--conversation", "s1"}},
 	}
 	for _, tc := range cases {
@@ -242,5 +243,36 @@ func TestBuildTransferBriefingBounds(t *testing.T) {
 	empty := BuildTransferBriefing(continuationSource(), history.AgentCodex, nil, DefaultTransferBriefingLimits())
 	if !strings.Contains(empty, "no textual history") {
 		t.Fatalf("empty briefing = %q", empty)
+	}
+}
+
+func TestPlanAntigravityIDEUsesContextTransferNotNativeResume(t *testing.T) {
+	ide := ContinuationSource{
+		Agent:       history.AgentAntigravity,
+		ID:          "agy-ide-1",
+		FilePath:    "/home/.gemini/antigravity/brain/agy-ide-1/.system_generated/logs/transcript_full.jsonl",
+		ProjectPath: "/work/demo",
+	}
+	if plan := PlanHistoryContinuation(ide, nil, nil, ""); plan.Strategy != StrategyContextTransfer {
+		t.Fatalf("IDE session strategy = %s, want context-transfer", plan.Strategy)
+	}
+
+	cli := ide
+	cli.FilePath = "/home/.gemini/antigravity-cli/brain/agy-cli-1/.system_generated/logs/transcript_full.jsonl"
+	if plan := PlanHistoryContinuation(cli, nil, nil, ""); plan.Strategy != StrategyNativeResume {
+		t.Fatalf("CLI session strategy = %s, want native-resume", plan.Strategy)
+	}
+}
+
+func TestExecuteContinuationGeneratesDistinctAgentNamesAcrossRetries(t *testing.T) {
+	runtime := &fakeLaunchRuntime{startAgentAppears: true, identityReady: true}
+	plan := PlanHistoryContinuation(continuationSource(), nil, nil, "")
+	for i := 0; i < 2; i++ {
+		if _, err := ExecuteContinuation(context.Background(), runtime, readyPreparer{}, plan, ContinuationInstruction{}); err != nil {
+			t.Fatalf("attempt %d: %v", i+1, err)
+		}
+	}
+	if len(runtime.startNames) != 2 || runtime.startNames[0] == runtime.startNames[1] {
+		t.Fatalf("startNames = %v, want distinct per-attempt names", runtime.startNames)
 	}
 }

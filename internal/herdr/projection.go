@@ -277,8 +277,11 @@ func projectSnapshot(snapshot sessionSnapshot) Projection {
 	projectCWD := make(map[string]string)
 	for _, pane := range snapshot.Panes {
 		cwd := firstString(pane.ForegroundCWD, pane.CWD)
-		if cwd != "" && projectCWD[pane.WorkspaceID] == "" {
-			projectCWD[pane.WorkspaceID] = cwd
+		// A pane's launch CWD identifies its Workspace even after the shell
+		// later cd's into a subdirectory; foreground_cwd stays the fallback.
+		rootCWD := firstString(pane.CWD, pane.ForegroundCWD)
+		if rootCWD != "" && projectCWD[pane.WorkspaceID] == "" {
+			projectCWD[pane.WorkspaceID] = rootCWD
 		}
 		projection.Panes = append(projection.Panes, Pane{
 			ID:          pane.ID,

@@ -33,6 +33,13 @@ func isOrphanSpace(id string) bool {
 	return id == coreOrphanSpace || strings.HasPrefix(id, coreOrphanSpace+"@")
 }
 
+// IsOrphanProjectID reports whether id is a synthetic gathering of unplaced
+// herdr-core terminals ("terminals" / "terminals@<machine>") rather than a
+// real Workspace in the layout document.
+func IsOrphanProjectID(id string) bool {
+	return isOrphanSpace(id)
+}
+
 // orphanSpaceFor is the gathering an unplaced terminal falls into.
 func orphanSpaceFor(address string) (id, label string) {
 	if machine, _, ok := strings.Cut(address, "/"); ok && machine != "" {

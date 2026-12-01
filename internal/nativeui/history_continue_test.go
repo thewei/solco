@@ -332,3 +332,32 @@ func TestPreviewContinueButtonStagesTheConfirm(t *testing.T) {
 		t.Fatalf("Continue button: dialog=%v plans=%d; texts=%q", tester.HasText("Continue in Codex?"), len(fake.plans), tester.Texts())
 	}
 }
+
+func TestContinueChatFirstArmsPendingAgentOpenAndRemembersChat(t *testing.T) {
+	shell, _, meta := newContinueTestShell(t)
+	shell.settings.General.AgentView = "chat"
+	shell.router.Replace(routeHistory)
+
+	// Card not present yet in projection -> pendingAgentOpen should be armed.
+	shell.requestContinue(meta, nil)
+	shell.submitConfirm("history-continue", meta.Key)
+	if shell.pendingAgentOpen == nil || shell.pendingAgentOpen.PaneID != "p2" {
+		t.Fatalf("pendingAgentOpen = %+v, want p2", shell.pendingAgentOpen)
+	}
+
+	// Card already present in projection -> Chat opens and remembers surface.
+	shell2, fake2, meta2 := newContinueTestShell(t)
+	shell2.settings.General.AgentView = "chat"
+	proj := selectionFixture("w1", "t1", "p1")
+	proj.Agents = []herdr.Agent{{TerminalID: "term2", PaneID: "p2", ProjectID: "w1", TabID: "t1", Kind: "codex", Status: "idle"}}
+	fake2.projection = proj
+	shell2.router.Replace(routeHistory)
+	shell2.requestContinue(meta2, nil)
+	shell2.submitConfirm("history-continue", meta2.Key)
+	if shell2.pendingAgentOpen != nil {
+		t.Fatalf("pendingAgentOpen = %+v, want nil when card already present", shell2.pendingAgentOpen)
+	}
+	if got := shell2.paneSurfaceMemo["p2"]; got != WorkspaceSurfaceChat {
+		t.Fatalf("paneSurfaceMemo[p2] = %v, want WorkspaceSurfaceChat", got)
+	}
+}

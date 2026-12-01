@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -298,11 +300,28 @@ func (r *herdrLaunchRuntime) WorkspaceIDForPath(ctx context.Context, projectPath
 		return "", err
 	}
 	for _, project := range projection.Projects {
-		if project.CWD == projectPath {
+		if herdr.IsOrphanProjectID(project.ID) {
+			continue
+		}
+		if sameFolderPath(project.CWD, projectPath) {
 			return project.ID, nil
 		}
 	}
 	return "", nil
+}
+
+func sameFolderPath(a, b string) bool {
+	a, b = strings.TrimSpace(a), strings.TrimSpace(b)
+	if a == "" || b == "" {
+		return false
+	}
+	ca, cb := filepath.Clean(a), filepath.Clean(b)
+	if ca == cb {
+		return true
+	}
+	ra, errA := filepath.EvalSymlinks(ca)
+	rb, errB := filepath.EvalSymlinks(cb)
+	return errA == nil && errB == nil && ra == rb
 }
 
 func (r *herdrLaunchRuntime) WaitShellReady(ctx context.Context, paneID string, timeoutMS int64) error {
@@ -428,6 +447,11 @@ type HistoryContinuationDeps struct {
 // file, builds the bounded briefing, and launches through the canonical
 // transaction with exactly one initial prompt.
 func (s *LaunchService) ExecuteHistoryContinuation(ctx context.Context, session string, plan agent.ContinuationPlan, instruction string, deps HistoryContinuationDeps) (agent.ContinuationOutcome, error) {
+	if resolved, err := filepath.EvalSymlinks(plan.Session.ProjectPath); err == nil {
+		plan.Session.ProjectPath = resolved
+	} else if cleaned := filepath.Clean(plan.Session.ProjectPath); cleaned != "." && cleaned != "" {
+		plan.Session.ProjectPath = cleaned
+	}
 	instructionField := agent.ContinuationInstruction{Instruction: instruction}
 	// The toggle gates starting new Agent work; an already-live pane is
 	// only located, never started, so it passes.

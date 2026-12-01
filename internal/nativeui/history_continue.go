@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/thewei/solco/internal/agent"
@@ -245,7 +246,25 @@ func (s *Shell) runContinue(key string) {
 			if projection != nil {
 				s.applyProjection(*projection, false)
 			}
-			s.landLaunchedPane(pane)
+			if err == nil && s.settings.General.AgentChatFirst() {
+				s.landLaunchedPane(pane)
+				if s.surface.current() == WorkspaceSurfaceChat {
+					s.rememberPaneSurface(pane, WorkspaceSurfaceChat)
+				}
+				if _, ok := s.agentCardForPane(pane); !ok {
+					s.pendingAgentOpen = &pendingAgentOpen{
+						PaneID: pane,
+						Kind:   app.SessionKind{ID: string(target), Label: target.DisplayName()},
+						At:     time.Now(),
+					}
+				}
+				return
+			}
+			s.selectPane(pane)
+			if s.router.Path() != routeWorkspace {
+				s.router.Push(routeWorkspace)
+			}
+			s.enterTerminalSurface()
 		})
 	})
 }

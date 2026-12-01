@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	"github.com/thewei/solco/internal/history"
 )
@@ -44,7 +47,7 @@ func ResumeArgs(intent ResumeIntent) ([]string, error) {
 	case history.AgentPi:
 		return []string{"--session", id}, nil
 	case history.AgentOMP:
-		return []string{"--session", id}, nil
+		return []string{"--resume", id}, nil
 	case history.AgentOpenCode:
 		return []string{"--session", id}, nil
 	case history.AgentCommandCode:
@@ -136,7 +139,7 @@ func PlanHistoryContinuation(source ContinuationSource, target *history.AgentID,
 	source.ProjectPath = projectPath
 
 	// 2. NativeResume: same provider with exact resumable native session.
-	if effective == source.Agent && ResumeSupported(source.Agent) {
+	if effective == source.Agent && canNativeResume(source) {
 		args, err := ResumeArgs(ResumeIntent{Provider: source.Agent, NativeSessionID: source.ID})
 		if err != nil {
 			return ContinuationPlan{Strategy: StrategyUnsupported, Reason: err.Error()}
@@ -150,6 +153,28 @@ func PlanHistoryContinuation(source ContinuationSource, target *history.AgentID,
 		return ContinuationPlan{Strategy: StrategyUnsupported, Reason: "the conversation's provider-native source is unavailable"}
 	}
 	return ContinuationPlan{Strategy: StrategyContextTransfer, Session: source, Target: effective}
+}
+
+// canNativeResume reports whether source has a CLI-resumable native session.
+// Antigravity IDE conversations live outside antigravity-cli's store and must
+// hand over via ContextTransfer instead of `agy --conversation`.
+func canNativeResume(source ContinuationSource) bool {
+	if !ResumeSupported(source.Agent) {
+		return false
+	}
+	if source.Agent == history.AgentAntigravity && source.FilePath != "" {
+		slash := filepath.ToSlash(source.FilePath)
+		if strings.Contains(slash, "/antigravity/") && !strings.Contains(slash, "/antigravity-cli/") {
+			return false
+		}
+	}
+	return true
+}
+
+var continuationAttemptSeq atomic.Uint64
+
+func nextContinuationOperationID(prefix, sessionID string) string {
+	return fmt.Sprintf("%s%s-%d-%d", prefix, sessionID, time.Now().UnixNano(), continuationAttemptSeq.Add(1))
 }
 
 // historySessionMatchesHerdrIdentity ports the exact identity matcher:
@@ -195,7 +220,7 @@ func ExecuteContinuation(ctx context.Context, runtime LaunchRuntime, preparer Pr
 
 	case StrategyNativeResume:
 		intent := LaunchIntent{
-			OperationID:       "continue-" + plan.Session.ID,
+			OperationID:       nextContinuationOperationID("continue-", plan.Session.ID),
 			ProjectPath:       plan.Session.ProjectPath,
 			Mode:              LaunchModeBuild,
 			Permission:        PermissionAskApproval,
@@ -222,7 +247,7 @@ func ExecuteContinuation(ctx context.Context, runtime LaunchRuntime, preparer Pr
 			prompt += "\n\nContinuation instruction: " + instruction.Instruction
 		}
 		intent := LaunchIntent{
-			OperationID: "transfer-" + plan.Session.ID,
+			OperationID: nextContinuationOperationID("transfer-", plan.Session.ID),
 			ProjectPath: plan.Session.ProjectPath,
 			Mode:        LaunchModeBuild,
 			Permission:  PermissionAskApproval,

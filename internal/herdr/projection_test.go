@@ -156,3 +156,25 @@ func TestProjectSnapshotKindIsTheProviderNotTheDisplayLabel(t *testing.T) {
 		t.Fatalf("pane Agent = %q, want the provider", projection.Panes[0].Agent)
 	}
 }
+
+func TestProjectSnapshotPrefersLaunchCWDForWorkspace(t *testing.T) {
+	launchCWD := "/repo/root"
+	fgCWD := "/repo/root/frontend"
+	projection := projectSnapshot(sessionSnapshot{
+		Version: "0.9.5", Protocol: 22,
+		Workspaces: []workspaceInfo{{ID: "w1", Label: "repo", ActiveTabID: "t1", AgentStatus: "idle"}},
+		Panes: []paneInfo{{
+			ID: "p1", TerminalID: "term-1", WorkspaceID: "w1", TabID: "t1",
+			CWD: &launchCWD, ForegroundCWD: &fgCWD,
+		}},
+	})
+	if got := projection.Projects[0].CWD; got != launchCWD {
+		t.Fatalf("project CWD = %q, want launch cwd %q", got, launchCWD)
+	}
+	if got := projection.Panes[0].CWD; got != fgCWD {
+		t.Fatalf("pane CWD = %q, want foreground cwd %q", got, fgCWD)
+	}
+	if !IsOrphanProjectID("terminals") || !IsOrphanProjectID("terminals@box") || IsOrphanProjectID("w1") {
+		t.Fatal("IsOrphanProjectID mismatch")
+	}
+}
