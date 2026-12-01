@@ -575,35 +575,13 @@ func (b *ChatBridge) answerInteraction(ctx context.Context, interactionID, optio
 	}
 	var state ChatBridgeState
 	b.shell.callOnWindow(func() {
-		if err != nil {
-			// The agent is still blocked on its question: say so and put
-			// the card back (the transcript's unanswered `ask` re-derives
-			// it) instead of leaving a silent dead end.
-			b.shell.chatOutcome = "Answer not delivered: " + err.Error()
-			b.shell.reconcileChatQuestion()
-		} else {
-			b.shell.chatOutcome = ""
-			if answered.Steps > 0 {
-				// omp presents an ask's questions one after another: move to
-				// the next one, or mark the call answered so the still-blocked
-				// beat before its result lands cannot revive the card.
-				b.shell.chatAskStep = answered.Step + 1
-				if b.shell.chatAskStep >= answered.Steps {
-					b.shell.chatAskDone = true
-					// Newer omp ends an ask on a "Review answers" sheet that
-					// still waits for its Submit.
-					b.shell.redetectAfterAnswer(answered.AgentPaneID)
-				} else {
-					b.shell.publishTranscriptQuestion(answered.AgentPaneID)
-				}
-			} else if answered.Picker {
-				// A picker may continue on a second screen (Codex asks for the
-				// effort after the model); the watcher publishes it if so.
-				// Escape too: Codex's "esc back" returns to the previous list.
-				b.shell.watchPicker(answered.AgentPaneID, 700*time.Millisecond)
+		if !b.shell.applyAnsweredInteraction(instance, answered, err) {
+			if err == nil {
+				state = b.shell.deliverChatBridgeState()
 			} else {
-				b.shell.redetectAfterAnswer(answered.AgentPaneID)
+				state = b.shell.chatBridgeState()
 			}
+			return
 		}
 		if err == nil {
 			state = b.shell.publishAndDeliverChatBridgeState()
@@ -613,6 +591,46 @@ func (b *ChatBridge) answerInteraction(ctx context.Context, interactionID, optio
 		}
 	})
 	return state, err
+}
+
+// applyAnsweredInteraction reconciles active chat ask/outcome state after an
+// interaction answer settles off the UI lane. Returns false without mutating
+// the active chat state when the user switched pane or instance in flight.
+func (s *Shell) applyAnsweredInteraction(instance string, answered conversation.PendingInteraction, err error) bool {
+	if s.chatPaneID != answered.AgentPaneID || s.activeInstance != instance {
+		return false
+	}
+	if err != nil {
+		// The agent is still blocked on its question: say so and put
+		// the card back (the transcript's unanswered `ask` re-derives
+		// it) instead of leaving a silent dead end.
+		s.chatOutcome = "Answer not delivered: " + err.Error()
+		s.reconcileChatQuestion()
+		return true
+	}
+	s.chatOutcome = ""
+	if answered.Steps > 0 {
+		// omp presents an ask's questions one after another: move to
+		// the next one, or mark the call answered so the still-blocked
+		// beat before its result lands cannot revive the card.
+		s.chatAskStep = answered.Step + 1
+		if s.chatAskStep >= answered.Steps {
+			s.chatAskDone = true
+			// Newer omp ends an ask on a "Review answers" sheet that
+			// still waits for its Submit.
+			s.redetectAfterAnswer(answered.AgentPaneID)
+		} else {
+			s.publishTranscriptQuestion(answered.AgentPaneID)
+		}
+	} else if answered.Picker {
+		// A picker may continue on a second screen (Codex asks for the
+		// effort after the model); the watcher publishes it if so.
+		// Escape too: Codex's "esc back" returns to the previous list.
+		s.watchPicker(answered.AgentPaneID, 700*time.Millisecond)
+	} else {
+		s.redetectAfterAnswer(answered.AgentPaneID)
+	}
+	return true
 }
 
 // OpenTerminal switches the workspace surface to Terminal, for the page's

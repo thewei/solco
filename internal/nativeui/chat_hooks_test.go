@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -487,5 +488,44 @@ func TestCursorAskQuestionSurfacesWhenAgentDone(t *testing.T) {
 	s.reconcileChatQuestion()
 	if remaining := s.interactionBroker.PendingForPane("w8A:p5"); len(remaining) != 0 {
 		t.Fatalf("answered AskQuestion must retire: %+v", remaining)
+	}
+}
+
+func TestApplyAnsweredInteractionSkipsSwitchedPane(t *testing.T) {
+	shell := NewShell()
+	shell.activeInstance = "inst-1"
+	shell.chatPaneID = "pane-new"
+	shell.chatAskStep = 1
+	shell.chatAskDone = false
+	shell.chatOutcome = "keep-me"
+
+	answered := conversation.PendingInteraction{
+		ID:          "int-1",
+		AgentPaneID: "pane-old",
+		Step:        0,
+		Steps:       1,
+	}
+	if applied := shell.applyAnsweredInteraction("inst-1", answered, nil); applied {
+		t.Fatal("expected stale pane answer to be ignored")
+	}
+	if shell.chatAskStep != 1 || shell.chatAskDone || shell.chatOutcome != "keep-me" {
+		t.Fatalf("new pane state was mutated: step=%d done=%v outcome=%q", shell.chatAskStep, shell.chatAskDone, shell.chatOutcome)
+	}
+
+	shell.chatPaneID = "pane-old"
+	shell.activeInstance = "inst-2"
+	if applied := shell.applyAnsweredInteraction("inst-1", answered, errors.New("boom")); applied {
+		t.Fatal("expected stale instance answer to be ignored")
+	}
+	if shell.chatOutcome != "keep-me" {
+		t.Fatalf("new instance outcome was mutated: %q", shell.chatOutcome)
+	}
+
+	shell.activeInstance = "inst-1"
+	if applied := shell.applyAnsweredInteraction("inst-1", answered, nil); !applied {
+		t.Fatal("expected matching pane answer to apply")
+	}
+	if shell.chatAskStep != 1 || !shell.chatAskDone || shell.chatOutcome != "" {
+		t.Fatalf("matching pane state not updated: step=%d done=%v outcome=%q", shell.chatAskStep, shell.chatAskDone, shell.chatOutcome)
 	}
 }
