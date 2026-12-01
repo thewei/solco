@@ -390,17 +390,18 @@ func (b *ChatBridge) EditQueuedItem(ctx context.Context, requestID, text string)
 // never a process kill. The RPC runs off the UI lane; the projection
 // refreshes after it settles.
 func (b *ChatBridge) Stop(ctx context.Context) (ChatBridgeState, error) {
-	var paneID string
+	var instance, paneID string
+	var rt *herdr.Manager
 	var ready bool
 	b.shell.callOnWindow(func() {
-		if b.shell.launch != nil && b.shell.activeInstance != "" && b.shell.chatPaneID != "" {
-			paneID, ready = b.shell.chatPaneID, true
+		if b.shell.launch != nil && b.shell.runtime != nil && b.shell.activeInstance != "" && b.shell.chatPaneID != "" {
+			instance, paneID, rt, ready = b.shell.activeInstance, b.shell.chatPaneID, b.shell.runtime, true
 		}
 	})
 	if !ready {
 		return b.shell.chatBridgeStateOnWindow(), errors.New("no agent bound to this chat")
 	}
-	err := b.shell.runtime.SendAgentKeys(ctx, b.shell.activeInstance, paneID, []string{"esc"})
+	err := rt.SendAgentKeys(ctx, instance, paneID, []string{"esc"})
 	var state ChatBridgeState
 	b.shell.callOnWindow(func() {
 		b.shell.publishChatBridge()
@@ -487,7 +488,8 @@ func (b *ChatBridge) AnswerInteractionText(ctx context.Context, interactionID, o
 // answerInteraction is the shared delivery: locate the pending interaction,
 // claim it (CAS), navigate to the option, optionally paste the typed answer.
 func (b *ChatBridge) answerInteraction(ctx context.Context, interactionID, option, text string, picks []string) (ChatBridgeState, error) {
-	var paneID string
+	var instance, paneID string
+	var rt *herdr.Manager
 	var keys []string
 	var prepareErr error
 	var answered conversation.PendingInteraction
@@ -502,6 +504,11 @@ func (b *ChatBridge) answerInteraction(ctx context.Context, interactionID, optio
 		}
 		if chosen == nil {
 			prepareErr = errors.New("the interaction is no longer pending")
+			return
+		}
+		instance, rt = b.shell.activeInstance, b.shell.runtime
+		if rt == nil || instance == "" {
+			prepareErr = errors.New("no agent bound to this chat")
 			return
 		}
 		if picks != nil {
@@ -530,7 +537,7 @@ func (b *ChatBridge) answerInteraction(ctx context.Context, interactionID, optio
 	if prepareErr != nil {
 		return b.shell.chatBridgeStateOnWindow(), prepareErr
 	}
-	err := b.shell.runtime.SendAgentKeys(ctx, b.shell.activeInstance, paneID, keys)
+	err := rt.SendAgentKeys(ctx, instance, paneID, keys)
 	if err == nil && text != "" {
 		settle := chatAnswerTextSettle
 		if len(keys) == 1 && keys[0] == "esc" {
@@ -543,15 +550,15 @@ func (b *ChatBridge) answerInteraction(ctx context.Context, interactionID, optio
 			if answered.UsesDirectPaneInput() {
 				// Parked dialogs (Pi `working`, Cursor `done`/`idle`) keep their
 				// inline field focused rather than an idle prompt: send directly.
-				err = b.shell.runtime.SendPaneInput(ctx, b.shell.activeInstance, paneID, text, []string{"enter"})
+				err = rt.SendPaneInput(ctx, instance, paneID, text, []string{"enter"})
 			} else {
-				err = b.shell.runtime.PromptAgent(ctx, b.shell.activeInstance, paneID, text)
+				err = rt.PromptAgent(ctx, instance, paneID, text)
 			}
 			if err != nil && !answered.UsesDirectPaneInput() && strings.Contains(err.Error(), "blocked and requires interactive input") {
 				// The answer goes into the very prompt the agent is blocked
 				// on (omp's "Custom answer" editor): agent.prompt refuses
 				// that by design, so type it into the pane directly.
-				err = b.shell.runtime.SendPaneInput(ctx, b.shell.activeInstance, paneID, text, []string{"enter"})
+				err = rt.SendPaneInput(ctx, instance, paneID, text, []string{"enter"})
 			}
 		}
 	}

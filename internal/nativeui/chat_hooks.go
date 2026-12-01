@@ -495,9 +495,10 @@ func (s *Shell) scheduleProjectionRefresh() {
 	}
 	s.chatRefreshPending = true
 	s.chatRefreshMu.Unlock()
+	instance := s.activeInstance
+	rt := s.runtime
 	time.AfterFunc(chatRefreshDebounce, func() {
-		instance := s.activeInstance
-		projection, err := s.runtime.Projection(instance)
+		projection, err := rt.Projection(instance)
 		s.applyOnWindow(func() {
 			s.chatRefreshMu.Lock()
 			s.chatRefreshPending = false
