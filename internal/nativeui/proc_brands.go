@@ -383,14 +383,6 @@ func procBrand(proc string) *ui.SVG {
 	return svg
 }
 
-// procMarkForPane resolves one Pane's runtime brand mark from the service
-// index's foreground process observation. If the process is an Agent CLI,
-// it returns that Agent's brand mark; if it is a recognized service/tool,
-// it returns the tool's brand SVG; otherwise it reports false.
-func (s *Shell) procMarkForPane(paneID string) (visualMark, bool) {
-	return s.procMarkForPaneWithTheme(paneID, true)
-}
-
 // procMarkForPaneWithTheme resolves one Pane's runtime brand mark respecting
 // the active theme's dark/light setting for Agent marks.
 func (s *Shell) procMarkForPaneWithTheme(paneID string, dark bool) (visualMark, bool) {

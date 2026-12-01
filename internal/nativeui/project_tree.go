@@ -203,7 +203,7 @@ func (s *Shell) tabRowMark(panes []herdr.Pane, dark bool) visualMark {
 		if mark, isAgent := s.agentMarkForPane(panes[0].ID, dark); isAgent {
 			return mark
 		}
-		if brand, ok := s.procMarkForPane(panes[0].ID); ok {
+		if brand, ok := s.procMarkForPaneWithTheme(panes[0].ID, dark); ok {
 			return brand
 		}
 	}

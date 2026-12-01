@@ -298,7 +298,7 @@ func (s *Shell) crumbPaneRows(c *ui.Context, tabID string) {
 		dark := c.Theme().Dark
 		mark, isAgent := s.agentMarkForPane(pane.ID, dark)
 		if !isAgent {
-			if brand, ok := s.procMarkForPane(pane.ID); ok {
+			if brand, ok := s.procMarkForPaneWithTheme(pane.ID, dark); ok {
 				mark = brand
 			}
 		}

@@ -168,6 +168,7 @@ func (s *Shell) renderChangesRow(c *ui.Context, pal *gdPalette, row gitworkbench
 				if !r.Hovered() && !b.Hovered() {
 					b.Opacity(0)
 				}
+				b.Disabled(s.git.opBusy)
 				if b.Clicked() {
 					action([]string{cf.Path})
 				}
