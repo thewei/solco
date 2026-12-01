@@ -159,7 +159,7 @@ func DetectPicker(screen string) (conversation.PendingInteraction, bool) {
 	interaction.Descriptions = append(interaction.Descriptions, "")
 	interaction.EscapeOption = PickerClose
 	interaction.Picker = true
-	if pickerSessionOnly.MatchString(lines[footer]) {
+	if hinted && footer < len(lines) && pickerSessionOnly.MatchString(lines[footer]) {
 		interaction.Commit = "s"
 	}
 	return interaction, true
