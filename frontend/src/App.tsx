@@ -280,16 +280,16 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
     const apply = () => {
       const theme = stateRef.current?.theme;
       document.documentElement.dataset.theme =
-        theme ?? document.documentElement.dataset.themePin ?? (media.matches ? "dark" : "light");
+        theme || document.documentElement.dataset.themePin || (media.matches ? "dark" : "light");
     };
     apply();
     media.addEventListener("change", apply);
     return () => media.removeEventListener("change", apply);
   }, []);
   useEffect(() => {
-    if (state?.theme) {
-      document.documentElement.dataset.theme = state.theme;
-    }
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    document.documentElement.dataset.theme =
+      state?.theme || document.documentElement.dataset.themePin || (media.matches ? "dark" : "light");
   }, [state?.theme]);
   // Increase contrast / Serif chat text (Settings -> General) ride the bridge
   // state and switch the page's token sets.
