@@ -21,13 +21,14 @@ type AgentKey struct {
 type AgentRuntimePhase string
 
 const (
-	PhaseLaunching AgentRuntimePhase = "launching"
-	PhaseWorking   AgentRuntimePhase = "working"
-	PhaseBlocked   AgentRuntimePhase = "blocked"
-	PhaseIdle      AgentRuntimePhase = "idle"
-	PhaseDone      AgentRuntimePhase = "done"
-	PhaseFailed    AgentRuntimePhase = "failed"
-	PhaseUnknown   AgentRuntimePhase = "unknown"
+	PhaseLaunching   AgentRuntimePhase = "launching"
+	PhaseWorking     AgentRuntimePhase = "working"
+	PhaseBlocked     AgentRuntimePhase = "blocked"
+	PhaseIdle        AgentRuntimePhase = "idle"
+	PhaseInterrupted AgentRuntimePhase = "interrupted"
+	PhaseDone        AgentRuntimePhase = "done"
+	PhaseFailed      AgentRuntimePhase = "failed"
+	PhaseUnknown     AgentRuntimePhase = "unknown"
 )
 
 // ParseRuntimePhase maps the authoritative Herdr facts (agent_status plus
@@ -43,6 +44,8 @@ func ParseRuntimePhase(agentStatus string, launchPending bool) AgentRuntimePhase
 		return PhaseBlocked
 	case "idle":
 		return PhaseIdle
+	case "interrupted", "aborted", "user_canceled", "user_cancelled", "cancelled", "canceled":
+		return PhaseInterrupted
 	case "done", "completed":
 		return PhaseDone
 	case "failed", "error":
@@ -77,7 +80,7 @@ func ClassifySendability(phase AgentRuntimePhase) AgentSendability {
 		return MidTurn
 	case PhaseBlocked, PhaseFailed:
 		return NeedsTerminal
-	case PhaseIdle, PhaseDone:
+	case PhaseIdle, PhaseDone, PhaseInterrupted:
 		return Sendable
 	default:
 		return SendUnknown
@@ -95,6 +98,7 @@ const (
 	TransitionNeedsAttention   AgentTransition = "needs-attention"
 	TransitionReadyForReview   AgentTransition = "ready-for-review"
 	TransitionReady            AgentTransition = "ready"
+	TransitionInterrupted      AgentTransition = "interrupted"
 	TransitionReviewCleared    AgentTransition = "review-cleared"
 	TransitionFailed           AgentTransition = "failed"
 	TransitionFirstObservation AgentTransition = "first-observation"
@@ -131,6 +135,11 @@ func ClassifyTransition(previous, next AgentRuntimePhase) AgentTransition {
 	case PhaseIdle:
 		if previous == PhaseWorking {
 			return TransitionReady
+		}
+		return TransitionNone
+	case PhaseInterrupted:
+		if previous == PhaseWorking || previous == PhaseBlocked {
+			return TransitionInterrupted
 		}
 		return TransitionNone
 	default:

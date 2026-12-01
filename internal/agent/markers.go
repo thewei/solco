@@ -39,7 +39,7 @@ func (s *MarkerStore) Observe(key AgentKey, transition AgentTransition, selected
 	case TransitionReviewCleared:
 		markers.ReviewPending = false
 	case TransitionFirstObservation, TransitionNone,
-		TransitionStartedWorking, TransitionReady:
+		TransitionStartedWorking, TransitionReady, TransitionInterrupted:
 		// Initial projection and non-marking transitions never manufacture
 		// markers.
 	}

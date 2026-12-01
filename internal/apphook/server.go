@@ -57,6 +57,8 @@ func NormalizeStatus(raw string) string {
 		return "working"
 	case "idle", "session_start", "stop", "session_idle", "sessionstart":
 		return "idle"
+	case "interrupted", "aborted", "user_canceled", "user_cancelled", "cancelled", "canceled":
+		return "interrupted"
 	case "done", "complete", "completed":
 		return "done"
 	case "released", "session_end", "session_shutdown", "sessionend", "sessionshutdown":

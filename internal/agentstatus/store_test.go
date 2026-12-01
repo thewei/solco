@@ -254,3 +254,54 @@ func TestObserveRetiresStreamGuessOnlyOnNewerRuntimeEdge(t *testing.T) {
 		t.Fatalf("a live OSC record was retired: %q", got)
 	}
 }
+
+func TestObserveRetiresHookWorkingAfterRuntimeObservedWorkingThenIdle(t *testing.T) {
+	s := NewStore()
+	s.ApplySolcoHookStatus("h", "working", base)
+	s.Observe("h", "idle", 1)
+	s.Observe("h", "working", 2) // runtime entered active phase after hook
+	if got := s.Display("h"); got != "working" {
+		t.Fatalf("while working: %q", got)
+	}
+	s.Observe("h", "idle", 3) // runtime returned idle -> stale hook working must retire
+	if got := s.Display("h"); got != "" {
+		t.Fatalf("stale hook working stayed %q after working->idle edge", got)
+	}
+}
+
+func TestTranscriptAndVerifiedInterruptedLifecycle(t *testing.T) {
+	s := NewStore()
+	s.ApplySolcoHookStatus("p", "working", base)
+	s.Observe("p", "idle", 10)
+	if got, applied := s.ApplyTranscriptInterrupted("p"); !applied || got != "interrupted" {
+		t.Fatalf("ApplyTranscriptInterrupted = %q, %v", got, applied)
+	}
+	// Duplicate call returns applied=false
+	if got, applied := s.ApplyTranscriptInterrupted("p"); applied || got != "interrupted" {
+		t.Fatalf("duplicate ApplyTranscriptInterrupted = %q, %v", got, applied)
+	}
+	// Same seq working/idle does not overwrite transcript interrupted
+	s.Observe("p", "idle", 11)
+	if got := s.Display("p"); got != "interrupted" {
+		t.Fatalf("idle after transcript interrupted = %q", got)
+	}
+	// Strictly newer runtime working retires interrupted
+	s.Observe("p", "working", 12)
+	if got := s.Display("p"); got != "" {
+		t.Fatalf("new runtime working must retire interrupted, got %q", got)
+	}
+
+	// Stream aborted run
+	s.ApplyStreamRunStart("q", base)
+	if got := s.ApplyVerifiedAgentInterrupted("q"); got != "interrupted" {
+		t.Fatalf("ApplyVerifiedAgentInterrupted = %q", got)
+	}
+	s.Observe("q", "idle", 20)
+	if got := s.Display("q"); got != "interrupted" {
+		t.Fatalf("idle at baseline after stream abort = %q", got)
+	}
+	s.Observe("q", "working", 21)
+	if got := s.Display("q"); got != "" {
+		t.Fatalf("new run after stream abort must clear interrupted, got %q", got)
+	}
+}

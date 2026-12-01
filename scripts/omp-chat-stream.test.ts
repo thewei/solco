@@ -57,6 +57,26 @@ test("OMP events stream bounded assistant deltas to Solco socket", async () => {
     expect(received[0].params.pane_id).toBe("test-pane");
     expect(received.every((f) => f.params.session_path === "/tmp/omp-test.jsonl")).toBe(true);
     expect(received.every((f, i) => f.params.seq === i + 1)).toBe(true);
+    received.length = 0;
+
+    // 1. agent_end with stopReason: "aborted" forwards stop_reason: "aborted"
+    call("agent_start", {});
+    call("message_start", { message: { role: "assistant" } });
+    call("agent_end", { messages: [{ role: "assistant", stopReason: "aborted" }] });
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    expect(received.map((f) => [f.params.kind, f.params.stop_reason])).toEqual([
+      ["message_start", undefined],
+      ["agent_end", "aborted"],
+    ]);
+    received.length = 0;
+
+    // 2. Early ESC abort via Pi agent_settled (before message_start) still emits agent_end aborted
+    call("agent_start", {});
+    call("agent_settled", { outcome: "aborted" });
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    expect(received.map((f) => [f.params.kind, f.params.stop_reason])).toEqual([
+      ["agent_end", "aborted"],
+    ]);
   } finally {
     for (const [key, val] of Object.entries(old)) {
       if (val === undefined) delete process.env[key];

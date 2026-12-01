@@ -33,6 +33,7 @@ type Event struct {
 	ToolCallID  string `json:"tool_call_id,omitempty"`
 	ToolName    string `json:"tool_name,omitempty"`
 	ToolError   bool   `json:"tool_error,omitempty"`
+	StopReason  string `json:"stop_reason,omitempty"`
 }
 
 var ErrInvalidEvent = errors.New("invalid chat stream event")
@@ -42,6 +43,7 @@ func (e Event) Validate() error {
 		len(e.SessionPath) == 0 || len(e.SessionPath) > 4096 || !filepath.IsAbs(e.SessionPath) ||
 		len(e.Epoch) == 0 || len(e.Epoch) > 128 || e.Seq == 0 ||
 		len(e.MessageID) > 128 || len(e.ToolCallID) > 128 || len(e.ToolName) > 128 ||
+		len(e.StopReason) > 64 ||
 		len(e.Delta) > MaxDeltaBytes {
 		return ErrInvalidEvent
 	}

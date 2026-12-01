@@ -1,7 +1,7 @@
 package agenthooks
 
 /**
- * [INPUT]: 内嵌的通用 Agent hook 脚本（v11：herdr-core 终端无 HERDR_PANE_ID，以 HC_TERMINAL_ID 作 pane 标识回退，且不向 Herdr TUI socket 中继会话；v10：支持 Antigravity CLI 完整生命周期 SessionStart/PreInvocation/PreToolUse/PostToolUse/Stop 与 JSON stdout 应答，支持 Cursor camelCase 与 Codex 子线程闸；支持基于 PTY/TTY 交互进程拓扑与 Herdr 权威源双层解析 Codex 跨 pane daemon）
+ * [INPUT]: 内嵌的通用 Agent hook 脚本（v12：识别 Claude PostToolUseFailure(is_interrupt)/StopFailure、Antigravity Stop(USER_CANCELED/ERROR)、Cursor stop(aborted/error)/postToolUseFailure(is_interrupt) 为 interrupted/error；v11：herdr-core 终端无 HERDR_PANE_ID，以 HC_TERMINAL_ID 作 pane 标识回退）
  * [OUTPUT]: 对外提供 hookScriptTemplate、hookScriptMarker、hookScriptVersion
  * [POS]: agenthooks 的脚本供给源；install 原子写入 ~/.solco/hooks/ 下的 provider 副本
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
@@ -9,7 +9,7 @@ package agenthooks
 
 // hookScriptVersion is the version this build provisions; the marker line
 // inside the template must match.
-const hookScriptVersion = 11
+const hookScriptVersion = 12
 
 // hookScriptMarker identifies files installed by Solco; foreign files
 // at our install paths are never overwritten.
@@ -24,7 +24,7 @@ const hookScriptMarker = "installed by Solco"
 const hookScriptTemplate = `#!/bin/sh
 # installed by Solco
 # managed by Solco; reinstalling or updating the hook overwrites this file.
-# SOLCO_HOOK_VERSION=11
+# SOLCO_HOOK_VERSION=12
 
 set -eu
 
@@ -205,18 +205,39 @@ if agent == "codex":
 
 status = "working"
 
+def _truthy(v):
+    if isinstance(v, bool):
+        return v
+    if isinstance(v, str):
+        return v.strip().lower() in ("true", "1", "yes")
+    if isinstance(v, (int, float)):
+        return v != 0
+    return False
+
 # Cursor Agent 的事件名是 camelCase（sessionStart / beforeSubmitPrompt /
-# preToolUse / postToolUse / stop / sessionEnd）；Antigravity PreInvocation 标志模型调用开始（working）。
+# preToolUse / postToolUse / postToolUseFailure / stop / sessionEnd）；
+# Antigravity PreInvocation 标志模型调用开始（working）。
 if event_name in ("SessionStart", "session_start", "sessionStart"):
     status = "idle"
 elif event_name in ("PreInvocation", "pre_invocation", "UserPromptSubmit", "user_prompt_submit", "beforeSubmitPrompt"):
     status = "working"
 elif event_name in ("PreToolUse", "pre_tool_use", "preToolUse", "PostToolUse", "post_tool_use", "postToolUse"):
     status = "working"
+elif event_name in ("PostToolUseFailure", "post_tool_use_failure", "postToolUseFailure"):
+    status = "interrupted" if _truthy(hook_data.get("is_interrupt")) else "working"
 elif event_name in ("PermissionRequest", "permission_request", "AskUserQuestion", "ask_user_question"):
     status = "blocked"
+elif event_name in ("StopFailure", "stop_failure"):
+    status = "error"
 elif event_name in ("Stop", "stop", "session_idle"):
-    status = "idle"
+    _term = str(hook_data.get("terminationReason") or hook_data.get("termination_reason") or "").strip().upper()
+    _stop_status = str(hook_data.get("status") or "").strip().lower()
+    if _term in ("USER_CANCELED", "USER_CANCELLED", "CANCELED", "CANCELLED") or _stop_status in ("aborted", "interrupted", "canceled", "cancelled"):
+        status = "interrupted"
+    elif _term == "ERROR" or _stop_status == "error":
+        status = "error"
+    else:
+        status = "idle"
 elif event_name in ("SessionEnd", "session_end", "session_shutdown", "sessionEnd"):
     status = "released"
 

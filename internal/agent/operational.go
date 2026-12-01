@@ -15,6 +15,7 @@ const (
 	OpReadyForReview
 	OpNeedsAttention
 	OpResolved
+	OpInterrupted
 )
 
 // ParseOperationalState maps one raw Herdr status string onto the shared
@@ -27,6 +28,8 @@ func ParseOperationalState(raw string) OperationalState {
 		return OpWorking
 	case "done", "completed":
 		return OpReadyForReview
+	case "interrupted", "aborted", "user_canceled", "user_cancelled", "cancelled", "canceled":
+		return OpInterrupted
 	case "resolved", "reviewed":
 		return OpResolved
 	default:
@@ -44,12 +47,14 @@ func OperationalPriority(state OperationalState) int {
 		return 1
 	case OpReadyForReview:
 		return 2
-	case OpIdle:
+	case OpInterrupted:
 		return 3
-	case OpResolved:
+	case OpIdle:
 		return 4
-	default:
+	case OpResolved:
 		return 5
+	default:
+		return 6
 	}
 }
 
@@ -62,6 +67,8 @@ func OperationalLabel(state OperationalState) string {
 		return "Working"
 	case OpReadyForReview:
 		return "Ready for review"
+	case OpInterrupted:
+		return "Interrupted"
 	case OpResolved:
 		return "Resolved"
 	case OpIdle:

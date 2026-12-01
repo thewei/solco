@@ -25,6 +25,22 @@ let seq = 0;
 let currentMessage = "";
 let currentSession = "";
 let messageCounter = 0;
+let agentEnded = false;
+
+function abortedStopReason(event: any): string {
+  if (event?.aborted === true) return "aborted";
+  const messages = Array.isArray(event?.messages) ? event.messages : [];
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const msg = messages[i];
+    if (msg?.role === "assistant") {
+      if (msg?.stopReason === "aborted" || msg?.stop_reason === "aborted") {
+        return "aborted";
+      }
+      break;
+    }
+  }
+  return "";
+}
 
 const queue: string[] = [];
 const MAX_FRAMES = 128;
@@ -90,10 +106,16 @@ function flush() {
 export default function (pi: any) {
   if (!enabled) return;
 
+  pi.on("agent_start", () => {
+    agentEnded = false;
+    currentMessage = "";
+  });
+
   pi.on("message_start", (event: any, ctx: any) => {
     if (event?.message?.role !== "assistant") return;
     const file = sessionPath(ctx);
     if (!file) return;
+    agentEnded = false;
     currentMessage = `m${++messageCounter}`;
     // publish() clears queued frames when this OMP session file changes.
     publish("message_start", ctx);
@@ -118,8 +140,26 @@ export default function (pi: any) {
 
   // One assistant message can end before tool calls. Only agent_end is the
   // provider-owned boundary after the entire tool chain has settled.
-  pi.on("agent_end", (_event: any, ctx: any) => {
-    publish("agent_end", ctx);
+  pi.on("agent_end", (event: any, ctx: any) => {
+    const reason = abortedStopReason(event);
+    if (!currentMessage && reason === "aborted") {
+      const file = sessionPath(ctx);
+      if (file) currentMessage = `m${++messageCounter}`;
+    }
+    agentEnded = true;
+    publish("agent_end", ctx, reason ? { stop_reason: reason } : {});
+  });
+
+  // Pi emits agent_settled with outcome: "aborted" after ESC cancellation;
+  // emit agent_end(stop_reason:"aborted") if agent_end did not already fire.
+  pi.on("agent_settled", (event: any, ctx: any) => {
+    if (agentEnded || event?.outcome !== "aborted") return;
+    if (!currentMessage) {
+      const file = sessionPath(ctx);
+      if (file) currentMessage = `m${++messageCounter}`;
+    }
+    agentEnded = true;
+    publish("agent_end", ctx, { stop_reason: "aborted" });
   });
 
   pi.on("tool_execution_start", (event: any, ctx: any) => {

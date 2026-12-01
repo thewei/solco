@@ -44,9 +44,12 @@ type paneState struct {
 	// message_start → working, agent_end → idle) rather than a provider hook;
 	// streamSeq is the runtime seq it was set against, so an edge the runtime
 	// measured afterwards can supersede it (see Observe).
-	seq       uint64
-	stream    bool
-	streamSeq uint64
+	seq         uint64
+	lastRuntime string
+	stream      bool
+	streamSeq   uint64
+	solcoSeq    uint64
+	solcoActive bool
 }
 
 // seqUnknown is a stream baseline taken before the pane's runtime seq was
@@ -120,6 +123,11 @@ func (s *Store) ApplySolcoHookStatus(paneID, status string, _ time.Time) (string
 	p := s.pane(paneID)
 	p.stream = false
 	p.solco = status
+	p.solcoSeq = p.seq
+	if p.seq == 0 {
+		p.solcoSeq = seqUnknown
+	}
+	p.solcoActive = (status == "working" || status == "blocked") && (p.lastRuntime == "working" || p.lastRuntime == "blocked")
 	if status == "released" {
 		// The session_end event is the provider's own exit signal; terminal
 		// completion records remain even when transient records are dropped.
@@ -174,6 +182,7 @@ func (s *Store) Observe(paneID, runtime string, seq uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p := s.pane(paneID)
+	p.lastRuntime = runtime
 	if seq < p.seq {
 		// A restarted Herdr counts from the start again: nothing observed
 		// before is comparable, so the guess is re-baselined.
@@ -181,10 +190,48 @@ func (s *Store) Observe(paneID, runtime string, seq uint64) {
 		if p.stream {
 			p.streamSeq = seq
 		}
+		if p.source == sourceSolco && !p.stream {
+			p.solcoSeq = seq
+			p.solcoActive = runtime == "working" || runtime == "blocked"
+		}
 		return
 	}
 	p.seq = seq
-	if !p.stream || p.source != sourceSolco {
+	if p.source != sourceSolco {
+		return
+	}
+	idleish := runtime == "idle" || runtime == "done"
+	activeish := runtime == "working" || runtime == "blocked"
+	if !p.stream {
+		if p.solco == "interrupted" {
+			if p.solcoSeq == seqUnknown {
+				p.solcoSeq = seq
+				return
+			}
+			if seq > p.solcoSeq && activeish {
+				p.solco, p.solcoActive, p.source = "", false, sourceNone
+				p.restoreFallbackFromSeq()
+			}
+			return
+		}
+		if p.solco != "working" && p.solco != "blocked" {
+			return
+		}
+		if p.solcoSeq == seqUnknown {
+			p.solcoSeq = seq
+			if activeish {
+				p.solcoActive = true
+			}
+			return
+		}
+		if activeish {
+			p.solcoActive = true
+			return
+		}
+		if seq > p.solcoSeq && p.solcoActive && idleish {
+			p.solco, p.solcoActive, p.source = "", false, sourceNone
+			p.restoreFallbackFromSeq()
+		}
 		return
 	}
 	if p.streamSeq == seqUnknown {
@@ -194,9 +241,7 @@ func (s *Store) Observe(paneID, runtime string, seq uint64) {
 	if seq <= p.streamSeq {
 		return
 	}
-	idleish := runtime == "idle" || runtime == "done"
-	activeish := runtime == "working" || runtime == "blocked"
-	if (p.solco == "working" && idleish) || (p.solco == "idle" && activeish) {
+	if (p.solco == "working" && idleish) || ((p.solco == "idle" || p.solco == "interrupted") && activeish) {
 		p.solco, p.stream, p.source = "", false, sourceNone
 		p.restoreFallbackFromSeq()
 	}
@@ -208,18 +253,57 @@ func (s *Store) Observe(paneID, runtime string, seq uint64) {
 // completed done/error records remain visible. It must never be invoked for
 // a single assistant message_end or a generic Herdr/spool observation.
 func (s *Store) ApplyVerifiedAgentEnd(paneID string) string {
+	return s.applyVerifiedRunEnd(paneID, "idle", true)
+}
+
+// ApplyVerifiedAgentInterrupted retires transient working/blocked records and
+// marks the pane "interrupted" when the provider's agent_end reported an
+// aborted run.
+func (s *Store) ApplyVerifiedAgentInterrupted(paneID string) string {
+	return s.applyVerifiedRunEnd(paneID, "interrupted", true)
+}
+
+func (s *Store) applyVerifiedRunEnd(paneID, status string, stream bool) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p := s.pane(paneID)
-	p.solco = "idle"
+	p.solco = status
+	p.solcoActive = false
 	p.records.DropTransient()
 	if p.hasProgramStatus() {
 		p.source = sourceProgram
 	} else {
 		p.source = sourceSolco
 	}
-	s.markStream(p)
+	if stream {
+		s.markStream(p)
+	} else {
+		p.stream = false
+	}
 	return p.display()
+}
+
+// ApplyTranscriptInterrupted marks a pane "interrupted" from a provider
+// transcript tail when no live transient OSC record holds authority.
+func (s *Store) ApplyTranscriptInterrupted(paneID string) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p := s.pane(paneID)
+	if p.source == sourceProgram && p.records.Transient() {
+		return p.display(), false
+	}
+	if p.source == sourceSolco && p.solco == "interrupted" {
+		return "interrupted", false
+	}
+	p.stream = false
+	p.solco = "interrupted"
+	p.solcoSeq = p.seq
+	if p.seq == 0 {
+		p.solcoSeq = seqUnknown
+	}
+	p.solcoActive = false
+	p.source = sourceSolco
+	return "interrupted", true
 }
 
 // ApplyHerdrHookStatus is ONLY the fallback when no native report or active

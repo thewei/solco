@@ -49,7 +49,7 @@ func init() {
 	}
 	for _, transition := range []AgentTransition{
 		TransitionNone, TransitionFirstObservation, TransitionStartedWorking,
-		TransitionReviewCleared, TransitionFailed,
+		TransitionReviewCleared, TransitionFailed, TransitionInterrupted,
 	} {
 		if NotificationFor(transition, "X") != nil {
 			panic("agent: unexpected notification for " + string(transition))

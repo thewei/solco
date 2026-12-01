@@ -137,7 +137,7 @@ func coreAgentStatus(osc, hook string) string {
 	switch {
 	case has("blocked"):
 		return "blocked"
-	case has("idle", "done"):
+	case has("idle", "done", "interrupted"):
 		return "idle"
 	case has("working"):
 		return "working"

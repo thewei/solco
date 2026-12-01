@@ -932,3 +932,117 @@ func TestHookScriptNamesAHerdrCorePaneByItsTerminalID(t *testing.T) {
 		t.Fatal("nothing reached the socket")
 	}
 }
+
+func TestHookScriptReportsInterruptedAndErrorPayloads(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 unavailable")
+	}
+	dir, err := os.MkdirTemp("/tmp", "solco-hook-int")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	sock := filepath.Join(dir, "s.sock")
+	listener, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	script := filepath.Join(dir, "hook.sh")
+	if err := os.WriteFile(script, []byte(hookScriptTemplate), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan map[string]any, 8)
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			var payload map[string]any
+			_ = json.NewDecoder(conn).Decode(&payload)
+			_ = conn.Close()
+			got <- payload
+		}
+	}()
+
+	cases := []struct {
+		name       string
+		agent      string
+		eventArg   string
+		stdin      string
+		wantStatus string
+	}{
+		{
+			name:       "agy stop USER_CANCELED",
+			agent:      "agy",
+			eventArg:   "Stop",
+			stdin:      `{"hook_event_name":"Stop","terminationReason":"USER_CANCELED","conversation_id":"agy-1"}`,
+			wantStatus: "interrupted",
+		},
+		{
+			name:       "agy stop ERROR",
+			agent:      "agy",
+			eventArg:   "Stop",
+			stdin:      `{"hook_event_name":"Stop","terminationReason":"ERROR","conversation_id":"agy-1"}`,
+			wantStatus: "error",
+		},
+		{
+			name:       "cursor stop aborted",
+			agent:      "cursor",
+			stdin:      `{"hook_event_name":"stop","conversation_id":"cur-1","status":"aborted"}`,
+			wantStatus: "interrupted",
+		},
+		{
+			name:       "cursor postToolUseFailure interrupt",
+			agent:      "cursor",
+			stdin:      `{"hook_event_name":"postToolUseFailure","conversation_id":"cur-1","is_interrupt":true}`,
+			wantStatus: "interrupted",
+		},
+		{
+			name:       "claude PostToolUseFailure interrupt",
+			agent:      "claude",
+			stdin:      `{"hook_event_name":"PostToolUseFailure","session_id":"cl-1","is_interrupt":true}`,
+			wantStatus: "interrupted",
+		},
+		{
+			name:       "claude PostToolUseFailure non-interrupt",
+			agent:      "claude",
+			stdin:      `{"hook_event_name":"PostToolUseFailure","session_id":"cl-1","is_interrupt":false}`,
+			wantStatus: "working",
+		},
+		{
+			name:       "claude StopFailure",
+			agent:      "claude",
+			stdin:      `{"hook_event_name":"StopFailure","session_id":"cl-1"}`,
+			wantStatus: "error",
+		},
+	}
+
+	for _, tc := range cases {
+		args := []string{script, tc.agent}
+		if tc.eventArg != "" {
+			args = append(args, tc.eventArg)
+		}
+		cmd := exec.Command("sh", args...)
+		cmd.Stdin = strings.NewReader(tc.stdin)
+		cmd.Env = []string{
+			"HERDR_PANE_ID=w1:p1",
+			"SOLCO_SOCKET_PATH=" + sock,
+			"HERDR_ENV=0",
+			"PATH=" + os.Getenv("PATH"),
+			"HOME=" + dir,
+		}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v\n%s", tc.name, err, out)
+		}
+		select {
+		case payload := <-got:
+			if payload["status"] != tc.wantStatus {
+				t.Fatalf("%s: status = %v, want %q (payload=%v)", tc.name, payload["status"], tc.wantStatus, payload)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: nothing reached socket", tc.name)
+		}
+	}
+}

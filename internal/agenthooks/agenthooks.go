@@ -119,7 +119,7 @@ func NewManagerWithHome(home string) *Manager {
 // claudeHookEvents is the proven wiring set for Claude Code. The script
 // also understands UserPromptSubmit/SessionEnd; they stay unwired until a
 // verified need lands (the doctor provisions only what shipped verified).
-var claudeHookEvents = []string{"SessionStart", "PreToolUse", "PostToolUse", "PermissionRequest", "Stop"}
+var claudeHookEvents = []string{"SessionStart", "PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "Stop", "StopFailure"}
 
 // antigravityHookEvents is the proven wiring set for Antigravity CLI,
 // grouped under the "solco-hook" owner key of ~/.gemini/config/hooks.json.
@@ -128,7 +128,7 @@ var antigravityHookEvents = []string{"SessionStart", "PreInvocation", "PreToolUs
 // cursorHookEvents is the wiring set for Cursor Agent (camelCase event names,
 // ~/.cursor/hooks.json). Cursor has no hook trust gate; the payload carries
 // conversation_id on every event, which the script reports as the session.
-var cursorHookEvents = []string{"sessionStart", "beforeSubmitPrompt", "preToolUse", "postToolUse", "stop"}
+var cursorHookEvents = []string{"sessionStart", "beforeSubmitPrompt", "preToolUse", "postToolUse", "postToolUseFailure", "stop"}
 
 // codexHookEvents is the wiring set for Codex (~/.codex/hooks.json, the same
 // nested shape as Claude Code). Codex runs a hook only once the user trusts
