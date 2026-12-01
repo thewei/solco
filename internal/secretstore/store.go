@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -30,6 +31,11 @@ const (
 	hkdfTag = "solco.secretstore.v1"
 )
 
+// ErrDegraded is returned on write when an existing encrypted file could not be
+// decrypted (for example after an ioreg timeout or on a foreign machine), so
+// the store refuses to overwrite it with an empty or partial item set.
+var ErrDegraded = errors.New("secretstore: existing credentials could not be decrypted; refusing to overwrite")
+
 // Legacy is where Solco kept its credentials before this store: the Keychain.
 // It is asked at most once per key, to move an old item over.
 type Legacy interface {
@@ -43,7 +49,6 @@ type Legacy interface {
 type Store struct {
 	legacy Legacy
 	hwid   func() string
-	hwOnce sync.Once
 	hwVal  string
 
 	// legacyMu serialises the (possibly prompting) Keychain look-ups so one
@@ -51,12 +56,13 @@ type Store struct {
 	// across a Keychain call.
 	legacyMu sync.Mutex
 
-	mu      sync.Mutex
-	path    string
-	loaded  bool
-	salt    []byte
-	items   map[string]string
-	checked map[string]bool
+	mu       sync.Mutex
+	path     string
+	loaded   bool
+	degraded bool
+	salt     []byte
+	items    map[string]string
+	checked  map[string]bool
 }
 
 // New returns a memory-only store. legacy may be nil.
@@ -68,7 +74,7 @@ func New(legacy Legacy) *Store {
 func (s *Store) Use(path string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.path, s.loaded = path, false
+	s.path, s.loaded, s.degraded = path, false, false
 }
 
 // Get returns the credential, moving an old Keychain item into the file the
@@ -102,13 +108,22 @@ func (s *Store) Get(key string) (string, bool) {
 		s.mu.Unlock()
 		return cur, true
 	}
+	prevChecked := s.checked[key]
 	s.checked[key] = true
 	if found {
 		s.items[key] = old
 	}
-	s.saveLocked()
+	err := s.saveLocked()
+	if err != nil {
+		if !prevChecked {
+			delete(s.checked, key)
+		}
+		if found {
+			delete(s.items, key)
+		}
+	}
 	s.mu.Unlock()
-	if found {
+	if found && err == nil {
 		_ = s.legacy.Delete(key) // best effort: the copy now lives in the file
 	}
 	return old, found
@@ -118,11 +133,23 @@ func (s *Store) Get(key string) (string, bool) {
 func (s *Store) Set(key, value string) error {
 	s.mu.Lock()
 	s.load()
+	prevVal, hadPrev := s.items[key]
+	prevChecked := s.checked[key]
 	s.items[key] = value
 	retire := s.markLocked(key)
 	err := s.saveLocked()
+	if err != nil {
+		if hadPrev {
+			s.items[key] = prevVal
+		} else {
+			delete(s.items, key)
+		}
+		if !prevChecked {
+			delete(s.checked, key)
+		}
+	}
 	s.mu.Unlock()
-	if retire {
+	if err == nil && retire {
 		s.retire(key)
 	}
 	return err
@@ -132,11 +159,21 @@ func (s *Store) Set(key, value string) error {
 func (s *Store) Delete(key string) error {
 	s.mu.Lock()
 	s.load()
+	prevVal, hadPrev := s.items[key]
+	prevChecked := s.checked[key]
 	delete(s.items, key)
 	retire := s.markLocked(key)
 	err := s.saveLocked()
+	if err != nil {
+		if hadPrev {
+			s.items[key] = prevVal
+		}
+		if !prevChecked {
+			delete(s.checked, key)
+		}
+	}
 	s.mu.Unlock()
-	if retire {
+	if err == nil && retire {
 		s.retire(key)
 	}
 	return err
@@ -165,14 +202,19 @@ type document struct {
 	Checked []string          `json:"checked,omitempty"`
 }
 
-// load reads the file once per Use. A missing, unreadable or foreign file is
-// an empty store; an item that does not decrypt (another machine, damage) is
-// dropped on its own. Callers hold mu.
+// load reads the file once per Use. A missing, unreadable or corrupt file is
+// an empty store; if a valid v1 file has encrypted items and none decrypt
+// (e.g. transient ioreg timeout or another machine), the store enters degraded
+// read-only mode so subsequent writes cannot wipe the file. Callers hold mu.
 func (s *Store) load() {
-	if s.loaded {
+	if s.loaded && !s.degraded {
+		return
+	}
+	if s.degraded && s.hwVal != "" {
 		return
 	}
 	s.loaded = true
+	s.degraded = false
 	s.items, s.checked, s.salt = map[string]string{}, map[string]bool{}, nil
 	if s.path == "" {
 		return
@@ -191,16 +233,23 @@ func (s *Store) load() {
 	}
 	s.salt = salt
 	aead := s.aead()
+	decryptFailures := 0
 	for key, sealed := range doc.Items {
 		blob, err := base64.StdEncoding.DecodeString(sealed)
 		if err != nil || len(blob) < aead.NonceSize() {
+			decryptFailures++
 			continue
 		}
 		plain, err := aead.Open(nil, blob[:aead.NonceSize()], blob[aead.NonceSize():], []byte(key))
 		if err != nil {
+			decryptFailures++
 			continue
 		}
 		s.items[key] = string(plain)
+	}
+	if len(doc.Items) > 0 && decryptFailures == len(doc.Items) {
+		s.degraded = true
+		return
 	}
 	for _, key := range doc.Checked {
 		s.checked[key] = true
@@ -212,6 +261,9 @@ func (s *Store) load() {
 func (s *Store) saveLocked() error {
 	if s.path == "" {
 		return nil
+	}
+	if s.degraded {
+		return ErrDegraded
 	}
 	if s.salt == nil {
 		s.salt = make([]byte, 16)
@@ -259,13 +311,12 @@ func (s *Store) saveLocked() error {
 }
 
 // aead derives the file key from this Mac's hardware UUID and the file's
-// salt. Callers hold mu and have a salt.
+// salt. Callers hold mu and have a salt. A failed hardwareID lookup ("") is
+// not permanently cached so transient ioreg timeouts can recover.
 func (s *Store) aead() cipher.AEAD {
-	s.hwOnce.Do(func() {
-		if s.hwid != nil {
-			s.hwVal = s.hwid()
-		}
-	})
+	if s.hwVal == "" && s.hwid != nil {
+		s.hwVal = s.hwid()
+	}
 	key, err := hkdf.Key(sha256.New, []byte(s.hwVal), s.salt, hkdfTag, 32)
 	if err != nil {
 		panic(err) // 32 bytes from SHA-256 is always within HKDF's limit

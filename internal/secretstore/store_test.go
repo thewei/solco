@@ -3,6 +3,7 @@ package secretstore
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync"
@@ -217,5 +218,86 @@ func TestMemoryOnlyStoreNeverTouchesTheKeychainOrDisk(t *testing.T) {
 func TestHardwareIDComesFromIoreg(t *testing.T) {
 	if id := hardwareID(); len(id) < 30 {
 		t.Fatalf("hardware id = %q, want the IOPlatformUUID", id)
+	}
+}
+
+func TestSaveFailureKeepsLegacyAndRollsBackMemory(t *testing.T) {
+	// Point store path beneath a regular file so saveLocked always fails.
+	blocker := filepath.Join(t.TempDir(), "not-a-dir")
+	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	badPath := filepath.Join(blocker, "secrets.enc")
+
+	old := newFakeLegacy(map[string]string{"k1": "v1", "k2": "v2", "k3": "v3"})
+	s := open(t, badPath, old, "HW")
+
+	// Get migration: returns legacy value, does NOT delete from legacy when save fails, rolls back memory.
+	if v, ok := s.Get("k1"); !ok || v != "v1" {
+		t.Fatalf("Get(k1) = %q, %v", v, ok)
+	}
+	if len(old.deleted) != 0 {
+		t.Fatalf("legacy deleted on save failure: %v", old.deleted)
+	}
+	if _, ok := old.items["k1"]; !ok {
+		t.Fatal("legacy item k1 was removed despite save failure")
+	}
+
+	// Set failure: does NOT retire legacy and rolls back in-memory value.
+	if err := s.Set("k2", "new2"); err == nil {
+		t.Fatal("Set must fail when path is unwritable")
+	}
+	if len(old.deleted) != 0 {
+		t.Fatalf("legacy retired on Set failure: %v", old.deleted)
+	}
+	s.mu.Lock()
+	_, inMem := s.items["k2"]
+	s.mu.Unlock()
+	if inMem {
+		t.Fatal("failed Set left k2 in memory")
+	}
+
+	// Delete failure: does NOT retire legacy.
+	if err := s.Delete("k3"); err == nil {
+		t.Fatal("Delete must fail when path is unwritable")
+	}
+	if len(old.deleted) != 0 {
+		t.Fatalf("legacy retired on Delete failure: %v", old.deleted)
+	}
+}
+
+func TestHardwareIDTimeoutEntersDegradedModeAndRecovers(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "secrets.enc")
+	if err := open(t, path, nil, "HW-REAL").Set("existing", "val-1"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate transient ioreg timeout returning "".
+	currentHW := ""
+	s := New(nil)
+	s.hwid = func() string { return currentHW }
+	s.Use(path)
+
+	if _, ok := s.Get("existing"); ok {
+		t.Fatal("should not decrypt with empty hardware ID")
+	}
+	if err := s.Set("other", "val-2"); !errors.Is(err, ErrDegraded) {
+		t.Fatalf("Set in degraded mode = %v, want ErrDegraded", err)
+	}
+
+	// Once ioreg recovers, the store reloads and preserves existing credentials.
+	currentHW = "HW-REAL"
+	if v, ok := s.Get("existing"); !ok || v != "val-1" {
+		t.Fatalf("Get after hwid recovery = %q, %v, want val-1", v, ok)
+	}
+	if err := s.Set("other", "val-2"); err != nil {
+		t.Fatalf("Set after recovery failed: %v", err)
+	}
+	reopened := open(t, path, nil, "HW-REAL")
+	if v, ok := reopened.Get("existing"); !ok || v != "val-1" {
+		t.Fatalf("reopened existing = %q, %v", v, ok)
+	}
+	if v, ok := reopened.Get("other"); !ok || v != "val-2" {
+		t.Fatalf("reopened other = %q, %v", v, ok)
 	}
 }
