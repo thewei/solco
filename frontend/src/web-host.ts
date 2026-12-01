@@ -8,10 +8,10 @@
  * is taken from a `#token=` link fragment once (the desktop's "open in browser" button), then removed from the address.
  */
 
-const TOKEN_KEY = "solco.feedback.token";
+const LEGACY_TOKEN_KEY = "solco.feedback.token";
 const AUTH_EVENT = "fb-auth";
 
-/** Raised (as an event) when the server refuses the stored token; the login gate listens. */
+/** Raised (as an event) when the server refuses the session; the login gate listens. */
 export const AUTH_REQUIRED = AUTH_EVENT;
 
 export interface Landing {
@@ -19,16 +19,21 @@ export interface Landing {
   ask: string;
 }
 
-/** Reads `#thread=…&ask=…&token=…` once: stores the token, strips it from the address and returns the landing. */
+// Scrub any plaintext password left in localStorage by older versions.
+try {
+  localStorage.removeItem(LEGACY_TOKEN_KEY);
+} catch {
+  /* private mode */
+}
+
+let pendingHashToken = "";
+
+/** Reads `#thread=…&ask=…&token=…` once: holds the fragment token in memory to exchange for an HttpOnly cookie, strips it from the address, and returns the landing. */
 function readHash(): Landing {
   const params = new URLSearchParams(location.hash.replace(/^#/, ""));
   const token = params.get("token");
   if (token) {
-    try {
-      localStorage.setItem(TOKEN_KEY, token);
-    } catch {
-      /* private mode: the gate asks again next visit */
-    }
+    pendingHashToken = token;
     params.delete("token");
     const rest = params.toString();
     history.replaceState(null, "", `${location.pathname}${location.search}${rest ? `#${rest}` : ""}`);
@@ -41,43 +46,44 @@ let pending: Landing | null = (() => {
   return l.thread ? l : null;
 })();
 
-export function storedToken(): string {
-  try {
-    return localStorage.getItem(TOKEN_KEY) ?? "";
-  } catch {
-    return "";
-  }
-}
-
-export function forgetToken(): void {
-  try {
-    localStorage.removeItem(TOKEN_KEY);
-  } catch {
-    /* nothing to forget */
-  }
-}
-
-/** Checks a password against the server; stores it when accepted. */
+/** Checks a password against the server; when accepted the server sets an HttpOnly SameSite=Strict session cookie. */
 export async function login(password: string): Promise<boolean> {
-  const res = await fetch("/api/auth/verify", { method: "POST", headers: { "X-Access-Token": password.trim() } });
+  const res = await fetch("/api/auth/verify", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "X-Access-Token": password.trim() },
+  });
   if (res.status === 429) throw new Error("Too many attempts. Try again in a few minutes.");
-  if (!res.ok) return false;
-  try {
-    localStorage.setItem(TOKEN_KEY, password.trim());
-  } catch {
-    /* private mode */
+  return res.ok;
+}
+
+/** Exchanges any one-time hash token for a session cookie, or verifies an existing HttpOnly session cookie. */
+export async function restoreSession(): Promise<boolean> {
+  if (pendingHashToken) {
+    const token = pendingHashToken;
+    pendingHashToken = "";
+    try {
+      return await login(token);
+    } catch {
+      return false;
+    }
   }
-  return true;
+  try {
+    const res = await fetch("/api/auth/session", { method: "GET", credentials: "same-origin" });
+    return res.ok;
+  } catch {
+    return false;
+  }
 }
 
 async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
     method,
-    headers: { "X-Access-Token": storedToken(), ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+    credentials: "same-origin",
+    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (res.status === 401) {
-    forgetToken();
     window.dispatchEvent(new Event(AUTH_EVENT));
     throw new Error("Sign in again.");
   }

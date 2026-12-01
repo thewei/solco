@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	_ "embed"
@@ -42,6 +43,9 @@ const (
 	webFailSpan       = 10 * time.Minute
 	webLockSpan       = 10 * time.Minute
 	webMaxTracks      = 4096
+	webSessionCookie  = "solco_fb_session"
+	webSessionTTL     = 12 * time.Hour
+	webMaxSessions    = 256
 )
 
 // webPageGz is the page, gzipped by `bun run build:web` (5.6 MB single file, 1.7 MB gzipped): every browser takes it
@@ -300,11 +304,103 @@ func accessToken(r *http.Request) string {
 	return ""
 }
 
+type webSession struct {
+	expires time.Time
+	pwHash  [32]byte
+}
+
+type webSessions struct {
+	mu    sync.Mutex
+	now   func() time.Time
+	items map[string]webSession
+}
+
+func (s *webSessions) issue(pwHash [32]byte) string {
+	var raw [32]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return ""
+	}
+	tok := hex.EncodeToString(raw[:])
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	if s.items == nil {
+		s.items = map[string]webSession{}
+	}
+	if len(s.items) >= webMaxSessions {
+		for k, v := range s.items {
+			if !now.Before(v.expires) {
+				delete(s.items, k)
+			}
+		}
+		if len(s.items) >= webMaxSessions {
+			var oldestKey string
+			var oldestExp time.Time
+			for k, v := range s.items {
+				if oldestKey == "" || v.expires.Before(oldestExp) {
+					oldestKey, oldestExp = k, v.expires
+				}
+			}
+			if oldestKey != "" {
+				delete(s.items, oldestKey)
+			}
+		}
+	}
+	s.items[tok] = webSession{expires: now.Add(webSessionTTL), pwHash: pwHash}
+	return tok
+}
+
+func (s *webSessions) valid(tok string, wantHash [32]byte) bool {
+	if tok == "" {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	item, ok := s.items[tok]
+	if !ok {
+		return false
+	}
+	if !s.now().Before(item.expires) {
+		delete(s.items, tok)
+		return false
+	}
+	if subtle.ConstantTimeCompare(item.pwHash[:], wantHash[:]) != 1 {
+		delete(s.items, tok)
+		return false
+	}
+	return true
+}
+
+func setSessionCookie(w http.ResponseWriter, r *http.Request, tok string) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     webSessionCookie,
+		Value:    tok,
+		Path:     "/api/",
+		MaxAge:   int(webSessionTTL.Seconds()),
+		HttpOnly: true,
+		SameSite: http.SameSiteStrictMode,
+		Secure:   r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https"),
+	})
+}
+
+func clearSessionCookie(w http.ResponseWriter, r *http.Request) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     webSessionCookie,
+		Value:    "",
+		Path:     "/api/",
+		MaxAge:   -1,
+		HttpOnly: true,
+		SameSite: http.SameSiteStrictMode,
+		Secure:   r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https"),
+	})
+}
+
 // newWebHandler builds the entry's handler. cfg is read per request (a changed password needs no restart); src is
 // where the page's Snapshot is read (the broker's own Client in production).
 func newWebHandler(b *Broker, cfg func() (WebConfig, bool), src Source) http.Handler {
 	inner := b.routes()
 	guard := &webGuard{now: time.Now}
+	sessions := &webSessions{now: time.Now}
 	mux := http.NewServeMux()
 
 	page := func(w http.ResponseWriter, r *http.Request) {
@@ -348,6 +444,9 @@ func newWebHandler(b *Broker, cfg func() (WebConfig, bool), src Source) http.Han
 	api.HandleFunc("POST /api/auth/verify", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]bool{"ok": true})
 	})
+	api.HandleFunc("GET /api/auth/session", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]bool{"ok": true})
+	})
 	api.HandleFunc("GET /api/feedback", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
@@ -382,13 +481,32 @@ func newWebHandler(b *Broker, cfg func() (WebConfig, bool), src Source) http.Han
 			writeJSON(w, 429, map[string]string{"error": "too many attempts"})
 			return
 		}
-		got, want := sha256.Sum256([]byte(accessToken(r))), sha256.Sum256([]byte(c.Password))
-		if !ok || subtle.ConstantTimeCompare(got[:], want[:]) != 1 {
-			guard.fail(ip)
+		want := sha256.Sum256([]byte(c.Password))
+		tok := accessToken(r)
+		got := sha256.Sum256([]byte(tok))
+		authedByToken := ok && tok != "" && subtle.ConstantTimeCompare(got[:], want[:]) == 1
+		var cookieVal string
+		if ck, err := r.Cookie(webSessionCookie); err == nil {
+			cookieVal = ck.Value
+		}
+		authedByCookie := ok && !authedByToken && sessions.valid(cookieVal, want)
+		if !authedByToken && !authedByCookie {
+			if cookieVal != "" {
+				clearSessionCookie(w, r)
+			}
+			// A silent startup session probe without credentials shouldn't burn password guesses.
+			if r.URL.Path != "/api/auth/session" || tok != "" {
+				guard.fail(ip)
+			}
 			writeJSON(w, 401, map[string]string{"error": "unauthorized"})
 			return
 		}
 		guard.ok(ip)
+		if r.Method == http.MethodPost && r.URL.Path == "/api/auth/verify" {
+			if sessionTok := sessions.issue(want); sessionTok != "" {
+				setSessionCookie(w, r, sessionTok)
+			}
+		}
 		w.Header().Set("Cache-Control", "no-store")
 		api.ServeHTTP(w, r)
 	})

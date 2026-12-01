@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import "highlight.js/styles/github.css";
 import "./theme.css";
 import "./web.css";
-import { AUTH_REQUIRED, login, storedToken } from "./web-host";
+import { AUTH_REQUIRED, login, restoreSession } from "./web-host";
 
 // The browser entry of the Feedback page. `web-host` installs the `globalThis.mygo` runtime the page's bridge calls
 // into (over HTTP); this file names the host before the page module is evaluated (it reads `data-host` once): a narrow
@@ -62,23 +62,33 @@ function Login({ note, onDone }: { note?: string; onDone: () => void }) {
 }
 
 function Gate() {
-  const [authed, setAuthed] = React.useState(() => storedToken() !== "");
+  const [status, setStatus] = React.useState<"checking" | "in" | "out">("checking");
   const [note, setNote] = React.useState("");
   React.useEffect(() => {
+    let alive = true;
+    void restoreSession().then((ok) => {
+      if (alive) setStatus(ok ? "in" : "out");
+    });
     const out = () => {
-      setNote("Your password was refused. Sign in again.");
-      setAuthed(false);
+      setNote("Your session expired or was refused. Sign in again.");
+      setStatus("out");
     };
     window.addEventListener(AUTH_REQUIRED, out);
-    return () => window.removeEventListener(AUTH_REQUIRED, out);
+    return () => {
+      alive = false;
+      window.removeEventListener(AUTH_REQUIRED, out);
+    };
   }, []);
-  if (!authed) {
+  if (status === "checking") {
+    return <div className="fb-boot" />;
+  }
+  if (status === "out") {
     return (
       <Login
         note={note}
         onDone={() => {
           setNote("");
-          setAuthed(true);
+          setStatus("in");
         }}
       />
     );

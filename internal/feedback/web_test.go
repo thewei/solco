@@ -485,3 +485,41 @@ func TestRunKeepsTheWebEntryClosedWithoutAPassword(t *testing.T) {
 		t.Fatal("the entry opened without a password")
 	}
 }
+
+func TestWebSessionCookieAuthAndPasswordRotation(t *testing.T) {
+	dir := t.TempDir()
+	token, _ := EnsureToken(dir)
+	b := &Broker{Store: NewMemory(), Token: token}
+	loop := httptest.NewServer(NewHandler(b))
+	t.Cleanup(loop.Close)
+	writeEndpoint(t, dir, loop.Listener.Addr().String())
+	writeWeb(t, dir, `{"url":"https://fb.example.com","password":"open-sesame"}`)
+	client := NewClient(dir)
+	web := httptest.NewServer(newWebHandler(b, func() (WebConfig, bool) { return LoadWebConfig(dir) }, client))
+	t.Cleanup(web.Close)
+	r := &webRig{t: t, b: b, web: web, client: client}
+
+	code, _, h := r.do("POST", "/api/auth/verify", "open-sesame", nil)
+	if code != 200 {
+		t.Fatalf("verify: %d", code)
+	}
+	setCookie := h.Get("Set-Cookie")
+	if !strings.Contains(setCookie, webSessionCookie+"=") || !strings.Contains(setCookie, "HttpOnly") || !strings.Contains(setCookie, "SameSite=Strict") {
+		t.Fatalf("expected HttpOnly SameSite=Strict session cookie, got %q", setCookie)
+	}
+	cookiePair := strings.SplitN(setCookie, ";", 2)[0]
+
+	// Cookie authenticates subsequent API calls without X-Access-Token.
+	if code, _, _ := r.do("GET", "/api/auth/session", "", nil, func(q *http.Request) { q.Header.Set("Cookie", cookiePair) }); code != 200 {
+		t.Fatalf("session check with cookie: %d", code)
+	}
+	if code, _, _ := r.do("GET", "/api/feedback", "", nil, func(q *http.Request) { q.Header.Set("Cookie", cookiePair) }); code != 200 {
+		t.Fatalf("feedback with cookie: %d", code)
+	}
+
+	// Rotating the password immediately invalidates existing session cookies.
+	writeWeb(t, dir, `{"url":"https://fb.example.com","password":"new-password"}`)
+	if code, _, _ := r.do("GET", "/api/feedback", "", nil, func(q *http.Request) { q.Header.Set("Cookie", cookiePair) }); code != 401 {
+		t.Fatalf("rotated password must invalidate session cookie, got %d", code)
+	}
+}
