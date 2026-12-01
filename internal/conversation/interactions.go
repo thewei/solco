@@ -65,11 +65,27 @@ type PendingInteraction struct {
 	// blocked signal): the card is born from the transcript's unanswered call
 	// and retired when that call gets its result, never by the status.
 	ParkedWorking bool
+	// ParkedIdle marks a transcript-derived dialog whose host reports an
+	// unblocked idle/done status while open (Cursor's AskQuestion): same
+	// transcript lifecycle and direct pane input as ParkedWorking.
+	ParkedIdle bool
+	// TypedNoEnter marks a free-text option whose row accepts typed text
+	// immediately upon arrow highlight without pressing enter first (Cursor's
+	// AskQuestion inline Other field, where enter advances to the next step).
+	TypedNoEnter bool
 	// OptionKeys, when set (one entry per Option), are the exact named keys
 	// that choose each option; they replace arrow navigation. Cursor Agent's
 	// approval sheet answers to `y` / `n`, not to a highlighted row.
 	OptionKeys [][]string
 }
+
+// IsParked reports whether this interaction was derived from an unanswered
+// transcript call without a host `blocked` state.
+func (p PendingInteraction) IsParked() bool { return p.ParkedWorking || p.ParkedIdle }
+
+// UsesDirectPaneInput reports whether typed answers for this interaction
+// belong directly in the open dialog's pane input rather than agent.prompt.
+func (p PendingInteraction) UsesDirectPaneInput() bool { return p.ParkedWorking || p.ParkedIdle }
 
 // InteractionResolution records the first-winner resolution.
 type InteractionResolution struct {

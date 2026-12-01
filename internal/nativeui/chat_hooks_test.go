@@ -443,3 +443,49 @@ func TestResolveHookPaneIDDaemonLeak(t *testing.T) {
 		t.Fatalf("single agent fallback got %q, want w5M:p2A", got)
 	}
 }
+
+func TestCursorAskQuestionSurfacesWhenAgentDone(t *testing.T) {
+	s := NewShell()
+	s.loading = false
+	s.chatPaneID = "w8A:p5"
+	s.chatConversationID = "live:cursor:term-1"
+	s.chatLiveProvider = "cursor"
+	s.chatTerminalPane = "w8A:p5"
+	s.chatTerminalReason = "Cursor Agent is asking a question in the terminal."
+	input := `{"title":"Step 2","questions":[{"id":"enable","prompt":"How to enable?","options":[{"id":"manual","label":"Manual"},{"id":"sudo","label":"Sudo"}]},{"id":"cred","prompt":"Which account?","options":[{"id":"cur","label":"Current"},{"id":"sep","label":"Separate"}]}]}`
+	s.chatTurns = []conversation.TimelineTurn{{
+		Steps: []conversation.TimelineStep{{Kind: "tool", Tool: &conversation.ConversationToolCall{
+			ID: "call-1", Name: "AskQuestion", Input: &input,
+		}}},
+	}}
+	s.projection = herdr.Projection{
+		Projects: []herdr.Project{{ID: "w8A"}},
+		Panes:    []herdr.Pane{{ID: "w8A:p5", ProjectID: "w8A", TerminalID: "term-1", Agent: "cursor", AgentStatus: "done"}},
+		Agents:   []herdr.Agent{{TerminalID: "term-1", ProjectID: "w8A", PaneID: "w8A:p5", Kind: "cursor", Status: "done"}},
+	}
+
+	s.applyProjection(s.projection, false)
+
+	pending := s.interactionBroker.PendingForPane("w8A:p5")
+	if len(pending) != 1 || !pending[0].ParkedIdle || !pending[0].TypedNoEnter || pending[0].Steps != 2 {
+		t.Fatalf("pending = %+v, want Cursor AskQuestion parked card", pending)
+	}
+	if got := s.chatDispositionNow(); got != conversation.DispositionNeedsTerminal {
+		t.Fatalf("disposition = %q, want needs-terminal", got)
+	}
+	if summary := s.chatDispositionSummary(); summary != "Waiting for your answer" {
+		t.Fatalf("summary = %q, want Waiting for your answer", summary)
+	}
+	snap := s.BuildStatusCenterSnapshot()
+	if snap.Interactions != 1 || snap.NeedsAttention != 1 {
+		t.Fatalf("status center = %+v, want 1 interaction / 1 attention", snap)
+	}
+
+	// Answering or finishing retires the card once the tool result lands.
+	out := "User questions responses"
+	s.chatTurns[0].Steps[0].Tool.Output = &out
+	s.reconcileChatQuestion()
+	if remaining := s.interactionBroker.PendingForPane("w8A:p5"); len(remaining) != 0 {
+		t.Fatalf("answered AskQuestion must retire: %+v", remaining)
+	}
+}

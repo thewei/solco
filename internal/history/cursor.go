@@ -95,7 +95,7 @@ var cursorRolePrefix = regexp.MustCompile(`^\{"role":"(\w+)"`)
 // pipe. Counts and titles come out as the full parse's would.
 func summarizeCursorTranscript(reference SessionFileRef) (ParsedTranscript, error) {
 	source := NewCursorStoreSource(reference.FilePath)
-	meta, ids, err := source.loadRoot()
+	meta, ids, _, err := source.loadRoot()
 	if err != nil {
 		return ParsedTranscript{}, fmt.Errorf("read Cursor history: %w", err)
 	}

@@ -94,7 +94,7 @@ func (s *Shell) reconcileBlockedInteractions() {
 	// gone) must retire: only the OSC 7501 path cancelled before, so agents
 	// reporting through Herdr hooks left a stale question behind.
 	for _, pending := range s.interactionBroker.Pending() {
-		if pending.Picker || pending.ParkedWorking {
+		if pending.Picker || pending.IsParked() {
 			continue // retired by watchPicker / the transcript, not by the agent's status
 		}
 		if agent := s.paneAgent(pending.AgentPaneID); agent == nil || agent.Status != "blocked" {
@@ -562,7 +562,12 @@ func (s *Shell) detectPaneInteraction(paneID string) {
 	}
 	s.interactionMisses.clear(paneID)
 	interaction := conversation.PendingInteraction{Kind: kind, Prompt: prompt, Options: options}
-	interaction.ParkedWorking = s.parkedAsk(paneID)
+	if s.chatPaneID == paneID && !s.chatReadOnly {
+		if ask, ok := chatsession.TranscriptQuestion(s.chatTurns); ok {
+			interaction.ParkedWorking = ask.ParksWorking
+			interaction.ParkedIdle = ask.ParksIdle
+		}
+	}
 	if chatsession.IsOmpReviewSheet(screen) {
 		interaction.EscapeOption = "Cancel"
 	}
@@ -621,25 +626,28 @@ func (s *Shell) publishTranscriptQuestion(paneID string) bool {
 		Start:         question.Start,
 		Multi:         question.Multi,
 		CommitRow:     question.CommitRow,
+		TypedNoEnter:  question.TypedNoEnter,
 		ParkedWorking: ask.ParksWorking,
+		ParkedIdle:    ask.ParksIdle,
 	}
 	interaction.Step, interaction.Steps = s.chatAskStep, len(ask.Questions)
+	s.dropTerminalDialog()
 	s.publishInteraction(paneID, interaction)
 	return true
 }
 
-// reconcileChatQuestion is the live tail's hook: a blocked chat pane whose
-// transcript just gained its `ask` call gets the question card.
+// reconcileChatQuestion is the live tail's hook: a blocked or parked chat pane
+// whose transcript just gained its `ask` / `AskQuestion` call gets the question card.
 func (s *Shell) reconcileChatQuestion() {
 	if s.chatPaneID == "" {
 		return
 	}
 	parked := s.parkedAsk(s.chatPaneID)
 	if !parked {
-		// A card born from a parked dialog (Pi's ask_user_question) retires
-		// when its call has a result — answered or declined in the terminal.
+		// A card born from a parked dialog (Pi's ask_user_question or Cursor's
+		// AskQuestion) retires when its call has a result or leaves the tail.
 		for _, pending := range s.interactionBroker.PendingForPane(s.chatPaneID) {
-			if pending.ParkedWorking {
+			if pending.IsParked() {
 				s.interactionBroker.CancelForPane(s.chatPaneID)
 				break
 			}
@@ -650,15 +658,22 @@ func (s *Shell) reconcileChatQuestion() {
 	}
 }
 
-// parkedAsk reports a chat pane whose transcript ends on an unanswered
-// ask_user_question call: Pi's dialog is open although its host still reads
-// `working` (the extension sends no blocked signal).
+// parkedAsk reports a chat pane whose transcript ends on an unanswered call
+// whose host keeps reporting a non-blocked status while the dialog is open
+// (Pi `working`, Cursor `done`/`idle`).
 func (s *Shell) parkedAsk(paneID string) bool {
 	if s.chatPaneID != paneID || s.chatReadOnly {
 		return false
 	}
 	ask, ok := chatsession.TranscriptQuestion(s.chatTurns)
-	return ok && ask.ParksWorking
+	if !ok {
+		return false
+	}
+	agent := s.paneAgent(paneID)
+	if agent == nil {
+		return false
+	}
+	return ask.ParksInStatus(agent.Status)
 }
 
 // publishInteraction stamps the pane/conversation identity on a detected

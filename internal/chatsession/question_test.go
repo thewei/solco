@@ -110,3 +110,21 @@ func TestTranscriptQuestionReadsPiAskUserQuestion(t *testing.T) {
 		t.Fatal("omp's ask reports blocked itself and must not park")
 	}
 }
+
+func TestTranscriptQuestionReadsCursorAskQuestion(t *testing.T) {
+	input := `{"title":"Step 2","questions":[{"id":"enable","prompt":"How to enable?","options":[{"id":"manual","label":"Manual"},{"id":"sudo","label":"Sudo"},{"id":"other","label":"Other"}]},{"id":"cred","prompt":"Which account?","allow_multiple":true,"options":[{"id":"cur","label":"Current"},{"id":"sep","label":"Separate"}]}]}`
+	ask, ok := TranscriptQuestion([]conversation.TimelineTurn{planTurn("AskQuestion", input, "")})
+	if !ok || len(ask.Questions) != 2 || !ask.ParksIdle {
+		t.Fatalf("ask = %+v ok=%v", ask, ok)
+	}
+	single, multi := ask.Questions[0], ask.Questions[1]
+	if single.Multi || single.Header != "Step 2" || single.Prompt != "How to enable?" || len(single.Options) != 3 || single.Options[2] != CursorOtherOption || !single.TypedNoEnter {
+		t.Fatalf("single = %+v (trailing Cursor Other replaced by %q)", single, CursorOtherOption)
+	}
+	if !multi.Multi || multi.Header != "Step 2" || multi.Prompt != "Which account?" || len(multi.Options) != 2 || multi.CommitRow != 0 {
+		t.Fatalf("multi = %+v", multi)
+	}
+	if _, ok := TranscriptQuestion([]conversation.TimelineTurn{planTurn("AskQuestion", input, "User questions responses: Manual")}); ok {
+		t.Fatal("an answered AskQuestion is not pending")
+	}
+}

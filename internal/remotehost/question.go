@@ -112,9 +112,9 @@ func interactionID(paneID, toolID string, step int, p conversation.PendingIntera
 	return hex.EncodeToString(h.Sum(nil))[:16]
 }
 
-// derive reads the card the blocked agent is showing, or false. The caller
-// holds cur.mu and has already seen status == "blocked".
-func (s *Server) derive(ctx context.Context, instance, paneID string, cur *askCursor, reader *chatsession.Reader, blocked bool) (conversation.PendingInteraction, bool) {
+// derive reads the card the blocked or parked agent is showing, or false.
+// The caller holds cur.mu and passes the runtime status.
+func (s *Server) derive(ctx context.Context, instance, paneID, status string, cur *askCursor, reader *chatsession.Reader) (conversation.PendingInteraction, bool) {
 	now := s.opts.Now()
 	if p, handled := s.derivePicker(ctx, instance, paneID, cur, now); handled {
 		return p, p.ID != ""
@@ -123,10 +123,13 @@ func (s *Server) derive(ctx context.Context, instance, paneID string, cur *askCu
 	var toolID string
 	step := 0
 	ok := false
-	parked := false // Pi's ask_user_question dialog: open while the host says `working`
+	blocked := status == "blocked"
+	parked := false
+	var parkedAsk chatsession.TranscriptAsk
 	if reader != nil {
-		if ask, has := reader.Ask(); has {
-			parked = ask.ParksWorking
+		if ask, has := reader.Ask(); has && ask.ParksInStatus(status) {
+			parked = true
+			parkedAsk = ask
 		}
 	}
 	if !blocked && !parked {
@@ -142,7 +145,8 @@ func (s *Server) derive(ctx context.Context, instance, paneID string, cur *askCu
 				found = conversation.PendingInteraction{
 					Kind: conversation.InteractionQuestion, Prompt: q.Prompt, Options: q.Options,
 					Header: q.Header, Descriptions: q.Descriptions, Start: q.Start, Multi: q.Multi,
-					Step: cur.step, Steps: len(ask.Questions), CommitRow: q.CommitRow, ParkedWorking: ask.ParksWorking,
+					Step: cur.step, Steps: len(ask.Questions), CommitRow: q.CommitRow, TypedNoEnter: q.TypedNoEnter,
+					ParkedWorking: ask.ParksWorking, ParkedIdle: ask.ParksIdle,
 				}
 				toolID, step, ok = ask.ToolID, cur.step, true
 			}
@@ -159,7 +163,10 @@ func (s *Server) derive(ctx context.Context, instance, paneID string, cur *askCu
 			} else if agentPrompt, hit := chatsession.DetectAgentPrompt(screen); hit {
 				cur.screenInter, cur.screenOK = agentPrompt, true
 			} else if kind, prompt, options, hit := chatsession.DetectScreenPrompt(screen); hit {
-				cur.screenInter = conversation.PendingInteraction{Kind: kind, Prompt: prompt, Options: options, ParkedWorking: parked}
+				cur.screenInter = conversation.PendingInteraction{
+					Kind: kind, Prompt: prompt, Options: options,
+					ParkedWorking: parkedAsk.ParksWorking, ParkedIdle: parkedAsk.ParksIdle,
+				}
 				if chatsession.IsOmpReviewSheet(screen) {
 					cur.screenInter.EscapeOption = "Cancel"
 				}
@@ -196,13 +203,13 @@ func toWire(p conversation.PendingInteraction) *chatInteraction {
 
 // interactionFrame is the card to ship with a chat state, "" status = none.
 func (s *Server) interactionFrame(ctx context.Context, instance, paneID, status string, reader *chatsession.Reader) *chatInteraction {
-	if status != "blocked" && !(status == "working" && askParked(reader)) && !s.pickerWatching(instance, paneID) {
+	if status != "blocked" && !askParked(reader, status) && !s.pickerWatching(instance, paneID) {
 		return nil
 	}
 	cur := s.askFor(instance, paneID)
 	cur.mu.Lock()
 	defer cur.mu.Unlock()
-	p, ok := s.derive(ctx, instance, paneID, cur, reader, status == "blocked")
+	p, ok := s.derive(ctx, instance, paneID, status, cur, reader)
 	if !ok {
 		return nil
 	}
@@ -239,7 +246,7 @@ func (s *Server) handleChatAnswer(w http.ResponseWriter, r *http.Request, dev De
 			}
 		}
 	}
-	if target.Status != "blocked" && !(target.Status == "working" && askParked(reader)) && !s.pickerWatching(instance, paneID) {
+	if target.Status != "blocked" && !askParked(reader, target.Status) && !s.pickerWatching(instance, paneID) {
 		writeError(w, http.StatusConflict, "interaction_gone", "")
 		return
 	}
@@ -250,7 +257,7 @@ func (s *Server) handleChatAnswer(w http.ResponseWriter, r *http.Request, dev De
 	cur.mu.Lock()
 	defer cur.mu.Unlock()
 	cur.screenAt, cur.pickerAt = time.Time{}, time.Time{} // the answer must match the screen as it is now
-	p, found := s.derive(ctx, instance, paneID, cur, reader, target.Status == "blocked")
+	p, found := s.derive(ctx, instance, paneID, target.Status, cur, reader)
 	if !found || p.ID != req.InteractionID {
 		writeError(w, http.StatusConflict, "interaction_gone", "")
 		return
@@ -304,14 +311,14 @@ func (s *Server) handleChatAnswer(w http.ResponseWriter, r *http.Request, dev De
 			return
 		}
 		var err error
-		if p.ParkedWorking {
-			// Pi's dialog reads `working` to its host: agent.prompt would
-			// refuse as busy, so type into the focused input directly.
+		if p.UsesDirectPaneInput() {
+			// Parked dialogs (Pi `working`, Cursor `done`/`idle`) keep their
+			// inline input focused rather than a resting prompt: send directly.
 			err = backend.SendPaneInput(ctx, instance, paneID, req.Text, []string{"enter"})
 		} else {
 			err = backend.PromptAgent(ctx, instance, paneID, req.Text)
 		}
-		if err != nil && !p.ParkedWorking && strings.Contains(err.Error(), "blocked and requires interactive input") {
+		if err != nil && !p.UsesDirectPaneInput() && strings.Contains(err.Error(), "blocked and requires interactive input") {
 			// The answer goes into the very prompt the agent is blocked on
 			// (omp's custom-answer editor): agent.prompt refuses that by
 			// design, so type it into the pane directly.
@@ -326,12 +333,12 @@ func (s *Server) handleChatAnswer(w http.ResponseWriter, r *http.Request, dev De
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-// askParked reports a transcript that ends on Pi's unanswered
-// ask_user_question call.
-func askParked(reader *chatsession.Reader) bool {
+// askParked reports a transcript that ends on a parked unanswered ask call
+// (Pi's ask_user_question while `working`, Cursor's AskQuestion while active).
+func askParked(reader *chatsession.Reader, status string) bool {
 	if reader == nil {
 		return false
 	}
 	ask, has := reader.Ask()
-	return has && ask.ParksWorking
+	return has && ask.ParksInStatus(status)
 }

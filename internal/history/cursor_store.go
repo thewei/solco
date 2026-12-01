@@ -73,6 +73,7 @@ type CursorStoreSource struct {
 	sig      string
 	rootID   string
 	hashes   []string
+	pending  []byte
 	buf      []byte
 	model    string
 	loaded   bool // false until the first full read; later lines get an observed time
@@ -209,7 +210,7 @@ func (s *CursorStoreSource) refresh() error {
 		return nil
 	}
 
-	meta, ids, err := s.loadRoot()
+	meta, ids, pending, err := s.loadRoot()
 	if err != nil {
 		return err
 	}
@@ -220,7 +221,22 @@ func (s *CursorStoreSource) refresh() error {
 		return nil
 	}
 
-	extends := len(ids) >= len(s.hashes)
+	sameHashes := len(ids) == len(s.hashes)
+	for i := 0; sameHashes && i < len(s.hashes); i++ {
+		if ids[i] != s.hashes[i] {
+			sameHashes = false
+		}
+	}
+	if len(s.pending) > 0 && sameHashes && bytes.Equal(pending, s.pending) {
+		s.appendModel(meta.Model)
+		s.rootID = meta.RootID
+		s.sig = sig
+		return nil
+	}
+
+	// If a pending tail (fn=4) was previously emitted into s.buf, rebuild the
+	// stream so LiveWatcher resets cleanly instead of duplicating it.
+	extends := len(s.pending) == 0 && len(ids) >= len(s.hashes)
 	for i := 0; extends && i < len(s.hashes); i++ {
 		if ids[i] != s.hashes[i] {
 			extends = false
@@ -250,48 +266,65 @@ func (s *CursorStoreSource) refresh() error {
 		s.buf = append(s.buf, cursorStreamLine(id, stamp, fetched[i])...)
 		s.hashes = append(s.hashes, id)
 	}
+	if len(pending) > 0 {
+		pendingStamp := int64(0)
+		if s.loaded {
+			pendingStamp = s.now().UnixMilli()
+		}
+		s.buf = append(s.buf, cursorStreamLine("pending", pendingStamp, pending)...)
+		s.pending = bytes.Clone(pending)
+	} else {
+		s.pending = nil
+	}
 	s.rootID = meta.RootID
 	s.sig = sig
 	s.loaded = true
 	return nil
 }
 
-// loadRoot reads the chat's current root: meta's latestRootBlobId and the
-// ordered message hashes in the root blob.
-func (s *CursorStoreSource) loadRoot() (cursorStoreMeta, []string, error) {
+// loadRoot reads the chat's current root: meta's latestRootBlobId, the
+// ordered message hashes in field 1, and any in-flight JSON message in field 4.
+func (s *CursorStoreSource) loadRoot() (cursorStoreMeta, []string, []byte, error) {
 	out, err := s.query("select value from meta where key='0';")
 	if err != nil {
-		return cursorStoreMeta{}, nil, err
+		return cursorStoreMeta{}, nil, nil, err
 	}
 	raw, err := hex.DecodeString(strings.TrimSpace(string(out)))
 	if err != nil {
-		return cursorStoreMeta{}, nil, fmt.Errorf("cursor store meta: %w", err)
+		return cursorStoreMeta{}, nil, nil, fmt.Errorf("cursor store meta: %w", err)
 	}
 	var meta cursorStoreMeta
 	if err := json.Unmarshal(raw, &meta); err != nil || !isHexID(meta.RootID) {
-		return cursorStoreMeta{}, nil, errors.New("cursor store meta: no root")
+		return cursorStoreMeta{}, nil, nil, errors.New("cursor store meta: no root")
 	}
 	// 'r' marks that the row exists: a chat that never got a message points
 	// at the empty blob (zero bytes), which is an empty conversation, not a
 	// damaged one.
 	rootHex, err := s.query("select 'r'||hex(data) from blobs where id='" + meta.RootID + "';")
 	if err != nil {
-		return cursorStoreMeta{}, nil, err
+		return cursorStoreMeta{}, nil, nil, err
 	}
 	rootText := strings.TrimSpace(string(rootHex))
 	if !strings.HasPrefix(rootText, "r") {
-		return cursorStoreMeta{}, nil, errors.New("cursor store: root blob missing")
+		return cursorStoreMeta{}, nil, nil, errors.New("cursor store: root blob missing")
 	}
 	rootData, err := hex.DecodeString(rootText[1:])
 	if err != nil {
-		return cursorStoreMeta{}, nil, errors.New("cursor store: root blob unreadable")
+		return cursorStoreMeta{}, nil, nil, errors.New("cursor store: root blob unreadable")
 	}
 	hashes := protoBytesField(rootData, 1)
 	ids := make([]string, 0, len(hashes))
 	for _, h := range hashes {
 		ids = append(ids, hex.EncodeToString(h))
 	}
-	return meta, ids, nil
+	var pending []byte
+	for _, candidate := range protoBytesField(rootData, 4) {
+		trimmed := bytes.TrimSpace(candidate)
+		if len(trimmed) > 0 && trimmed[0] == '{' && json.Valid(trimmed) {
+			pending = trimmed
+		}
+	}
+	return meta, ids, pending, nil
 }
 
 // appendModel adds a model note line when the CLI's last-used model changed.

@@ -52,9 +52,9 @@ func (f *fakeCursorStore) put(message any) string {
 	return id
 }
 
-// setRoot stores a root blob listing ids in field 1 (plus unrelated fields,
-// as real roots carry) and points meta at it.
-func (f *fakeCursorStore) setRoot(ids ...string) {
+// setRootWithPending stores a root blob listing ids in field 1 and an
+// optional pending JSON message in field 4 (Cursor's in-flight turn).
+func (f *fakeCursorStore) setRootWithPending(pending []byte, ids ...string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	var root []byte
@@ -63,11 +63,27 @@ func (f *fakeCursorStore) setRoot(ids ...string) {
 		root = append(root, 0x0a, byte(len(raw)))
 		root = append(root, raw...)
 	}
+	if len(pending) > 0 {
+		root = append(root, 0x22)
+		n := len(pending)
+		for n >= 0x80 {
+			root = append(root, byte(n&0x7f)|0x80)
+			n >>= 7
+		}
+		root = append(root, byte(n))
+		root = append(root, pending...)
+	}
 	root = append(root, 0x50, 0x01)                      // field 10 varint
 	root = append(root, 0x8a, 0x01, 0x03, 'c', 'l', 'i') // field 17 bytes
 	sum := sha256.Sum256(root)
 	f.root = hex.EncodeToString(sum[:])
 	f.blobs[f.root] = root
+}
+
+// setRoot stores a root blob listing ids in field 1 (plus unrelated fields,
+// as real roots carry) and points meta at it.
+func (f *fakeCursorStore) setRoot(ids ...string) {
+	f.setRootWithPending(nil, ids...)
 }
 
 func (f *fakeCursorStore) run(_ string, script string) ([]byte, error) {
@@ -505,5 +521,64 @@ func TestCursorUserRowsCarryTheRealWallClock(t *testing.T) {
 	state := parseCursorStream(t, line)
 	if len(state.messages) != 1 || state.messages[0].Timestamp == nil || *state.messages[0].Timestamp != want || state.createdAt != want {
 		t.Fatalf("user row time: %+v createdAt=%d", state.messages, state.createdAt)
+	}
+}
+
+func TestCursorStoreIncludesPendingTurn(t *testing.T) {
+	store := newFakeCursorStore()
+	store.model = "deepseek-v41-flash-1017"
+	ids := cursorFixtureMessages(store)
+	pending1 := []byte(`{"id":"1","role":"assistant","content":[{"type":"text","text":"Need Screen Sharing."},{"type":"tool-call","toolCallId":"call_ask_1","toolName":"AskQuestion","args":{"title":"Step 2","questions":[{"id":"q1","prompt":"How to enable?","options":[{"id":"a","label":"Manual"},{"id":"b","label":"Sudo"}]}]}}]}`)
+	store.setRootWithPending(pending1, ids...)
+
+	path := filepath.Join(t.TempDir(), "store.db")
+	_ = os.WriteFile(path, []byte("x"), 0o600)
+	source := NewCursorStoreSourceWith(path, store.run)
+	decoder, err := NewLiveDecoder(AgentCursor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	watcher := NewLiveWatcher(source, decoder)
+
+	first, err := watcher.Poll()
+	if err != nil || !first.Hydrated {
+		t.Fatalf("hydrate: %+v, %v", first, err)
+	}
+	msgs := decoder.Projection()
+	last := msgs[len(msgs)-1]
+	if !strings.Contains(last.Text, "Need Screen Sharing.") || len(last.ToolCalls) != 3 || last.ToolCalls[2].Name != "AskQuestion" || last.ToolCalls[2].Output != nil {
+		t.Fatalf("pending turn in fn=4 must be projected with unanswered AskQuestion: %+v", last)
+	}
+
+	// Updating fn=4 (e.g. streaming or edited tool call) replaces cleanly without duplication.
+	pending2 := []byte(`{"id":"1","role":"assistant","content":[{"type":"text","text":"Need Screen Sharing now."},{"type":"tool-call","toolCallId":"call_ask_1","toolName":"AskQuestion","args":{"title":"Step 2","questions":[{"id":"q1","prompt":"How to enable?","options":[{"id":"a","label":"Manual"},{"id":"b","label":"Sudo"}]}]}}]}`)
+	_ = os.WriteFile(path, []byte("xx"), 0o600)
+	store.setRootWithPending(pending2, ids...)
+	updated, err := watcher.Poll()
+	if err != nil || !updated.HasUpdates() {
+		t.Fatalf("pending update: %+v, %v", updated, err)
+	}
+	msgs = decoder.Projection()
+	if len(msgs) != 3 || !strings.Contains(msgs[2].Text, "Need Screen Sharing now.") || strings.Contains(msgs[2].Text, "Need Screen Sharing.\n") {
+		t.Fatalf("updated pending turn must not duplicate: %+v", msgs)
+	}
+
+	// Once answered, Cursor commits the assistant message + tool-result to fn=1 and clears fn=4.
+	committedAsst := store.put(cursorMsg("assistant", []any{
+		map[string]any{"type": "text", "text": "Need Screen Sharing now."},
+		map[string]any{"type": "tool-call", "toolCallId": "call_ask_1", "toolName": "AskQuestion", "args": map[string]any{"title": "Step 2"}},
+	}, map[string]any{"id": "1"}))
+	committedResult := store.put(cursorMsg("tool", []any{
+		map[string]any{"type": "tool-result", "toolCallId": "call_ask_1", "toolName": "AskQuestion", "result": "Manual"},
+	}, map[string]any{"id": "call_ask_1"}))
+	_ = os.WriteFile(path, []byte("xxx"), 0o600)
+	store.setRootWithPending(nil, append(append([]string{}, ids...), committedAsst, committedResult)...)
+	settled, err := watcher.Poll()
+	if err != nil || !settled.HasUpdates() {
+		t.Fatalf("settled update: %+v, %v", settled, err)
+	}
+	msgs = decoder.Projection()
+	if len(msgs) != 3 || msgs[2].ToolCalls[2].Output == nil || *msgs[2].ToolCalls[2].Output != "Manual" {
+		t.Fatalf("settled AskQuestion must carry its output: %+v", msgs[2].ToolCalls[2])
 	}
 }

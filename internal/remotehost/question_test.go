@@ -2,15 +2,21 @@ package remotehost
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/thewei/solco/internal/herdr"
 )
 
 const permissionScreen = `● Bash(rm -rf build)
@@ -274,4 +280,79 @@ func TestChatStreamCarriesTheCardAndRetiresIt(t *testing.T) {
 		}
 	}
 	t.Fatal("the card did not retire when the agent left blocked")
+}
+
+func TestCursorAskQuestionOnPhoneWhileDone(t *testing.T) {
+	sqlite, err := exec.LookPath("sqlite3")
+	if err != nil {
+		if _, statErr := os.Stat("/usr/bin/sqlite3"); statErr != nil {
+			t.Skip("sqlite3 unavailable")
+		}
+		sqlite = "/usr/bin/sqlite3"
+	}
+	answerTextSettle = time.Millisecond
+	h := newHarness(t)
+	dir := t.TempDir()
+	storePath := filepath.Join(dir, "store.db")
+
+	userMsg := []byte(`{"role":"user","content":[{"type":"text","text":"<user_query>\ncheck\n</user_query>"}]}`)
+	sum := sha256.Sum256(userMsg)
+	userID := hex.EncodeToString(sum[:])
+	pending := []byte(`{"id":"1","role":"assistant","content":[{"type":"text","text":"Need setting."},{"type":"tool-call","toolCallId":"call_ask","toolName":"AskQuestion","args":{"title":"Step 2","questions":[{"id":"q1","prompt":"How?","options":[{"id":"a","label":"Manual"},{"id":"b","label":"Sudo"}]},{"id":"q2","prompt":"Who?","options":[{"id":"c","label":"Current"}]}]}}]}`)
+	var root []byte
+	rawUser, _ := hex.DecodeString(userID)
+	root = append(root, 0x0a, byte(len(rawUser)))
+	root = append(root, rawUser...)
+	root = append(root, 0x22)
+	n := len(pending)
+	for n >= 0x80 {
+		root = append(root, byte(n&0x7f)|0x80)
+		n >>= 7
+	}
+	root = append(root, byte(n))
+	root = append(root, pending...)
+	rootSum := sha256.Sum256(root)
+	rootID := hex.EncodeToString(rootSum[:])
+	meta, _ := json.Marshal(map[string]string{"latestRootBlobId": rootID})
+	script := fmt.Sprintf(
+		"pragma journal_mode=wal; create table blobs (id text primary key, data blob); create table meta (key text primary key, value text); insert into blobs values('%s', X'%s'); insert into blobs values('%s', X'%s'); insert into meta values('0', '%s');",
+		userID, hex.EncodeToString(userMsg), rootID, hex.EncodeToString(root), hex.EncodeToString(meta),
+	)
+	if out, err := exec.Command(sqlite, storePath, script).CombinedOutput(); err != nil {
+		t.Fatalf("seed sqlite: %v: %s", err, out)
+	}
+
+	proj := fixtureProjection()
+	proj.Panes[0].Agent = "cursor"
+	proj.Panes[0].AgentStatus = "done"
+	proj.Agents = []herdr.Agent{{
+		TerminalID: "term_a", PaneID: "w1:p1", Kind: "cursor", Status: "done",
+		AgentSession: &herdr.AgentSessionIdentity{Agent: "cursor", Kind: "path", Value: storePath},
+	}}
+	h.back.set(proj)
+
+	q1 := h.card()
+	if q1 == nil || q1.Step != 0 || q1.Steps != 2 || q1.Prompt != "How?" || len(q1.Options) != 3 {
+		t.Fatalf("q1 = %+v", q1)
+	}
+	if code, got := h.post(answerPath, h.token, `{"interactionId":"`+q1.ID+`","option":"Manual"}`); code != 200 {
+		t.Fatalf("answer q1 = %d %s", code, got)
+	}
+	q2 := h.card()
+	if q2 == nil || q2.Step != 1 || q2.Prompt != "Who?" || len(q2.Options) != 2 || q2.Options[1] != "Other (type to answer)" {
+		t.Fatalf("q2 = %+v", q2)
+	}
+	if code, got := h.post(answerPath, h.token, `{"interactionId":"`+q2.ID+`","option":"Other (type to answer)","text":"alice"}`); code != 200 {
+		t.Fatalf("answer q2 = %d %s", code, got)
+	}
+	_, keys := h.sent()
+	if len(keys) != 2 || strings.Join(keys[0].keys, ",") != "enter" || strings.Join(keys[1].keys, ",") != "down" {
+		t.Fatalf("keys = %+v (Q2 Other must highlight without enter before typing)", keys)
+	}
+	h.back.mu.Lock()
+	inputs := append([]sentInput(nil), h.back.inputs...)
+	h.back.mu.Unlock()
+	if len(inputs) != 1 || inputs[0].text != "alice" || strings.Join(inputs[0].keys, ",") != "enter" {
+		t.Fatalf("inputs = %+v, want alice + enter", inputs)
+	}
 }

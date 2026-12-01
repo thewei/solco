@@ -130,7 +130,7 @@ func (s *Shell) chatComposerRow(c *ui.Context) {
 func (s *Shell) workspaceChatSurface(c *ui.Context) {
 	t := c.Theme()
 	sp := Spacing()
-	if s.launchHold() {
+	if s.chatLaunchHeld() {
 		// A New Pane → Agent launch holds the surface (chat_launch.go): the
 		// unified header stays, the body is the launching/failed card, and
 		// no composer exists to type into.
@@ -156,6 +156,11 @@ func (s *Shell) workspaceChatSurface(c *ui.Context) {
 		// reveal a previously bound pane's transcript or composer in that
 		// case, even when the old conversation id still exists locally.
 		if !hasCard {
+			if p := s.pendingAgentOpen; p != nil && p.PaneID == s.selectedPaneID && time.Since(p.At) <= agentOpenPatience {
+				label := fallbackText(p.Kind.Label, "Agent")
+				s.renderLaunchingBody(c, "Starting "+label+"…", "The agent pane starts in the background. Chat opens here as soon as it is ready.")
+				return
+			}
 			workspaceEmptyBanner(c, iconChat, "No agent in this pane",
 				"This is a standard shell. Select an Agent pane in the sidebar to open its conversation.", func() {
 					if compactPrimaryButton(c, "Open Terminal").Clicked() {
@@ -525,6 +530,9 @@ func (s *Shell) chatDispositionNow() conversation.PromptDisposition {
 	// (or a removed Agent) can never authorize a prompt.
 	if s.chatPaneID == "" {
 		return conversation.DispositionUnknown
+	}
+	if len(s.interactionBroker.PendingForPane(s.chatPaneID)) > 0 {
+		return conversation.DispositionNeedsTerminal
 	}
 	for _, runtimeAgent := range s.projection.Agents {
 		if runtimeAgent.PaneID == s.chatPaneID {

@@ -73,3 +73,13 @@ func TestMultiKeysWalkToTheCommitRow(t *testing.T) {
 		t.Fatalf("omp rule must stay: %v", got)
 	}
 }
+
+func TestTypedNoEnterHighlightsOtherWithoutCommitting(t *testing.T) {
+	p := PendingInteraction{Options: []string{"a", "b", "Other (type to answer)"}, TypedNoEnter: true}
+	if got, err := p.AnswerKeys("Other (type to answer)", true); err != nil || strings.Join(got, ",") != "down,down" {
+		t.Fatalf("typed with TypedNoEnter = %v, %v; want down,down", got, err)
+	}
+	if got, err := p.AnswerKeys("Other (type to answer)", false); err != nil || strings.Join(got, ",") != "down,down,enter" {
+		t.Fatalf("untyped = %v, %v; want down,down,enter", got, err)
+	}
+}

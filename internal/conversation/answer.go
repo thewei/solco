@@ -44,6 +44,9 @@ func (p PendingInteraction) AnswerKeys(option string, typed bool) ([]string, err
 	for i := index; i < p.Start; i++ {
 		keys = append(keys, "up")
 	}
+	if typed && p.TypedNoEnter {
+		return keys, nil
+	}
 	commit := "enter"
 	if p.Commit != "" {
 		commit = p.Commit

@@ -32,6 +32,10 @@ func (s *Shell) checkTerminalDialog() {
 		s.dropTerminalDialog()
 		return
 	}
+	if len(s.interactionBroker.PendingForPane(paneID)) > 0 {
+		s.dropTerminalDialog()
+		return
+	}
 	provider, _ := s.chatProvider()
 	if provider != history.AgentCursor && provider != history.AgentAntigravity {
 		s.dropTerminalDialog()
