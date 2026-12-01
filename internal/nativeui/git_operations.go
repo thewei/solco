@@ -225,16 +225,20 @@ func (s *Shell) fetchRepo() {
 func (s *Shell) pullRepo() { s.pullWith(gitworkbench.PullFastForward, "Pull") }
 
 func (s *Shell) pushRepo() {
+	if s.git == nil {
+		return
+	}
+	upstream := s.git.upstream
 	s.runGitNetworkOp("Push", func(ctx context.Context, root string) (string, error) {
 		remote := s.git.runner.DefaultRemote(ctx, root)
 		branch := s.git.runner.CurrentBranch(ctx, root)
 		if branch == "" {
 			return "", errGitOp("detached HEAD: check out a branch first")
 		}
-		setUpstream := !s.git.upstream.OK
+		setUpstream := !upstream.OK
 		theirs := branch
-		if up := s.git.upstream; up.OK && up.Remote != "" {
-			remote, theirs = up.Remote, up.Branch
+		if upstream.OK && upstream.Remote != "" {
+			remote, theirs = upstream.Remote, upstream.Branch
 		}
 		if err := s.git.runner.PushTo(ctx, root, remote, branch, theirs, setUpstream); err != nil {
 			return "", err
