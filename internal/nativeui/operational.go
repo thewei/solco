@@ -12,6 +12,7 @@ type operationalState = agent.OperationalState
 const (
 	opUnknown        = agent.OpUnknown
 	opIdle           = agent.OpIdle
+	opInterrupted    = agent.OpInterrupted
 	opWorking        = agent.OpWorking
 	opReadyForReview = agent.OpReadyForReview
 	opNeedsAttention = agent.OpNeedsAttention
@@ -39,6 +40,8 @@ func operationalTone(st operationalState) StatusTone {
 		return ToneWorking
 	case opReadyForReview:
 		return ToneSuccess
+	case opInterrupted:
+		return ToneWarning
 	case opResolved:
 		return ToneMuted
 	default:

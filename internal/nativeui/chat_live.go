@@ -351,6 +351,7 @@ func (s *Shell) applyLiveSync(decoder *history.LiveDecoder) {
 	s.reconcileChatQuestion()
 	s.publishChatBridge()
 	s.pokeChatSubagents()
+	s.refreshInterruptedPanes(true)
 }
 
 // chatLiveLoadOlder pulls the previous page of a live-followed chat out of

@@ -519,9 +519,13 @@ type Shell struct {
 		open   bool
 		filter string
 	}
-	subagentsBusy bool
-	subagentsAt   time.Time
-	subagentsTick *time.Timer // re-read while a listed sub-agent is running
+	subagentsBusy       bool
+	subagentsAt         time.Time
+	subagentsTick       *time.Timer // re-read while a listed sub-agent is running
+	interruptProbeBusy  bool
+	interruptProbeAt    time.Time
+	interruptProbeTick  *time.Timer
+	interruptProbeCache map[string]interruptProbeEntry
 
 	// inspector owns the 0.8 read-only Agent inspector state.
 	inspector inspectorState

@@ -143,6 +143,11 @@ func (s *Shell) applyPaneStatus(paneID, status string) {
 	} else {
 		s.interactionBroker.CancelForPane(paneID)
 	}
+	s.reconcileWorkbench()
+	s.updateTray()
+	s.updateDockBadge()
+	s.invalidateQuickPanel()
+	s.scheduleInterruptedProbeTick()
 	s.scheduleProjectionRefresh()
 	s.publishChatBridge()
 }

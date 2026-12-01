@@ -67,6 +67,8 @@ func liveSessionLabel(state operationalState) string {
 		return "Needs you"
 	case opReadyForReview:
 		return "Ready"
+	case opInterrupted:
+		return "Interrupted"
 	}
 	return "Open · idle"
 }
@@ -75,7 +77,7 @@ func liveSessionLabel(state operationalState) string {
 // drawn neutral (it is open, not asking for anything).
 func liveSessionTone(state operationalState) StatusTone {
 	switch state {
-	case opWorking, opNeedsAttention, opReadyForReview:
+	case opWorking, opNeedsAttention, opReadyForReview, opInterrupted:
 		return operationalTone(state)
 	}
 	return ToneNeutral

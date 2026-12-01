@@ -9,6 +9,7 @@ func TestNormalizeRuntimeStatus(t *testing.T) {
 		"blocked": opNeedsAttention, "failed": opNeedsAttention, "ERROR": opNeedsAttention,
 		"working": opWorking, "pending": opWorking, "launch_pending": opWorking,
 		"done": opReadyForReview, "completed": opReadyForReview,
+		"interrupted": opInterrupted, "aborted": opInterrupted, "USER_CANCELED": opInterrupted,
 		"idle": opIdle, "": opIdle, "mystery": opIdle,
 		"resolved": opResolved,
 	}
@@ -19,7 +20,8 @@ func TestNormalizeRuntimeStatus(t *testing.T) {
 	}
 	if operationalPriority(opNeedsAttention) >= operationalPriority(opWorking) ||
 		operationalPriority(opWorking) >= operationalPriority(opReadyForReview) ||
-		operationalPriority(opReadyForReview) >= operationalPriority(opIdle) {
+		operationalPriority(opReadyForReview) >= operationalPriority(opInterrupted) ||
+		operationalPriority(opInterrupted) >= operationalPriority(opIdle) {
 		t.Fatal("attention priority order is wrong")
 	}
 }

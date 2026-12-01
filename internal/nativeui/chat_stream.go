@@ -86,6 +86,19 @@ func (s *Shell) observeChatRunStatus(e chatstream.Event) {
 		}
 		return
 	}
+	// When an aborted agent_end arrives (even before message_start ran, e.g.
+	// user pressed Esc before first assistant token), retire any working state
+	// to "interrupted" as long as epoch/seq advance.
+	if e.StopReason == "aborted" {
+		if exists && e.Epoch == old.epoch && old.completed {
+			return
+		}
+		s.chatRunFences[key] = chatRunFence{epoch: e.Epoch, messageID: e.MessageID, seq: e.Seq, completed: true, seen: time.Now()}
+		effective := s.statusStore.ApplyVerifiedAgentInterrupted(e.PaneID)
+		s.upsertProjectionAgent(e.PaneID, func(agent *herdr.Agent) { agent.Status = effective })
+		s.applyPaneStatus(e.PaneID, effective)
+		return
+	}
 	// No guessed end on message_end, no end without this process's prior
 	// message_start, no duplicate or delayed completion for another run.
 	if !exists || old.completed || e.Epoch != old.epoch || e.MessageID != old.messageID {

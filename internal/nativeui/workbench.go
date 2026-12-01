@@ -205,7 +205,7 @@ func (s *Shell) paneRuntimeAgent(paneID string) (herdr.Agent, bool) {
 // blocked agent still owns its pane.
 func canReleaseAgent(runtimeAgent herdr.Agent) bool {
 	switch agent.ParseRuntimePhase(runtimeAgent.Status, false) {
-	case agent.PhaseDone, agent.PhaseIdle:
+	case agent.PhaseDone, agent.PhaseIdle, agent.PhaseInterrupted:
 		return true
 	default:
 		return false

@@ -614,6 +614,9 @@ func (s *Shell) chatLoadOlder() {
 func (s *Shell) chatDispositionSummary() string {
 	switch s.chatDispositionNow() {
 	case conversation.DispositionSentNow:
+		if a := s.paneAgent(s.chatPaneID); a != nil && normalizeRuntimeStatus(a.Status) == opInterrupted {
+			return "Interrupted"
+		}
 		return "Ready"
 	case conversation.DispositionQueuedAfterTurn:
 		return "Working — prompt will queue"
@@ -625,6 +628,16 @@ func (s *Shell) chatDispositionSummary() string {
 	default:
 		return "Unknown state"
 	}
+}
+
+func (s *Shell) chatDispositionTone() StatusTone {
+	d := s.chatDispositionNow()
+	if d == conversation.DispositionSentNow {
+		if a := s.paneAgent(s.chatPaneID); a != nil && normalizeRuntimeStatus(a.Status) == opInterrupted {
+			return ToneWarning
+		}
+	}
+	return dispositionTone(d)
 }
 
 func dispositionTone(disposition conversation.PromptDisposition) StatusTone {

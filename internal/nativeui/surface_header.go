@@ -3,6 +3,7 @@ package nativeui
 import (
 	"github.com/egoist/mygo/ui"
 	"github.com/thewei/solco/internal/agent"
+	"github.com/thewei/solco/internal/history"
 )
 
 /**
@@ -84,7 +85,22 @@ func (s *Shell) chatSurfaceHeader(c *ui.Context, k *gorexColors) {
 	h.Children(func() {
 		mark := visualMark{svg: iconChat}
 		title := "Agent Chat"
-		if s.chatPaneID != "" {
+		launching := s.chatLaunchHeld()
+		if launching {
+			if provider, ok := history.ParseAgentID(s.pendingLaunch.Kind.ID); ok {
+				mark = agentMark(provider, dark)
+			}
+			title = fallbackText(s.pendingLaunch.Kind.Label, title)
+		} else if p := s.pendingAgentOpen; p != nil && p.PaneID == s.selectedPaneID && p.Kind.ID != "" {
+			if _, hasCard := s.agentCardForPane(p.PaneID); !hasCard {
+				if provider, ok := history.ParseAgentID(p.Kind.ID); ok {
+					mark = agentMark(provider, dark)
+				}
+				title = fallbackText(p.Kind.Label, title)
+				launching = true
+			}
+		}
+		if !launching && s.chatPaneID != "" {
 			if m, ok := s.agentMarkForPane(s.chatPaneID, dark); ok {
 				mark = m
 			}
@@ -99,14 +115,18 @@ func (s *Shell) chatSurfaceHeader(c *ui.Context, k *gorexColors) {
 		})
 		ui.Text(c, title).FontSize(Typography().Body).FontWeight(WeightSemibold).TextColor(k.text).
 			SingleLine().Ellipsis("…").Shrink(0).MaxWidthPercent(60)
-		if _, hasCard := s.agentCardForPane(s.chatPaneID); hasCard && s.chatConversationID != "" {
-			statusPill(c, s.chatDispositionSummary(), dispositionTone(s.chatDispositionNow()))
+		if !launching {
+			if _, hasCard := s.agentCardForPane(s.chatPaneID); hasCard && s.chatConversationID != "" {
+				statusPill(c, s.chatDispositionSummary(), s.chatDispositionTone())
+			}
 		}
 		ui.Spacer(c)
 		s.detailReturnButton(c, k, gorexIconBtn, gorexIconGlyph)
 		s.surfaceToggle(c, k, WorkspaceSurfaceChat)
-		if a := s.paneAgent(s.chatPaneID); a != nil && a.Status != "" {
-			statusIndicator(c, normalizeRuntimeStatus(a.Status))
+		if !launching {
+			if a := s.paneAgent(s.chatPaneID); a != nil && a.Status != "" {
+				statusIndicator(c, normalizeRuntimeStatus(a.Status))
+			}
 		}
 	})
 }

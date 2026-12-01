@@ -351,3 +351,41 @@ func TestHerdrWorkingEdgeRetiresStreamIdleAfterAgentEnd(t *testing.T) {
 		t.Fatalf("Herdr measured a new run, Solco still shows %q", got)
 	}
 }
+
+func TestAbortedAgentEndRetiresToInterruptedAndUpdatesChatSummary(t *testing.T) {
+	s := edgeShell(t)
+	s.statusStore.ApplySolcoHookStatus("p1", "working", time.Now())
+	s.handleAppChatStream(chatstream.Event{
+		Agent: "omp", PaneID: "p1", SessionPath: s.chatLivePath,
+		Epoch: "0001", MessageID: "m1", Seq: 1, Kind: "message_start",
+	})
+	s.handleAppChatStream(chatstream.Event{
+		Agent: "omp", PaneID: "p1", SessionPath: s.chatLivePath,
+		Epoch: "0001", MessageID: "m1", Seq: 2, Kind: "agent_end", StopReason: "aborted",
+	})
+	if got := s.projection.Agents[0].Status; got != "interrupted" {
+		t.Fatalf("after aborted agent_end: status = %q, want interrupted", got)
+	}
+	if card, ok := s.agentCardForPane("p1"); !ok || card.Working() {
+		t.Fatalf("card should not be working after aborted agent_end: ok=%v card=%+v", ok, card)
+	}
+	if got := s.chatDispositionSummary(); got != "Interrupted" {
+		t.Fatalf("chatDispositionSummary = %q, want Interrupted", got)
+	}
+	if got := s.chatDispositionTone(); got != ToneWarning {
+		t.Fatalf("chatDispositionTone = %v, want ToneWarning", got)
+	}
+	if got := s.chatDispositionNow(); got != conversation.DispositionSentNow {
+		t.Fatalf("chatDispositionNow = %v, want DispositionSentNow", got)
+	}
+
+	// Early Esc abort before message_start arrives must also clear working hook to interrupted.
+	s.statusStore.ApplySolcoHookStatus("p1", "working", time.Now())
+	s.handleAppChatStream(chatstream.Event{
+		Agent: "omp", PaneID: "p1", SessionPath: s.chatLivePath,
+		Epoch: "0002", MessageID: "m2", Seq: 1, Kind: "agent_end", StopReason: "aborted",
+	})
+	if got := s.projection.Agents[0].Status; got != "interrupted" {
+		t.Fatalf("after early aborted agent_end: status = %q, want interrupted", got)
+	}
+}

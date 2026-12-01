@@ -386,6 +386,7 @@ func (s *Shell) applyProjection(projection herdr.Projection, restartWatcher bool
 	s.refreshUsageProjection(false)
 	s.refreshGitMeta()
 	s.refreshSubagents()
+	s.refreshInterruptedPanes(false)
 	// The floating Quick Panel shares this reconciled state but gets no
 	// input of its own while open; push the repaint to it.
 	s.invalidateQuickPanel()

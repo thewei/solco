@@ -31,6 +31,7 @@ func TestIndicatorToneForStates(t *testing.T) {
 		opWorking:        ToneWorking,
 		opNeedsAttention: ToneAttention,
 		opReadyForReview: ToneSuccess,
+		opInterrupted:    ToneWarning,
 	} {
 		got, ok := indicatorToneFor(state)
 		if !ok || got != want {

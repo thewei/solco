@@ -148,6 +148,7 @@ status_indicator_test.go: 形状与 state→tone 映射回归
 quick_panel_quota.go: Header 浮层 Quota 页（2026-10-31 改一行一张卡；2026-11-01 与 /quota 同一个 usageCard，不再有紧凑密度——配速页脚/30 天条/来源行都在；高度按窗口种类估算，列表可滚；页脚 Updated/Open Quota）
 quick_panel_quota_test.go: Quota 页迷你卡、头条、header 计数 waiting/total、migrateRoute
 subagents_state.go: 三家（Claude/omp/Codex）子代理读取节流（合并刷新、后台读、身份→路径缓存；变化才重建 workbench）
+interrupted_probe.go / interrupted_probe_test.go: 后台会话尾部中断态探测（2s 节流 + `(path,size,mtime)` 签名去重；调 `history.SessionInterrupted` 后经 `statusStore.ApplyTranscriptInterrupted` 与 `applyPaneStatus` 收敛 UI 状态，不误覆写随后新回合）
 chat_subagents.go: Chat 子代理桥（attachSubagents 给步骤盖 SubagentIDs、抽屉 OpenSubagent、Shell 绑定的合并刷新与静默退化；读取/链接/卡片投影在 internal/chatsession；chatSubagentOpen 事件 + openSubagentDrawer/consumeSubagentDrawerAsk：侧栏/浮层子行点击 → openChat 落 Chat → 绑定后让页面开抽屉，8 s 未绑定即弃）
 tabbar.go: ［2026-11-08：浅色灰底上选中 Tab 为白芯片+轻影，共享中性芯片只留给开关］设置「Show Tabs in Sidebar」（默认关）关闭时占据面包屑位置的标题栏 Tab 条（品牌图/标题/状态槽位/悬停 ×/等宽收缩（planTabStrip：自然→等分→仅图标+状态→滚动 ‹ ›）/悬停信息卡/All Tabs ▾ 菜单/拖拽排序（reorderTree→tab.move）/+ 新建；Tab 仍走 selectTab/close-tab 确认/newProjectTab；此时侧栏树只列 Workspace）
 shortcuts_sheet.go: Help ▸ Keyboard Shortcuts（⌘/）只读速查表模态（shortcutSections 取自菜单加速键与有效绑定，tipKeycaps 画键帽）；菜单加速键常量与 selectTabAccelerator/acceleratorKeycaps 在 shortcuts.go
