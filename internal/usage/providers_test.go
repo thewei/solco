@@ -3,6 +3,7 @@ package usage
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -656,5 +657,70 @@ func TestAntigravityCloudMergesGeminiFromFetchAvailableModels(t *testing.T) {
 	gem := snap.Windows[2]
 	if gem.Group != "Gemini models" || gem.Name != "Gemini 2.5 Pro +1" || math.Abs(gem.UsedPct-20) > 0.001 || gem.Resets.IsZero() {
 		t.Fatalf("gemini window = %+v", gem)
+	}
+	// Plan (loadCodeAssist) is cached for 1 hour across refreshes.
+	if _, err := s.cloud.Fetch(ctx5(t)); err != nil {
+		t.Fatal(err)
+	}
+	if s.loadCall != 1 {
+		t.Fatalf("loadCall = %d, want 1 (cached)", s.loadCall)
+	}
+}
+
+func TestAntigravityCloudModelsRateLimitPropagatesAndCLIRefreshHasCooldown(t *testing.T) {
+	s := newAgyServers(t, agyCred("old-access", -time.Hour))
+	s.cloud.clientID, s.cloud.clientSec = "", ""
+	cliCalls := 0
+	s.cloud.cliRefresh = func(context.Context) error {
+		cliCalls++
+		return errors.New("agy failed")
+	}
+	if _, err := s.cloud.Fetch(ctx5(t)); !errors.Is(err, ErrSetup) {
+		t.Fatalf("first err = %v, want ErrSetup", err)
+	}
+	if _, err := s.cloud.Fetch(ctx5(t)); !errors.Is(err, ErrSetup) || cliCalls != 1 {
+		t.Fatalf("cliCalls = %d, want 1 within cooldown", cliCalls)
+	}
+
+	s2 := newAgyServers(t, agyCred("saved-access", time.Hour))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	t.Cleanup(srv.Close)
+	s2.cloud.modelsURL = srv.URL
+	if _, err := s2.cloud.Fetch(ctx5(t)); err == nil || !strings.Contains(err.Error(), "rate limited") {
+		t.Fatalf("err = %v, want RateLimitedError", err)
+	} else if s2.loadCall != 0 {
+		t.Fatalf("loadCall = %d, must stop before loadCodeAssist on 429", s2.loadCall)
+	}
+}
+
+func TestParseAntigravityQuotaIncludesGemini5hAndWeekly(t *testing.T) {
+	var body agyQuotaBody
+	raw := `{"groups":[
+		{"displayName":"Gemini Models","buckets":[
+			{"bucketId":"gemini-weekly","window":"weekly","remainingFraction":0.84,"resetTime":"2026-12-04T01:38:43Z"},
+			{"bucketId":"gemini-5h","window":"5h","remainingFraction":0.72,"resetTime":"2026-12-01T06:31:38Z"}
+		]},
+		{"displayName":"Claude and GPT models","buckets":[
+			{"bucketId":"3p-weekly","window":"weekly","remainingFraction":1},
+			{"bucketId":"3p-5h","window":"5h","remainingFraction":1}
+		]}
+	]}`
+	if err := json.Unmarshal([]byte(raw), &body); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := parseAntigravityQuota(body, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snap.Windows) != 4 || !hasGroup(snap, "gemini") {
+		t.Fatalf("snap = %+v", snap)
+	}
+	if snap.Windows[0].Group != "Gemini Models" || snap.Windows[0].Name != "5-hour" || snap.Windows[0].Span != 5*time.Hour {
+		t.Errorf("first = %+v", snap.Windows[0])
+	}
+	if snap.Windows[1].Group != "Gemini Models" || snap.Windows[1].Name != "Weekly" || snap.Windows[1].Span != 7*24*time.Hour {
+		t.Errorf("second = %+v", snap.Windows[1])
 	}
 }

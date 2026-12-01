@@ -19,12 +19,12 @@ import (
 const (
 	// refreshTTL is how long a reading is reused when the page opens again.
 	refreshTTL = 30 * time.Second
-	// claudeTTL is longer: Anthropic's usage endpoint throttles hard.
+	// claudeTTL is longer: Anthropic and Antigravity endpoints throttle or are undocumented.
 	claudeTTL = 5 * time.Minute
 	// forceFloor is the least gap a manual Refresh honours, so a mashed
 	// button cannot flood a vendor.
 	forceFloor = 10 * time.Second
-	// claudeForceFloor is the same for Claude.
+	// claudeForceFloor is the stricter manual Refresh floor for Claude and Antigravity.
 	claudeForceFloor = time.Minute
 	// defaultBackoff is the wait after a 429 that names no time.
 	defaultBackoff = 5 * time.Minute
@@ -33,14 +33,14 @@ const (
 )
 
 func ttlOf(id ID) time.Duration {
-	if id == Claude {
+	if id == Claude || id == Antigravity {
 		return claudeTTL
 	}
 	return refreshTTL
 }
 
 func floorOf(id ID) time.Duration {
-	if id == Claude {
+	if id == Claude || id == Antigravity {
 		return claudeForceFloor
 	}
 	return forceFloor
@@ -176,7 +176,7 @@ func (s *Service) read(ctx context.Context, f Fetcher) {
 			wait := limited.RetryAfter
 			if wait <= 0 {
 				wait = defaultBackoff
-				if id == Claude {
+				if id == Claude || id == Antigravity {
 					wait = 15 * time.Minute
 				}
 			}

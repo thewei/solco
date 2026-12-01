@@ -91,22 +91,26 @@ func TestRefreshReusesFreshReadingUnlessForced(t *testing.T) {
 	}
 }
 
-func TestClaudeIsThrottledHarder(t *testing.T) {
-	f := &fakeFetcher{id: Claude, snap: oneWindow}
-	s, clk := newTestService(f)
-	ctx := context.Background()
-	s.Refresh(ctx, []ID{Claude}, false, nil)
-	clk.advance(time.Minute - time.Second)
-	s.Refresh(ctx, []ID{Claude}, true, nil)
-	clk.advance(3 * time.Minute)
-	s.Refresh(ctx, []ID{Claude}, false, nil)
-	if f.calls.Load() != 1 {
-		t.Fatalf("calls = %d, want 1 inside the 5 minute reuse window", f.calls.Load())
-	}
-	clk.advance(2 * time.Minute)
-	s.Refresh(ctx, []ID{Claude}, false, nil)
-	if f.calls.Load() != 2 {
-		t.Fatalf("calls = %d, want 2", f.calls.Load())
+func TestClaudeAndAntigravityAreThrottledHarder(t *testing.T) {
+	for _, id := range []ID{Claude, Antigravity} {
+		t.Run(string(id), func(t *testing.T) {
+			f := &fakeFetcher{id: id, snap: oneWindow}
+			s, clk := newTestService(f)
+			ctx := context.Background()
+			s.Refresh(ctx, []ID{id}, false, nil)
+			clk.advance(time.Minute - time.Second)
+			s.Refresh(ctx, []ID{id}, true, nil)
+			clk.advance(3 * time.Minute)
+			s.Refresh(ctx, []ID{id}, false, nil)
+			if f.calls.Load() != 1 {
+				t.Fatalf("calls = %d, want 1 inside the 5 minute reuse window", f.calls.Load())
+			}
+			clk.advance(2 * time.Minute)
+			s.Refresh(ctx, []ID{id}, false, nil)
+			if f.calls.Load() != 2 {
+				t.Fatalf("calls = %d, want 2", f.calls.Load())
+			}
+		})
 	}
 }
 

@@ -13,7 +13,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -36,6 +35,8 @@ const (
 	agyKeychainSvc  = "gemini"
 	agyKeychainAcct = "antigravity"
 	agyKeyringB64   = "go-keyring-base64:"
+	agyPlanTTL      = time.Hour
+	agyCLICooldown  = 5 * time.Minute
 	// Antigravity's installed-app OAuth client authenticates the refresh, but
 	// an installed app cannot keep a client secret confidential (RFC 8252) and
 	// GitHub push protection forbids embedding one in source, so the client id
@@ -60,6 +61,9 @@ type antigravityCloud struct {
 	mu         sync.Mutex
 	memAccess  string
 	memExpires time.Time
+	memPlan    string
+	memPlanAt  time.Time
+	lastCLI    time.Time
 }
 
 func newAntigravityCloud() *antigravityCloud {
@@ -76,7 +80,7 @@ func newAntigravityCloud() *antigravityCloud {
 		},
 		keychain:   agyKeychain,
 		cliRefresh: agyCLIRefresh,
-		userAgent:  "antigravity/1.11.3 " + runtime.GOOS + "/" + runtime.GOARCH,
+		userAgent:  "antigravity/hub/2.24.0",
 		now:        time.Now,
 	}
 	if v := strings.TrimSpace(os.Getenv("ANTIGRAVITY_OAUTH_CLIENT_ID")); v != "" {
@@ -162,10 +166,12 @@ func (c *antigravityCloud) accessToken(ctx context.Context, forceRefresh bool) (
 	}
 
 	if c.clientID == "" || c.clientSec == "" {
-		if c.cliRefresh != nil && c.cliRefresh(ctx) == nil {
-			if fresh, ok := c.credentials(ctx); ok && fresh.Token.Access != "" {
-				if exp, err := time.Parse(time.RFC3339Nano, fresh.Token.Expiry); err == nil && c.now().Add(time.Minute).Before(exp) && (!forceRefresh || fresh.Token.Access != cred.Token.Access) {
-					return fresh.Token.Access, nil
+		if c.cliRefresh != nil && c.allowCLIRefresh() {
+			if c.cliRefresh(ctx) == nil {
+				if fresh, ok := c.credentials(ctx); ok && fresh.Token.Access != "" {
+					if exp, err := time.Parse(time.RFC3339Nano, fresh.Token.Expiry); err == nil && c.now().Add(time.Minute).Before(exp) && (!forceRefresh || fresh.Token.Access != cred.Token.Access) {
+						return fresh.Token.Access, nil
+					}
 				}
 			}
 		}
@@ -234,7 +240,11 @@ func (c *antigravityCloud) Fetch(ctx context.Context) (Snapshot, error) {
 		return Snapshot{}, err
 	}
 	if !hasGroup(snap, "gemini") && c.modelsURL != "" {
-		snap.Windows = append(snap.Windows, c.geminiModels(ctx, token)...)
+		models, merr := c.geminiModels(ctx, token)
+		if merr != nil {
+			return Snapshot{}, merr
+		}
+		snap.Windows = append(snap.Windows, models...)
 	}
 	snap.Plan = c.plan(ctx, token)
 	snap.At = c.now()
@@ -258,8 +268,17 @@ func (c *antigravityCloud) quota(ctx context.Context, token string, out *agyQuot
 }
 
 // plan is the paid tier's name ("Google AI Pro"), else the current tier's;
-// empty when the call fails (the plan is a label, not a limit).
+// cached in memory for an hour to limit loadCodeAssist traffic, and empty when
+// the call fails (the plan is a label, not a limit).
 func (c *antigravityCloud) plan(ctx context.Context, token string) string {
+	c.mu.Lock()
+	if !c.memPlanAt.IsZero() && c.now().Sub(c.memPlanAt) < agyPlanTTL {
+		p := c.memPlan
+		c.mu.Unlock()
+		return p
+	}
+	c.mu.Unlock()
+
 	var body struct {
 		PaidTier    *struct{ Name string } `json:"paidTier"`
 		CurrentTier *struct{ Name string } `json:"currentTier"`
@@ -268,13 +287,29 @@ func (c *antigravityCloud) plan(ctx context.Context, token string) string {
 	if postJSON(ctx, c.client, c.loadURL, c.headers(token), req, &body) != nil {
 		return ""
 	}
+	var p string
 	switch {
 	case body.PaidTier != nil && body.PaidTier.Name != "":
-		return body.PaidTier.Name
+		p = body.PaidTier.Name
 	case body.CurrentTier != nil && body.CurrentTier.Name != "Antigravity":
-		return body.CurrentTier.Name
+		p = body.CurrentTier.Name
 	}
-	return ""
+	c.mu.Lock()
+	c.memPlan = p
+	c.memPlanAt = c.now()
+	c.mu.Unlock()
+	return p
+}
+
+func (c *antigravityCloud) allowCLIRefresh() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := c.now()
+	if !c.lastCLI.IsZero() && now.Sub(c.lastCLI) < agyCLICooldown {
+		return false
+	}
+	c.lastCLI = now
+	return true
 }
 
 // agyCLIRefresh invokes `agy models` so the local agy CLI refreshes its own
@@ -301,12 +336,16 @@ type agyModelsBody struct {
 	} `json:"models"`
 }
 
-func (c *antigravityCloud) geminiModels(ctx context.Context, token string) []Window {
+func (c *antigravityCloud) geminiModels(ctx context.Context, token string) ([]Window, error) {
 	var body agyModelsBody
-	if postJSON(ctx, c.client, c.modelsURL, c.headers(token), []byte(`{}`), &body) != nil {
-		return nil
+	if err := postJSON(ctx, c.client, c.modelsURL, c.headers(token), []byte(`{}`), &body); err != nil {
+		var limited *RateLimitedError
+		if errors.As(err, &limited) {
+			return nil, err
+		}
+		return nil, nil
 	}
-	return parseAntigravityModels(body)
+	return parseAntigravityModels(body), nil
 }
 
 func parseAntigravityModels(b agyModelsBody) []Window {
