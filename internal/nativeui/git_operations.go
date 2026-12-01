@@ -188,9 +188,15 @@ func (s *Shell) unstageFiles(paths []string) {
 
 // discardChanges throws away worktree changes after the confirm dialog.
 // kind "git-discard" carries tracked paths, "git-delete-untracked" carries
-// untracked files (deleted, not recoverable — hence the confirmation).
+// untracked files, and "git-discard-mixed" carries both in one confirmation.
 func (s *Shell) discardChanges(paths []string) {
 	tracked, untracked := s.splitTrackedUntracked(paths)
+	if len(tracked) > 0 && len(untracked) > 0 {
+		s.openConfirm("git-discard-mixed", joinMixedDiscardTarget(tracked, untracked),
+			"Discard & Delete "+pluralFiles(len(tracked)+len(untracked))+"?",
+			"Changes in "+pluralFiles(len(tracked))+" will be discarded and "+pluralFiles(len(untracked))+" untracked will be deleted. This can't be undone.")
+		return
+	}
 	if len(tracked) > 0 {
 		s.openConfirm("git-discard", joinPathsTarget(tracked),
 			"Discard Changes in "+pluralFiles(len(tracked))+"?",
@@ -347,6 +353,21 @@ func (s *Shell) runGitConfirm(kind, target string) {
 			}
 			return "Deleted " + pluralFiles(len(paths)), nil
 		})
+	case "git-discard-mixed":
+		s.runGitOp("Discard", func(ctx context.Context, root string) (string, error) {
+			tracked, untracked := splitMixedDiscardTarget(target)
+			if len(tracked) > 0 {
+				if err := s.git.runner.Discard(ctx, root, tracked); err != nil {
+					return "", err
+				}
+			}
+			if len(untracked) > 0 {
+				if err := s.git.runner.DeleteUntracked(root, untracked); err != nil {
+					return "", err
+				}
+			}
+			return "Discarded " + pluralFiles(len(tracked)) + " and deleted " + pluralFiles(len(untracked)), nil
+		})
 	case "git-delete-branch":
 		s.runGitOp("Delete Branch", func(ctx context.Context, root string) (string, error) {
 			if err := s.git.runner.DeleteBranch(ctx, root, target); err != nil {
@@ -428,6 +449,21 @@ func (s *Shell) splitTrackedUntracked(paths []string) (tracked, untracked []stri
 func joinPathsTarget(paths []string) string { return strings.Join(paths, "\x00") }
 func splitPathsTarget(target string) []string {
 	return strings.Split(target, "\x00")
+}
+
+func joinMixedDiscardTarget(tracked, untracked []string) string {
+	return joinPathsTarget(tracked) + "\x00\x00" + joinPathsTarget(untracked)
+}
+
+func splitMixedDiscardTarget(target string) (tracked, untracked []string) {
+	t, u, _ := strings.Cut(target, "\x00\x00")
+	if t != "" {
+		tracked = splitPathsTarget(t)
+	}
+	if u != "" {
+		untracked = splitPathsTarget(u)
+	}
+	return tracked, untracked
 }
 
 type errGitOp string

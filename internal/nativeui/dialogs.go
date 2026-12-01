@@ -51,7 +51,7 @@ func modalTitle(c *ui.Context, title string) ui.Element {
 // gitConfirmActions names what a Git confirm's button does, so it reads
 // "Remove" or "Discard" instead of a bare "Confirm".
 var gitConfirmActions = map[string]string{
-	"git-discard": "Discard", "git-delete-untracked": "Delete", "git-delete-branch": "Delete",
+	"git-discard": "Discard", "git-delete-untracked": "Delete", "git-discard-mixed": "Discard & Delete", "git-delete-branch": "Delete",
 	"git-merge-ff": "Merge", "git-merge-no-ff": "Merge", "git-merge-squash": "Squash", "git-sequencer-abort": "Abort",
 }
 
