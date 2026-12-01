@@ -113,10 +113,11 @@ func (b *Buffer) Apply(e Event) bool {
 		return false
 	}
 	if b.Epoch != "" && e.Epoch != b.Epoch {
-		// New process epochs must move forward and begin with a new message.
-		// A delayed frame from the previous process must never erase the
-		// newer stream. Epochs use fixed-width process-start timestamps.
-		if e.Epoch < b.Epoch || e.Kind != "message_start" {
+		// New process epochs must move forward and begin with a new message
+		// (or an early abort before message_start). A delayed frame from the
+		// previous process must never erase the newer stream. Epochs use
+		// fixed-width process-start timestamps.
+		if e.Epoch < b.Epoch || (e.Kind != "message_start" && !(e.Kind == "agent_end" && e.StopReason == "aborted")) {
 			return false
 		}
 		b.Reset()
@@ -127,12 +128,21 @@ func (b *Buffer) Apply(e Event) bool {
 	// agent_end is a *run* boundary, not an assistant-message boundary. Even
 	// if the final message_end or a tool result packet was dropped, the
 	// provider itself knows the run is over. Accept that status fact only
-	// when the epoch and original message identity still match. Do not
-	// reconstruct any dropped text or tool result from it.
+	// when the epoch and original message identity still match (or when an
+	// early ESC abort occurs before any message_start). Do not reconstruct
+	// any dropped text or tool result from it.
 	if e.Kind == "agent_end" {
 		identity := b.MessageID
 		if b.Desynced {
 			identity = b.lostMessageID
+		}
+		if e.StopReason == "aborted" && (identity == "" || (b.Completed && e.MessageID != identity)) {
+			if b.Epoch != "" && b.Epoch != e.Epoch {
+				return false
+			}
+			b.MessageID, b.Text, b.Thinking, b.Tools, b.Desynced, b.lostMessageID = e.MessageID, "", "", nil, false, ""
+			b.Epoch, b.Seq, b.Ended, b.Completed = e.Epoch, e.Seq, true, true
+			return true
 		}
 		if identity == "" || e.MessageID != identity || b.Completed || b.Epoch != e.Epoch {
 			return false
@@ -225,7 +235,7 @@ func (b *Buffer) Apply(e Event) bool {
 // Reconciled reports that the authoritative transcript already contains the
 // provisional assistant content. Only completed messages can be retired.
 func (b *Buffer) Reconciled(base []chatsession.ChatTurn) bool {
-	if b.Desynced || !b.Ended || b.Text == "" {
+	if b.Desynced || !b.Ended || (b.Text == "" && b.Thinking == "" && len(b.Tools) == 0) {
 		return false
 	}
 	for _, item := range b.Tools {
@@ -234,29 +244,33 @@ func (b *Buffer) Reconciled(base []chatsession.ChatTurn) bool {
 		}
 	}
 	for i := len(base) - 1; i >= 0 && i >= len(base)-3; i-- {
-		if !base[i].User && strings.Contains(base[i].Narration, b.Text) {
-			if b.Thinking != "" && (base[i].Thinking == nil || !strings.Contains(*base[i].Thinking, b.Thinking)) {
-				continue
+		if base[i].User {
+			continue
+		}
+		if b.Text != "" && !strings.Contains(base[i].Narration, b.Text) {
+			continue
+		}
+		if b.Thinking != "" && (base[i].Thinking == nil || !strings.Contains(*base[i].Thinking, b.Thinking)) {
+			continue
+		}
+		// A tool-end notification is not a persisted result. Do not retire
+		// the overlay until the canonical transcript records each completion.
+		settled := make(map[string]int)
+		for _, step := range base[i].Steps {
+			if step.Kind == "tool" && step.ToolDone {
+				settled[step.ToolName]++
 			}
-			// A tool-end notification is not a persisted result. Do not retire
-			// the overlay until the canonical transcript records each completion.
-			settled := make(map[string]int)
-			for _, step := range base[i].Steps {
-				if step.Kind == "tool" && step.ToolDone {
-					settled[step.ToolName]++
-				}
+		}
+		matches := true
+		for _, item := range b.Tools {
+			if settled[item.name] == 0 {
+				matches = false
+				break
 			}
-			matches := true
-			for _, item := range b.Tools {
-				if settled[item.name] == 0 {
-					matches = false
-					break
-				}
-				settled[item.name]--
-			}
-			if matches {
-				return true
-			}
+			settled[item.name]--
+		}
+		if matches {
+			return true
 		}
 	}
 	return false

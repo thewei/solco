@@ -366,3 +366,65 @@ func TestToolEventsValidateMessageIDAndMatchSameNameToolsDistinctly(t *testing.T
 		t.Fatalf("second bash step = %+v, want done=true err=true", got[0].Steps[1])
 	}
 }
+
+func TestBufferAcceptsEarlyAbortedAgentEnd(t *testing.T) {
+	var b Buffer
+	abort := frame(1, "agent_end", "m1", "")
+	abort.StopReason = "aborted"
+	if !b.Apply(abort) {
+		t.Fatal("early aborted agent_end before message_start must be accepted")
+	}
+	if !b.Completed || !b.Ended || b.MessageID != "m1" {
+		t.Fatalf("unexpected state after early abort: %+v", b)
+	}
+	// Duplicate of the same aborted agent_end must be rejected.
+	dup := frame(2, "agent_end", "m1", "")
+	dup.StopReason = "aborted"
+	if b.Apply(dup) {
+		t.Fatal("duplicate aborted agent_end must be rejected")
+	}
+	// A subsequent early abort for a new synthesized message ID in the same epoch must be accepted.
+	nextAbort := frame(3, "agent_end", "m2", "")
+	nextAbort.StopReason = "aborted"
+	if !b.Apply(nextAbort) || b.MessageID != "m2" || !b.Completed {
+		t.Fatalf("subsequent early abort failed: %+v", b)
+	}
+}
+
+func TestBufferReconcilesThinkingOnlyAndToolOnlyTurns(t *testing.T) {
+	// Thinking-only turn.
+	var bt Buffer
+	bt.Apply(frame(1, "message_start", "m1", ""))
+	bt.Apply(frame(2, "thinking_delta", "m1", "analyzing"))
+	bt.Apply(frame(3, "message_end", "m1", ""))
+	thought := "analyzing"
+	if !bt.Reconciled([]chatsession.ChatTurn{{Thinking: &thought}}) {
+		t.Fatal("thinking-only turn should reconcile once persisted")
+	}
+	if bt.Reconciled([]chatsession.ChatTurn{{Narration: "other"}}) {
+		t.Fatal("thinking-only turn must not reconcile without matching thinking")
+	}
+
+	// Tool-only turn.
+	var btool Buffer
+	btool.Apply(frame(1, "message_start", "m2", ""))
+	ts := frame(2, "tool_start", "m2", "")
+	ts.ToolCallID, ts.ToolName = "c1", "bash"
+	te := frame(3, "tool_end", "m2", "")
+	te.ToolCallID, te.ToolName = "c1", "bash"
+	btool.Apply(ts)
+	btool.Apply(te)
+	btool.Apply(frame(4, "message_end", "m2", ""))
+	base := []chatsession.ChatTurn{{
+		Steps: []chatsession.ChatStep{{Kind: "tool", ToolName: "bash", ToolDone: true}},
+	}}
+	if !btool.Reconciled(base) {
+		t.Fatal("tool-only turn should reconcile once tool completion is persisted")
+	}
+	unfinished := []chatsession.ChatTurn{{
+		Steps: []chatsession.ChatStep{{Kind: "tool", ToolName: "bash", ToolDone: false}},
+	}}
+	if btool.Reconciled(unfinished) {
+		t.Fatal("tool-only turn must not reconcile while transcript tool is still running")
+	}
+}
