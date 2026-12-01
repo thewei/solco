@@ -1,7 +1,5 @@
 package conversation
 
-import "strings"
-
 // TimelineStep kinds — the ordered presentation segments of a turn.
 const (
 	StepNarration = "narration"
@@ -141,7 +139,7 @@ func DeriveTimeline(items []ConversationItem) []TimelineTurn {
 					addTimelineStep(current, TimelineStep{Kind: StepTool, Tool: &call, TsMS: item.TimestampMS})
 				}
 			}
-			if item.Stopped || strings.Contains(strings.ToLower(item.Text), "aborted") || item.Truncated && strings.Contains(item.Text, "stopped") {
+			if item.Stopped {
 				current.Failed = true
 			}
 			current.LastSeq = item.Seq

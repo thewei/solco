@@ -511,3 +511,16 @@ func TestDeriveTimelineCompactionDividerAndStoppedTurn(t *testing.T) {
 		t.Fatalf("divider flags = %v %v %v %v", turns[0].CompactedBefore, turns[1].CompactedBefore, turns[2].CompactedBefore, turns[3].CompactedBefore)
 	}
 }
+
+func TestDeriveTimelineDoesNotFailOnAbortedProse(t *testing.T) {
+	turns := DeriveTimeline([]ConversationItem{
+		{Kind: KindUser, Role: "user", Text: "handle fetch abort", Seq: 0},
+		{Kind: KindAssistant, Role: "assistant", Text: "Handled AbortError and ran git merge --abort when request was aborted.", Seq: 1},
+	})
+	if len(turns) != 2 {
+		t.Fatalf("turns = %+v", turns)
+	}
+	if turns[1].Failed {
+		t.Fatalf("normal reply mentioning aborted must not be marked Failed: %+v", turns[1])
+	}
+}
