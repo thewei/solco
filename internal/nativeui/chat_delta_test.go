@@ -53,6 +53,55 @@ func TestChatBridgeSnapshotBecomesNextDeltaBaseline(t *testing.T) {
 	}
 }
 
+func TestChatBridgeRPCUpdatesDeltaBaseline(t *testing.T) {
+	shell := NewShell()
+	shell.chatConversationID = "live:omp:term"
+	bridge := NewChatBridge(shell)
+
+	checkBaseline := func(name string, state ChatBridgeState) {
+		t.Helper()
+		if shell.chatLastPublishedState == nil || shell.chatLastPublishedState.Seq != state.Seq {
+			t.Fatalf("%s: baseline seq=%v, want %d", name, shell.chatLastPublishedState, state.Seq)
+		}
+		next := shell.chatBridgeState()
+		patch, ok := chatDeltaPatch(*shell.chatLastPublishedState, next)
+		if !ok || patch.BaseSeq != state.Seq || patch.Seq != next.Seq {
+			t.Fatalf("%s: expected delta from seq %d to %d, got ok=%v patch=%+v", name, state.Seq, next.Seq, ok, patch)
+		}
+	}
+
+	if state, err := bridge.Send(context.Background(), ""); err != nil {
+		t.Fatal(err)
+	} else {
+		checkBaseline("Send(empty)", state)
+	}
+	if state, err := bridge.CancelQueued(context.Background()); err != nil {
+		t.Fatal(err)
+	} else {
+		checkBaseline("CancelQueued", state)
+	}
+	if state, err := bridge.CancelQueuedItem(context.Background(), "missing"); err != nil {
+		t.Fatal(err)
+	} else {
+		checkBaseline("CancelQueuedItem", state)
+	}
+	if state, err := bridge.EditQueuedItem(context.Background(), "missing", "hi"); err != nil {
+		t.Fatal(err)
+	} else {
+		checkBaseline("EditQueuedItem", state)
+	}
+	if state, err := bridge.Older(context.Background()); err != nil {
+		t.Fatal(err)
+	} else {
+		checkBaseline("Older", state)
+	}
+	if state, err := bridge.LinkSession(context.Background(), "missing"); err != nil {
+		t.Fatal(err)
+	} else {
+		checkBaseline("LinkSession", state)
+	}
+}
+
 func TestChatDeltaPatchRejectsShiftedPrefixAndMetadata(t *testing.T) {
 	base := ChatBridgeState{Seq: 10, ConversationID: "live:omp:term"}
 	for i := 0; i < 30; i++ {

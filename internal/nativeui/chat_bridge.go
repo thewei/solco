@@ -186,10 +186,9 @@ func NewChatBridge(shell *Shell) *ChatBridge {
 func (b *ChatBridge) Snapshot(ctx context.Context) (ChatBridgeState, error) {
 	var state ChatBridgeState
 	b.shell.callOnWindow(func() {
-		state = b.shell.chatBridgeState()
 		// The page receives this full baseline as an RPC response, not an
 		// event. Future deltas must use its sequence (or fail closed).
-		b.shell.chatLastPublishedState = &state
+		state = b.shell.deliverChatBridgeState()
 	})
 	return state, nil
 }
@@ -210,7 +209,7 @@ func (b *ChatBridge) Send(ctx context.Context, text string) (ChatBridgeState, er
 	)
 	b.shell.callOnWindow(func() {
 		if text == "" || b.shell.launch == nil || b.shell.activeInstance == "" || b.shell.chatPaneID == "" {
-			state = b.shell.chatBridgeState()
+			state = b.shell.deliverChatBridgeState()
 			return
 		}
 		switch b.shell.chatDispositionNow() {
@@ -221,12 +220,10 @@ func (b *ChatBridge) Send(ctx context.Context, text string) (ChatBridgeState, er
 			needPrompt = true
 		case conversation.DispositionQueuedAfterTurn:
 			b.shell.enqueueChatFollowUp(text)
-			b.shell.publishChatBridge()
-			state = b.shell.chatBridgeState()
+			state = b.shell.publishAndDeliverChatBridgeState()
 		default:
 			b.shell.chatOutcome = "This agent needs the terminal; prompts stay disabled."
-			b.shell.publishChatBridge()
-			state = b.shell.chatBridgeState()
+			state = b.shell.publishAndDeliverChatBridgeState()
 		}
 	})
 	if !needPrompt {
@@ -242,9 +239,10 @@ func (b *ChatBridge) Send(ctx context.Context, text string) (ChatBridgeState, er
 			if err == nil {
 				b.shell.afterChatSend(text)
 			}
-			b.shell.publishChatBridge()
+			state = b.shell.publishAndDeliverChatBridgeState()
+			return
 		}
-		state = b.shell.chatBridgeState()
+		state = b.shell.deliverChatBridgeState()
 	})
 	return state, nil
 }
@@ -329,9 +327,10 @@ func (b *ChatBridge) InterruptAndSend(ctx context.Context, text string) (ChatBri
 			if err == nil {
 				b.shell.afterChatSend(text)
 			}
-			b.shell.publishChatBridge()
+			state = b.shell.publishAndDeliverChatBridgeState()
+			return
 		}
-		state = b.shell.chatBridgeState()
+		state = b.shell.deliverChatBridgeState()
 	})
 	return state, nil
 }
@@ -342,7 +341,7 @@ func (b *ChatBridge) CancelQueued(ctx context.Context) (ChatBridgeState, error) 
 	var state ChatBridgeState
 	b.shell.callOnWindow(func() {
 		b.shell.cancelChatFollowUp()
-		state = b.shell.chatBridgeState()
+		state = b.shell.deliverChatBridgeState()
 	})
 	return state, nil
 }
@@ -354,7 +353,7 @@ func (b *ChatBridge) CancelQueuedItem(ctx context.Context, requestID string) (Ch
 	var state ChatBridgeState
 	b.shell.callOnWindow(func() {
 		b.shell.cancelChatFollowUpItem(requestID)
-		state = b.shell.chatBridgeState()
+		state = b.shell.deliverChatBridgeState()
 	})
 	return state, nil
 }
@@ -367,7 +366,11 @@ func (b *ChatBridge) ReorderQueued(ctx context.Context, requestID string, to int
 	var err error
 	b.shell.callOnWindow(func() {
 		err = b.shell.moveChatQueuedItem(requestID, to)
-		state = b.shell.chatBridgeState()
+		if err == nil {
+			state = b.shell.deliverChatBridgeState()
+		} else {
+			state = b.shell.chatBridgeState()
+		}
 	})
 	return state, err
 }
@@ -379,7 +382,7 @@ func (b *ChatBridge) EditQueuedItem(ctx context.Context, requestID, text string)
 	var state ChatBridgeState
 	b.shell.callOnWindow(func() {
 		b.shell.editChatQueuedItem(requestID, text)
-		state = b.shell.chatBridgeState()
+		state = b.shell.deliverChatBridgeState()
 	})
 	return state, nil
 }
@@ -404,8 +407,12 @@ func (b *ChatBridge) Stop(ctx context.Context) (ChatBridgeState, error) {
 	err := rt.SendAgentKeys(ctx, instance, paneID, []string{"esc"})
 	var state ChatBridgeState
 	b.shell.callOnWindow(func() {
-		b.shell.publishChatBridge()
-		state = b.shell.chatBridgeState()
+		if err == nil {
+			state = b.shell.publishAndDeliverChatBridgeState()
+		} else {
+			b.shell.publishChatBridge()
+			state = b.shell.chatBridgeState()
+		}
 	})
 	return state, err
 }
@@ -414,8 +421,12 @@ func (b *ChatBridge) Stop(ctx context.Context) (ChatBridgeState, error) {
 // the background lane and the refreshed projection arrives through the
 // chat:updated event; the returned state is the pre-load snapshot.
 func (b *ChatBridge) Older(ctx context.Context) (ChatBridgeState, error) {
-	b.shell.callOnWindow(func() { b.shell.chatLoadOlder() })
-	return b.shell.chatBridgeStateOnWindow(), nil
+	var state ChatBridgeState
+	b.shell.callOnWindow(func() {
+		b.shell.chatLoadOlder()
+		state = b.shell.deliverChatBridgeState()
+	})
+	return state, nil
 }
 
 // PickAttachment opens the native file picker and returns the chosen path,
@@ -594,8 +605,12 @@ func (b *ChatBridge) answerInteraction(ctx context.Context, interactionID, optio
 				b.shell.redetectAfterAnswer(answered.AgentPaneID)
 			}
 		}
-		b.shell.publishChatBridge()
-		state = b.shell.chatBridgeState()
+		if err == nil {
+			state = b.shell.publishAndDeliverChatBridgeState()
+		} else {
+			b.shell.publishChatBridge()
+			state = b.shell.chatBridgeState()
+		}
 	})
 	return state, err
 }
@@ -626,8 +641,7 @@ func (b *ChatBridge) LinkSession(ctx context.Context, key string) (ChatBridgeSta
 		} else {
 			b.shell.chatOutcome = "That session can no longer be linked."
 		}
-		b.shell.publishChatBridge()
-		state = b.shell.chatBridgeState()
+		state = b.shell.publishAndDeliverChatBridgeState()
 	})
 	return state, nil
 }
@@ -832,6 +846,51 @@ func (s *Shell) chatBridgeTheme() string {
 		return "dark"
 	}
 	return "light"
+}
+
+// deliverChatBridgeState builds a projection that is about to be returned to
+// the WebView via an RPC response and records it as the delta baseline so
+// subsequent chat:delta patches chain from its sequence number.
+func (s *Shell) deliverChatBridgeState() ChatBridgeState {
+	state := s.chatBridgeState()
+	s.chatLastPublishedState = &state
+	return state
+}
+
+// publishAndDeliverChatBridgeState builds one projection for both an RPC
+// response and any immediate chat:updated push, recording it as the delta
+// baseline without constructing a second duplicate snapshot.
+func (s *Shell) publishAndDeliverChatBridgeState() ChatBridgeState {
+	if s.chatDeltaTimer != nil {
+		s.chatDeltaTimer.Stop()
+		s.chatDeltaTimer = nil
+	}
+	state := s.deliverChatBridgeState()
+	if s.win == nil {
+		return state
+	}
+	s.chatPublishMu.Lock()
+	elapsed := time.Since(s.chatPublishAt)
+	if elapsed >= chatPublishInterval {
+		s.chatPublishAt = time.Now()
+		s.chatPublishMu.Unlock()
+		_ = chatUpdated.Emit(s.win, state)
+		return state
+	}
+	if s.chatPublishTrailer == nil {
+		delay := chatPublishInterval - elapsed
+		s.chatPublishTrailer = time.AfterFunc(delay, func() {
+			s.applyOnWindow(func() {
+				s.chatPublishMu.Lock()
+				s.chatPublishTrailer = nil
+				s.chatPublishAt = time.Now()
+				s.chatPublishMu.Unlock()
+				s.emitChatBridge()
+			})
+		})
+	}
+	s.chatPublishMu.Unlock()
+	return state
 }
 
 // chatBridgeStateOnWindow marshals the projection read onto the window lane.
