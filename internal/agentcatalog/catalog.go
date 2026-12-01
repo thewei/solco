@@ -612,29 +612,80 @@ func frontmatter(path string) (map[string]string, bool) {
 	return meta, true
 }
 
+const (
+	modelCacheTTL      = 10 * time.Minute
+	emptyModelCacheTTL = 5 * time.Second
+)
+
 var (
-	modelMu    sync.Mutex
-	modelCache = map[string]modelEntry{}
+	modelMu       sync.Mutex
+	modelCache    = map[string]modelEntry{}
+	modelInflight = map[string]*modelFlight{}
 )
 
 type modelEntry struct {
 	at     time.Time
+	ttl    time.Duration
 	models []Model
 }
 
-// cachedModels runs list at most once per ten minutes per provider.
+type modelFlight struct {
+	done   chan struct{}
+	models []Model
+	ok     bool
+}
+
+// cachedModels runs list at most once per ten minutes per provider for
+// non-empty results, caches empty non-cancelled results briefly, never caches
+// cancelled calls, and coalesces concurrent misses.
 func cachedModels(ctx context.Context, key string, list func(context.Context) []Model) []Model {
-	modelMu.Lock()
-	hit, ok := modelCache[key]
-	modelMu.Unlock()
-	if ok && time.Since(hit.at) < 10*time.Minute {
-		return hit.models
+	for {
+		modelMu.Lock()
+		if hit, ok := modelCache[key]; ok {
+			ttl := hit.ttl
+			if ttl == 0 {
+				ttl = modelCacheTTL
+			}
+			if time.Since(hit.at) < ttl {
+				models := hit.models
+				modelMu.Unlock()
+				return models
+			}
+		}
+		if flight, ok := modelInflight[key]; ok {
+			modelMu.Unlock()
+			select {
+			case <-flight.done:
+				if flight.ok {
+					return flight.models
+				}
+				continue
+			case <-ctx.Done():
+				return nil
+			}
+		}
+		flight := &modelFlight{done: make(chan struct{})}
+		modelInflight[key] = flight
+		modelMu.Unlock()
+
+		models := list(ctx)
+		cancelled := ctx.Err() != nil
+
+		modelMu.Lock()
+		delete(modelInflight, key)
+		if !cancelled {
+			ttl := emptyModelCacheTTL
+			if len(models) > 0 {
+				ttl = modelCacheTTL
+			}
+			modelCache[key] = modelEntry{at: time.Now(), ttl: ttl, models: models}
+			flight.models = models
+			flight.ok = true
+		}
+		close(flight.done)
+		modelMu.Unlock()
+		return models
 	}
-	models := list(ctx)
-	modelMu.Lock()
-	modelCache[key] = modelEntry{at: time.Now(), models: models}
-	modelMu.Unlock()
-	return models
 }
 
 func runList(ctx context.Context, tool string, args ...string) []byte {
