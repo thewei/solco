@@ -560,6 +560,9 @@ type Shell struct {
 	chatTerminalReason string
 	chatTerminalReadAt time.Time
 	chatTerminalBusy   bool
+	// chatPickerCancel tracks the active watchPicker context per paneID so
+	// repeated picker triggers cancel the previous 10-minute watcher cleanly.
+	chatPickerCancel map[string]context.CancelFunc
 	// chatReadOnly marks a detached history transcript — the Sessions
 	// detail shows it through the same chat view with no pane, no live tail
 	// and no composer; chatSession is that session's meta for the header.

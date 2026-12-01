@@ -37,17 +37,34 @@ func (s *Shell) watchPicker(paneID string, settle time.Duration) {
 	if runtime == nil || instance == "" || paneID == "" {
 		return
 	}
+	watchCtx, cancel := s.replacePickerWatch(paneID)
 	read := func() (conversation.PendingInteraction, bool) {
-		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
-		defer cancel()
+		ctx, readCancel := context.WithTimeout(watchCtx, 4*time.Second)
+		defer readCancel()
 		screen, err := runtime.ReadPane(ctx, instance, paneID, "visible")
 		if err != nil {
 			return conversation.PendingInteraction{}, false
 		}
 		return detectPicker(screen)
 	}
+	wait := func(d time.Duration) bool {
+		if d <= 0 {
+			return watchCtx.Err() == nil
+		}
+		timer := time.NewTimer(d)
+		defer timer.Stop()
+		select {
+		case <-watchCtx.Done():
+			return false
+		case <-timer.C:
+			return true
+		}
+	}
 	go func() {
-		time.Sleep(settle)
+		defer cancel()
+		if !wait(settle) {
+			return
+		}
 		deadline := time.Now().Add(pickerAppear)
 		var found conversation.PendingInteraction
 		for {
@@ -55,14 +72,22 @@ func (s *Shell) watchPicker(paneID string, settle time.Duration) {
 				found = picked
 				break
 			}
+			if watchCtx.Err() != nil {
+				return
+			}
 			if time.Now().After(deadline) {
 				slog.Info("picker watch found no picker", "pane", paneID)
 				return
 			}
-			time.Sleep(pickerPoll)
+			if !wait(pickerPoll) {
+				return
+			}
 		}
 		var id string
 		s.callOnWindow(func() {
+			if watchCtx.Err() != nil {
+				return
+			}
 			if len(s.interactionBroker.PendingForPane(paneID)) == 0 {
 				s.publishInteraction(paneID, found)
 				for _, pending := range s.interactionBroker.PendingForPane(paneID) {
@@ -74,7 +99,9 @@ func (s *Shell) watchPicker(paneID string, settle time.Duration) {
 			return
 		}
 		for end := time.Now().Add(pickerMaxLife); time.Now().Before(end); {
-			time.Sleep(pickerRecheck)
+			if !wait(pickerRecheck) {
+				return
+			}
 			var pending bool
 			s.callOnWindow(func() {
 				for _, interaction := range s.interactionBroker.PendingForPane(paneID) {
@@ -85,14 +112,32 @@ func (s *Shell) watchPicker(paneID string, settle time.Duration) {
 				return
 			}
 			if _, ok := read(); !ok {
+				if watchCtx.Err() != nil {
+					return
+				}
 				s.callOnWindow(func() {
-					s.interactionBroker.CancelForPane(paneID)
-					s.publishChatBridge()
+					if s.interactionBroker.Cancel(id) {
+						s.publishChatBridge()
+					}
 				})
 				return
 			}
 		}
 	}()
+}
+
+// replacePickerWatch cancels any previous watcher for paneID and registers a
+// fresh cancellable context. UI lane only.
+func (s *Shell) replacePickerWatch(paneID string) (context.Context, context.CancelFunc) {
+	if s.chatPickerCancel == nil {
+		s.chatPickerCancel = make(map[string]context.CancelFunc)
+	}
+	if prev, ok := s.chatPickerCancel[paneID]; ok {
+		prev()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	s.chatPickerCancel[paneID] = cancel
+	return ctx, cancel
 }
 
 // chatCommandKind is what Chat does with a sent text on the bound pane's

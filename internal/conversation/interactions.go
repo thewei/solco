@@ -220,6 +220,18 @@ func (b *InteractionBroker) ResolveSetCAS(interactionID string, picks []string) 
 	return resolution, nil
 }
 
+// Cancel drops a single pending interaction by id without disturbing any
+// other pending interaction on the same pane. Returns true if it was pending.
+func (b *InteractionBroker) Cancel(interactionID string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if _, ok := b.pending[interactionID]; !ok {
+		return false
+	}
+	delete(b.pending, interactionID)
+	return true
+}
+
 // CancelForPane drops every pending interaction of one agent pane: the
 // pane's lifecycle moved on (the agent is no longer blocked), so its
 // questions are gone regardless of which conversation id they carried.

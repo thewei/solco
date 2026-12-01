@@ -170,3 +170,51 @@ func TestTerminalCommandLeavesNoEcho(t *testing.T) {
 		t.Fatal("an ordinary prompt must still echo")
 	}
 }
+
+func TestPickerCancelByIDPreservesNewInteractionAndReplacesWatch(t *testing.T) {
+	shell := NewShell()
+	if err := shell.interactionBroker.Publish(conversation.PendingInteraction{
+		ID:             "picker-1",
+		ConversationID: "conv-1",
+		AgentPaneID:    "p1",
+		Kind:           conversation.InteractionQuestion,
+		Prompt:         "Select model",
+		Options:        []string{"A", "B"},
+		Picker:         true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// A newer interaction on the same pane (different conversation or superseding)
+	// must survive when the stale picker watcher cancels "picker-1".
+	if err := shell.interactionBroker.Publish(conversation.PendingInteraction{
+		ID:             "perm-2",
+		ConversationID: "conv-2",
+		AgentPaneID:    "p1",
+		Kind:           conversation.InteractionPermission,
+		Prompt:         "Allow bash?",
+		Options:        []string{"Allow", "Deny"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if !shell.interactionBroker.Cancel("picker-1") {
+		t.Fatal("expected picker-1 to be cancelled")
+	}
+	if shell.interactionBroker.Cancel("picker-1") {
+		t.Fatal("second cancel of picker-1 must return false")
+	}
+	remaining := shell.interactionBroker.PendingForPane("p1")
+	if len(remaining) != 1 || remaining[0].ID != "perm-2" {
+		t.Fatalf("cancelling picker-1 must preserve perm-2, got %+v", remaining)
+	}
+
+	ctx1, _ := shell.replacePickerWatch("p1")
+	ctx2, cancel2 := shell.replacePickerWatch("p1")
+	defer cancel2()
+	if ctx1.Err() == nil {
+		t.Fatal("replacing picker watch must cancel previous watcher context")
+	}
+	if ctx2.Err() != nil {
+		t.Fatal("new picker watch context must remain active")
+	}
+}
