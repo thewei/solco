@@ -36,10 +36,11 @@ type feedbackState struct {
 	// dir is the broker's data directory (web.json lives there); current is the thread the page reports it shows
 	// ("" = the list), which the title bar's "open in browser" button opens. webAt/web cache the web.json read the
 	// title bar needs every frame. Window lane only.
-	dir     string
-	current string
-	webAt   time.Time
-	web     bool
+	dir        string
+	current    string
+	webAt      time.Time
+	web        bool
+	webLoading bool
 	// webview is the page's embedded WebView; broken latches a failed creation.
 	webview *mygo.WebView
 	broken  bool
@@ -375,16 +376,29 @@ func (s *Shell) feedbackCommandActions() []commandcenter.Action {
 	return actions
 }
 
-// feedbackWebReady reports whether the web entry has a public address to open. web.json is read at most every
-// two seconds: the title bar asks on every frame. Window lane only.
+// feedbackWebReady reports whether the web entry has a public address to open.
+// web.json is refreshed off the UI lane at most every two seconds so the title
+// bar never performs synchronous disk IO while rendering. Window lane only.
 func (s *Shell) feedbackWebReady() bool {
 	st := &s.feedback
 	if st.dir == "" {
 		return false
 	}
-	if time.Since(st.webAt) > 2*time.Second {
-		cfg, ok := feedback.LoadWebConfig(st.dir)
-		st.web, st.webAt = ok && cfg.URL != "", time.Now()
+	if !st.webLoading && time.Since(st.webAt) > 2*time.Second {
+		dir := st.dir
+		st.webLoading = true
+		s.dispatch(func() {
+			cfg, ok := feedback.LoadWebConfig(dir)
+			ready := ok && cfg.URL != ""
+			s.applyOnWindow(func() {
+				s.feedback.webLoading = false
+				if s.feedback.dir != dir {
+					return
+				}
+				s.feedback.web = ready
+				s.feedback.webAt = time.Now()
+			})
+		})
 	}
 	return st.web
 }
@@ -392,12 +406,18 @@ func (s *Shell) feedbackWebReady() bool {
 // openFeedbackWeb opens the thread the page shows (the list when none) in the user's browser, signed in: the link
 // carries the password in its fragment, which only that browser sees. Window lane only.
 func (s *Shell) openFeedbackWeb() {
-	cfg, ok := feedback.LoadWebConfig(s.feedback.dir)
-	if !ok || cfg.URL == "" {
+	dir, current := s.feedback.dir, s.feedback.current
+	if dir == "" {
 		return
 	}
-	target := feedback.WebOpenURL(cfg, s.feedback.current, "")
-	go func() { _ = mygo.Shell.OpenExternal(target) }()
+	go func() {
+		cfg, ok := feedback.LoadWebConfig(dir)
+		if !ok || cfg.URL == "" {
+			return
+		}
+		target := feedback.WebOpenURL(cfg, current, "")
+		_ = mygo.Shell.OpenExternal(target)
+	}()
 }
 
 // feedbackWebTool is the title bar's "open in browser" button on /feedback (2026-11-15).

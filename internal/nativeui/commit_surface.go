@@ -108,10 +108,14 @@ func (s *Shell) commitSurface(c *ui.Context) {
 					})
 					for i := range snap.Files {
 						cf := snap.Files[i]
-						checked := s.surface.commit.Selected[cf.Path]
+						before := s.surface.commit.Selected[cf.Path]
+						checked := before
 						ui.Row(c).FillWidth().Padding(sp.XXS, sp.XS).Gap(sp.S).AlignItems(ui.Center).Children(func() {
 							ui.Checkbox(c, &checked, "")
 							s.surface.commit.Selected[cf.Path] = checked
+							if checked != before {
+								s.cancelCommitAISuggestion()
+							}
 							ui.Text(c, cf.Status.Letter()).FontSize(Typography().Micro).FontWeight(WeightSemibold).
 								TextColor(tokens.StatusColor(statusTone(cf.Status), t.Dark))
 							tipped(c, ui.Text(c, cf.Path).FontSize(Typography().BodySmall).Grow(1).MinWidth(0).SingleLine(), cf.Path)
