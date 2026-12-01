@@ -164,7 +164,11 @@ func (b *Buffer) Apply(e Event) bool {
 		// Tool execution may begin after the finished assistant message
 		// has already reconciled into JSONL. In that case the stream can
 		// restart from the tool's measured message identity.
-		if b.MessageID == "" && e.Kind != "tool_start" {
+		if b.MessageID == "" {
+			if e.Kind != "tool_start" {
+				return false
+			}
+		} else if e.MessageID != b.MessageID {
 			return false
 		}
 	}
@@ -289,12 +293,14 @@ func (b *Buffer) Overlay(base []chatsession.ChatTurn) []chatsession.ChatTurn {
 			row := out[i]
 			row.Steps = append([]chatsession.ChatStep(nil), row.Steps...)
 			row.Tools = append([]chatsession.ChatTool(nil), row.Tools...)
+			matched := make([]bool, len(row.Steps))
 			for _, item := range b.Tools {
 				found := false
 				for j := range row.Steps {
-					if row.Steps[j].Kind == "tool" && row.Steps[j].ToolName == item.name {
+					if !matched[j] && row.Steps[j].Kind == "tool" && row.Steps[j].ToolName == item.name {
 						row.Steps[j].ToolDone = row.Steps[j].ToolDone || item.done
 						row.Steps[j].ToolError = row.Steps[j].ToolError || item.failed
+						matched[j] = true
 						found = true
 						break
 					}
@@ -302,6 +308,7 @@ func (b *Buffer) Overlay(base []chatsession.ChatTurn) []chatsession.ChatTurn {
 				if !found {
 					row.Tools = append(row.Tools, chatsession.ChatTool{Name: item.name, IsError: item.failed})
 					row.Steps = append(row.Steps, chatsession.ChatStep{Kind: "tool", ToolName: item.name, ToolDone: item.done, ToolError: item.failed})
+					matched = append(matched, true)
 				}
 			}
 			row.Live = !b.Completed && (!b.Ended || !allToolsDone(b.Tools))

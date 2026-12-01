@@ -313,3 +313,56 @@ func TestOverlayDoesNotMutateCanonical(t *testing.T) {
 		t.Fatalf("canonical mutated: base=%+v overlay=%+v", base, got)
 	}
 }
+
+func TestToolEventsValidateMessageIDAndMatchSameNameToolsDistinctly(t *testing.T) {
+	var b Buffer
+	if !b.Apply(frame(1, "message_start", "m1", "")) {
+		t.Fatal("message_start")
+	}
+	if !b.Apply(frame(2, "text_delta", "m1", "running commands")) {
+		t.Fatal("text_delta")
+	}
+	// Stale tool_start / tool_end from another message ID must be ignored.
+	staleStart := frame(3, "tool_start", "m0", "")
+	staleStart.ToolCallID, staleStart.ToolName = "c0", "bash"
+	if b.Apply(staleStart) {
+		t.Fatal("stale message tool_start should be rejected")
+	}
+	// Two distinct bash calls in the same turn.
+	t1Start := frame(3, "tool_start", "m1", "")
+	t1Start.ToolCallID, t1Start.ToolName = "c1", "bash"
+	t1End := frame(4, "tool_end", "m1", "")
+	t1End.ToolCallID, t1End.ToolName, t1End.ToolError = "c1", "bash", false
+	t2Start := frame(5, "tool_start", "m1", "")
+	t2Start.ToolCallID, t2Start.ToolName = "c2", "bash"
+	t2End := frame(6, "tool_end", "m1", "")
+	t2End.ToolCallID, t2End.ToolName, t2End.ToolError = "c2", "bash", true
+	for _, ev := range []Event{t1Start, t1End, t2Start, t2End} {
+		if !b.Apply(ev) {
+			t.Fatalf("Apply(%+v) = false", ev)
+		}
+	}
+	staleEnd := frame(7, "tool_end", "m0", "")
+	staleEnd.ToolCallID, staleEnd.ToolName = "c2", "bash"
+	if b.Apply(staleEnd) {
+		t.Fatal("stale message tool_end should be rejected")
+	}
+
+	base := []chatsession.ChatTurn{{
+		Narration: "running commands",
+		Steps: []chatsession.ChatStep{
+			{Kind: "tool", ToolName: "bash", ToolDone: false, ToolError: false},
+			{Kind: "tool", ToolName: "bash", ToolDone: false, ToolError: false},
+		},
+	}}
+	got := b.Overlay(base)
+	if len(got) != 1 || len(got[0].Steps) != 2 {
+		t.Fatalf("overlay steps = %+v", got)
+	}
+	if !got[0].Steps[0].ToolDone || got[0].Steps[0].ToolError {
+		t.Fatalf("first bash step = %+v, want done=true err=false", got[0].Steps[0])
+	}
+	if !got[0].Steps[1].ToolDone || !got[0].Steps[1].ToolError {
+		t.Fatalf("second bash step = %+v, want done=true err=true", got[0].Steps[1])
+	}
+}
