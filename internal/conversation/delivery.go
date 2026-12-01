@@ -176,11 +176,12 @@ func (w *DeliveryWorker) DeliverOnce(ctx context.Context, id ConversationID) Del
 		return DeliveryOutcome{Item: item, Reason: "no queued item"}
 	}
 	switch item.State {
-	case Queued, WaitingForTurnBoundary, FailedRecoverable:
+	case Queued, WaitingForTurnBoundary:
 	default:
-		// Delivered / DeliveryUncertain / Cancelled / Delivering: nothing
-		// this cycle may do (uncertainty never auto-retries; a claim in
-		// flight belongs to another worker).
+		// Delivered / DeliveryUncertain / FailedRecoverable / Cancelled /
+		// Delivering: nothing this cycle may do automatically (recoverable
+		// failures require an explicit requeue back to Queued; uncertainty
+		// never auto-retries; a claim in flight belongs to another worker).
 		return DeliveryOutcome{Item: item, Reason: "item is not pending delivery"}
 	}
 

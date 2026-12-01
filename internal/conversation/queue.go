@@ -247,7 +247,7 @@ func (q *FollowUpQueue) ClaimDelivery(id ConversationID, requestID string) (Queu
 		return QueueItem{}, ErrNoQueueItem
 	}
 	switch item.State {
-	case Queued, WaitingForTurnBoundary, FailedRecoverable:
+	case Queued, WaitingForTurnBoundary:
 		item.State = Delivering
 		changed := q.changed()
 		q.mu.Unlock()
@@ -496,10 +496,10 @@ func SendabilityGate(sendability agent.AgentSendability) (bool, PromptDispositio
 }
 
 // QueuedConversations lists the conversations whose head item is pending
-// delivery (queued, waiting for a turn boundary, or recoverably failed) —
-// the worker's drain snapshot. A conversation whose head is mid-delivery is
-// inside a cycle already; one frozen by an uncertain tombstone is not
-// drained.
+// delivery (queued or waiting for a turn boundary) — the worker's drain
+// snapshot. A conversation whose head is mid-delivery is inside a cycle
+// already; one frozen by an uncertain tombstone or awaiting explicit requeue
+// after a recoverable failure is not drained automatically.
 func (q *FollowUpQueue) QueuedConversations() []ConversationID {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -509,7 +509,7 @@ func (q *FollowUpQueue) QueuedConversations() []ConversationID {
 			continue
 		}
 		switch cq.Items[0].State {
-		case Queued, WaitingForTurnBoundary, FailedRecoverable:
+		case Queued, WaitingForTurnBoundary:
 			ids = append(ids, id)
 		}
 	}
@@ -528,7 +528,7 @@ func (q *FollowUpQueue) HasPending(id ConversationID) bool {
 		return false
 	}
 	switch cq.Items[0].State {
-	case Queued, WaitingForTurnBoundary, FailedRecoverable:
+	case Queued, WaitingForTurnBoundary:
 		return true
 	}
 	return false

@@ -578,3 +578,56 @@ func TestCancelledItemStopsTheRetries(t *testing.T) {
 		t.Fatalf("retained counters leaked: %v", worker.retained)
 	}
 }
+
+func TestFailedRecoverableDoesNotAutoDeliverUntilRequeued(t *testing.T) {
+	id := ConversationID("live:claude:failed-recoverable")
+	queue := NewFollowUpQueue()
+	item := queuedItem(id)
+	if err := queue.Enqueue(item); err != nil {
+		t.Fatal(err)
+	}
+	transport := &fakeDeliveryTransport{
+		fingerprint: "fp-1",
+		deliverErr:  errors.New("prompt refused"),
+	}
+	worker := deliveryWorker(queue, transport, nil)
+	worker.DrainAll(context.Background())
+
+	head, ok := queue.Head(id)
+	if !ok || head.State != FailedRecoverable {
+		t.Fatalf("head = %+v, want FailedRecoverable", head)
+	}
+	if len(queue.QueuedConversations()) != 0 {
+		t.Fatalf("QueuedConversations = %v, want empty", queue.QueuedConversations())
+	}
+	if queue.HasPending(id) {
+		t.Fatal("HasPending must be false for FailedRecoverable")
+	}
+	if _, err := queue.ClaimDelivery(id, item.RequestID); !errors.Is(err, ErrAlreadyDelivered) {
+		t.Fatalf("ClaimDelivery on FailedRecoverable err = %v, want ErrAlreadyDelivered", err)
+	}
+
+	// Clearing the error and draining again must NOT auto-resend.
+	transport.deliverErr = nil
+	if worker.DrainAll(context.Background()) {
+		t.Fatal("DrainAll must not retain FailedRecoverable")
+	}
+	if outcome := worker.DeliverOnce(context.Background(), id); outcome.Sent || outcome.Retained {
+		t.Fatalf("DeliverOnce must ignore FailedRecoverable, got %+v", outcome)
+	}
+	if transport.deliverCalls != 1 {
+		t.Fatalf("deliverCalls = %d, want 1 (no auto retry)", transport.deliverCalls)
+	}
+
+	// Explicit requeue back to Queued allows delivery.
+	if _, err := queue.Transition(id, item.RequestID, Queued, "user retry"); err != nil {
+		t.Fatal(err)
+	}
+	worker.DrainAll(context.Background())
+	if transport.deliverCalls != 2 {
+		t.Fatalf("deliverCalls after explicit requeue = %d, want 2", transport.deliverCalls)
+	}
+	if _, ok := queue.Head(id); ok {
+		t.Fatal("requeued item must be delivered and removed")
+	}
+}
