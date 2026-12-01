@@ -84,9 +84,19 @@ export function QueueCard({
   const [drag, setDrag] = useState<{ id: string; to: number } | null>(null);
   const session = useRef<{ id: string; from: number; startY: number; rowH: number; to: number } | null>(null);
   const listRef = useRef<HTMLOListElement>(null);
-  // The row being rewritten; it ends when its item leaves the list (delivered, cancelled).
+  // The row being rewritten; it ends when its item leaves the list or becomes non-editable (delivering).
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
-  const editingItem = editing ? list.find((item) => item.id === editing.id) : undefined;
+  const editingItem = editing ? list.find((item) => item.id === editing.id && EDITABLE_STATE[item.state]) : undefined;
+  const dragItem = drag ? list.find((item) => item.id === drag.id && MOVABLE_STATE[item.state]) : undefined;
+  useEffect(() => {
+    if (editing && !editingItem) setEditing(null);
+  }, [editing, editingItem]);
+  useEffect(() => {
+    if (drag && !dragItem) {
+      session.current = null;
+      setDrag(null);
+    }
+  }, [drag, dragItem]);
 
   if (list.length === 0) return null;
 
@@ -121,7 +131,13 @@ export function QueueCard({
   const moveDrag = (event: React.PointerEvent<HTMLSpanElement>) => {
     const s = session.current;
     if (!s) return;
-    const to = Math.max(pinnedCount, Math.min(s.from + Math.round((event.clientY - s.startY) / s.rowH), list.length - 1));
+    const liveFrom = list.findIndex((item) => item.id === s.id);
+    if (liveFrom === -1 || !MOVABLE_STATE[list[liveFrom].state]) {
+      session.current = null;
+      setDrag(null);
+      return;
+    }
+    const to = Math.max(pinnedCount, Math.min(liveFrom + Math.round((event.clientY - s.startY) / s.rowH), list.length - 1));
     if (to === s.to) return;
     s.to = to;
     setDrag({ id: s.id, to });
@@ -131,12 +147,18 @@ export function QueueCard({
     const s = session.current;
     session.current = null;
     setDrag(null);
-    if (s && commit && s.to !== s.from) onReorder(s.id, s.to);
+    if (!s || !commit) return;
+    const liveFrom = list.findIndex((item) => item.id === s.id);
+    if (liveFrom === -1 || !MOVABLE_STATE[list[liveFrom].state]) return;
+    const liveTo = Math.max(pinnedCount, Math.min(s.to, list.length - 1));
+    if (liveTo !== liveFrom) onReorder(s.id, liveTo);
   };
 
   // ⌥ArrowUp/⌥ArrowDown on a movable row: the same move the handle performs,
   // clamped to the pinned prefix.
   const moveByKey = (id: string, movable: boolean) => (event: React.KeyboardEvent<HTMLLIElement>) => {
+    const target = event.target as HTMLElement | null;
+    if (target && /^(textarea|input)$/i.test(target.tagName)) return;
     if (!movable || !event.altKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
     const at = list.findIndex((item) => item.id === id);
     const to = Math.max(pinnedCount, Math.min(at + (event.key === "ArrowUp" ? -1 : 1), list.length - 1));
