@@ -19,3 +19,18 @@ func TestTerminalDialogHoldsOnlyTheBoundPane(t *testing.T) {
 		t.Fatal("a hold must not leak onto another pane")
 	}
 }
+
+func TestCheckTerminalDialogReentryWhileBusyPreservesHold(t *testing.T) {
+	s := NewShell()
+	s.activeInstance = "inst-1"
+	s.chatPaneID = "p1"
+	s.chatTerminalPane = "p1"
+	s.chatTerminalReason = "Cursor Agent is asking whether to trust this folder."
+	s.chatTerminalBusy = true
+
+	s.checkTerminalDialog()
+
+	if !s.terminalDialogHeld() || s.terminalReason() == "" {
+		t.Fatal("re-entering checkTerminalDialog while a ReadPane is in flight must not clear the latched hold")
+	}
+}

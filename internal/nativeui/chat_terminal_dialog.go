@@ -28,7 +28,14 @@ const (
 // terminal-only dialog is on screen. UI lane.
 func (s *Shell) checkTerminalDialog() {
 	paneID := s.chatPaneID
-	if paneID == "" || s.chatReadOnly || s.runtime == nil || s.activeInstance == "" || s.chatTerminalBusy {
+	if paneID == "" || s.chatReadOnly {
+		s.dropTerminalDialog()
+		return
+	}
+	if s.chatTerminalBusy {
+		return
+	}
+	if s.runtime == nil || s.activeInstance == "" {
 		s.dropTerminalDialog()
 		return
 	}
@@ -59,6 +66,9 @@ func (s *Shell) checkTerminalDialog() {
 			s.chatTerminalBusy = false
 			if err != nil {
 				slog.Warn("terminal dialog read failed", "pane", paneID)
+				if paneID == s.chatPaneID && instance == s.activeInstance && s.terminalDialogHeld() {
+					time.AfterFunc(terminalDialogRecheck, func() { s.applyOnWindow(s.checkTerminalDialog) })
+				}
 				return
 			}
 			if paneID != s.chatPaneID || instance != s.activeInstance {
