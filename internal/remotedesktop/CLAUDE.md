@@ -23,6 +23,8 @@ session/apps.go 的 `window.zoom`（2026-11-16，Snug 的机制）：`platform.A
 自适应码率: rtc 内 Pion GCC（TWCC）→ session `OnBandwidth` → `protocol.AdaptBitrate`（估值 85%，夹在档位/5 与档位目标之间，变化<10% 或间隔<1 s 跳过）
 mapper/: CoordinateMapper——归一化 0…1 坐标 ↔ 显示器点坐标（多屏、Retina 缩放、letterbox）；`ToRect`/`InAny` 为窗口模式的矩形映射与命中
 
+编码边界（2026-12-01）：本包固定 H.264 baseline 4:2:0（rtc/peer.go 的 `profile-level-id=42e01f`）。**不要假设可以升级到 HEVC**——手机端 `react-native-webrtc` 的 libwebrtc 构建不含 H.265（上游 wontfix），Mac 端换编码器对端收不到。4:4:4（更清晰的小字）只能面向 **Mac 看 Mac** 的观看端，那需要先有非 WebRTC 的媒体面或换客户端栈。
+
 不变式
 - 日志与响应不含屏幕内容、键入文本、剪贴板、SDP、令牌、配对码；错误只带稳定 code
 - 手机断开 = Mac 立即释放所有按住的键/键钮；Mac 用户随时可 Disconnect（设置页、状态栏浮层、Revoke）
