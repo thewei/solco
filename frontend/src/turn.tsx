@@ -6,6 +6,7 @@ import type { ChatChange, ChatStep, ChatTurn } from "./mygo";
 import { Icon, type IconName } from "./icons";
 import { WorkingLine } from "./dock";
 import { SubagentBlock, SubagentContext } from "./subagents";
+import "./markdown.css";
 
 /**
  * One transcript row, shaped by designs/chat-view (A+B, amended 2026-12-01):

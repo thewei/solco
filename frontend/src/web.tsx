@@ -12,6 +12,12 @@ import { AUTH_REQUIRED, login, storedToken } from "./web-host";
 const root = document.documentElement;
 root.dataset.host = matchMedia("(max-width: 700px), (pointer: coarse)").matches ? "phone" : "web";
 root.dataset.shell = "web";
+const colorScheme = matchMedia("(prefers-color-scheme: dark)");
+const syncTheme = () => {
+  root.dataset.theme = root.dataset.themePin || (colorScheme.matches ? "dark" : "light");
+};
+syncTheme();
+colorScheme.addEventListener("change", syncTheme);
 
 const FeedbackPage = React.lazy(() => import("./feedback/FeedbackPage").then((m) => ({ default: m.FeedbackPage })));
 
