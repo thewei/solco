@@ -78,22 +78,32 @@ func (m *Manager) DeleteInstance(session string) error {
 	if err != nil {
 		return err
 	}
-	if err := runSessionCommand(cli, "stop", session); err != nil {
-		return err
-	}
-	// Herdr delete accepts only stopped sessions. Wait for the session socket
-	// to disappear instead of relying on a fixed sleep used by the old UI.
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if _, err := os.Stat(SocketPath(session)); os.IsNotExist(err) {
-			break
+	if _, err := pingRPC(SocketPath(session)); err == nil {
+		if err := runSessionCommand(cli, "stop", session); err != nil && !isSessionNotRunningError(err) {
+			return err
 		}
-		time.Sleep(50 * time.Millisecond)
+		// Herdr delete accepts only stopped sessions. Wait for the session socket
+		// to disappear instead of relying on a fixed sleep used by the old UI.
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			if _, err := os.Stat(SocketPath(session)); os.IsNotExist(err) {
+				break
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
 	}
 	if err := runSessionCommand(cli, "delete", session); err != nil {
 		return err
 	}
 	return nil
+}
+
+func isSessionNotRunningError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	return strings.Contains(msg, `"session_stop_failed"`) && strings.Contains(msg, "is not running")
 }
 
 func runSessionCommand(cli, command, session string) error {

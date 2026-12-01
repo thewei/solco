@@ -3,6 +3,7 @@ package herdr
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -42,5 +43,90 @@ func TestWriteDisplayNameUsesSessionMetadata(t *testing.T) {
 func TestDeleteInstanceRejectsDefaultBeforeCLI(t *testing.T) {
 	if err := NewManager().DeleteInstance("default"); err == nil {
 		t.Fatal("expected default workspace deletion to be rejected")
+	}
+}
+
+func TestDeleteInstanceSkipsStopWhenSessionStopped(t *testing.T) {
+	home := shortHome(t)
+	t.Setenv("HOME", home)
+	logPath := filepath.Join(t.TempDir(), "calls.log")
+	t.Setenv("HERDR_CALL_LOG", logPath)
+	fakeHerdr(t, `echo "$@" >> "$HERDR_CALL_LOG"
+if [ "$2" = "stop" ]; then
+  echo '{"error":{"code":"session_stop_failed","message":"session work is not running"}}'
+  exit 1
+fi`)
+
+	if err := NewManager().DeleteInstance("work"); err != nil {
+		t.Fatalf("DeleteInstance(stopped) = %v", err)
+	}
+	data, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.TrimSpace(string(data))
+	want := "session delete work --json"
+	if got != want {
+		t.Fatalf("calls = %q, want %q", got, want)
+	}
+}
+
+func TestDeleteInstanceStopsRunningSessionThenDeletes(t *testing.T) {
+	home := shortHome(t)
+	t.Setenv("HOME", home)
+	sock := SocketPath("work")
+	if err := os.MkdirAll(filepath.Dir(sock), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	servePings(t, sock, "0.9.3", MinSupportedProtocol)
+
+	logPath := filepath.Join(t.TempDir(), "calls.log")
+	t.Setenv("HERDR_CALL_LOG", logPath)
+	t.Setenv("HERDR_SOCK", sock)
+	fakeHerdr(t, `echo "$@" >> "$HERDR_CALL_LOG"
+if [ "$2" = "stop" ]; then
+  rm -f "$HERDR_SOCK"
+fi`)
+
+	if err := NewManager().DeleteInstance("work"); err != nil {
+		t.Fatalf("DeleteInstance(running) = %v", err)
+	}
+	data, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	if len(lines) != 2 || lines[0] != "session stop work --json" || lines[1] != "session delete work --json" {
+		t.Fatalf("calls = %q, want stop then delete", lines)
+	}
+}
+
+func TestDeleteInstancePropagatesStopFailure(t *testing.T) {
+	home := shortHome(t)
+	t.Setenv("HOME", home)
+	sock := SocketPath("work")
+	if err := os.MkdirAll(filepath.Dir(sock), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	servePings(t, sock, "0.9.3", MinSupportedProtocol)
+
+	logPath := filepath.Join(t.TempDir(), "calls.log")
+	t.Setenv("HERDR_CALL_LOG", logPath)
+	fakeHerdr(t, `echo "$@" >> "$HERDR_CALL_LOG"
+if [ "$2" = "stop" ]; then
+  echo "permission denied"
+  exit 1
+fi`)
+
+	err := NewManager().DeleteInstance("work")
+	if err == nil || !strings.Contains(err.Error(), "permission denied") {
+		t.Fatalf("DeleteInstance = %v, want permission denied", err)
+	}
+	data, readErr := os.ReadFile(logPath)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if strings.Contains(string(data), "delete") {
+		t.Fatalf("delete must not run when stop fails: %q", string(data))
 	}
 }
