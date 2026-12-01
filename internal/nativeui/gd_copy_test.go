@@ -33,3 +33,29 @@ func TestGdHunkAndFilePatchText(t *testing.T) {
 		t.Fatalf("a file without hunks has no patch, got %q", got)
 	}
 }
+
+func TestGdSideOfZeroLineNoPanic(t *testing.T) {
+	shell := NewShell()
+	f := &gdFile{
+		cf: &gitworkbench.ChangeFile{
+			Path:   "zero.go",
+			Status: gitworkbench.StatusModified,
+			Hunks: []gitworkbench.Hunk{{
+				Lines: []gitworkbench.DiffLine{
+					{Kind: gitworkbench.KindDelete, OldLine: 0, Text: "deleted"},
+				},
+			}},
+		},
+	}
+	ctxRow := &gdRow{hunk: -1, old: 0, new: 0}
+	if got := shell.gdSideOf(f, ctxRow, gdSideOld); !got.present || len(got.segs) != 0 {
+		t.Fatalf("gdSideOld expanded context with 0 line = %+v", got)
+	}
+	if got := shell.gdSideOf(f, ctxRow, gdSideNew); !got.present || len(got.segs) != 0 {
+		t.Fatalf("gdSideNew expanded context with 0 line = %+v", got)
+	}
+	delRow := &gdRow{hunk: 0, a: 0}
+	if got := shell.gdSideOf(f, delRow, gdSideOld); !got.present || len(got.segs) != 0 {
+		t.Fatalf("KindDelete with OldLine=0 = %+v", got)
+	}
+}

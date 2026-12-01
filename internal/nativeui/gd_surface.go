@@ -538,15 +538,15 @@ func (s *Shell) gdSideOf(f *gdFile, r *gdRow, side gdSide) gdLineSide {
 		if side == gdSideOld {
 			ls.num = int(r.old)
 			ls.text = f.contextText(r.old, r.new)
-			if int(r.old) <= len(f.oldHL) {
+			if r.old > 0 && int(r.old) <= len(f.oldHL) {
 				ls.segs = f.oldHL[r.old-1]
-			} else if int(r.new) <= len(f.newHL) {
+			} else if r.new > 0 && int(r.new) <= len(f.newHL) {
 				ls.segs = f.newHL[r.new-1]
 			}
 		} else {
 			ls.num = int(r.new)
 			ls.text = f.contextText(r.old, r.new)
-			if int(r.new) <= len(f.newHL) {
+			if r.new > 0 && int(r.new) <= len(f.newHL) {
 				ls.segs = f.newHL[r.new-1]
 			}
 		}
@@ -560,7 +560,7 @@ func (s *Shell) gdSideOf(f *gdFile, r *gdRow, side gdSide) gdLineSide {
 	ls := gdLineSide{present: true, kind: l.Kind, text: l.Text, hunk: r.hunk, index: idx}
 	if l.Kind == gitworkbench.KindDelete {
 		ls.num = l.OldLine
-		if l.OldLine <= len(f.oldHL) {
+		if l.OldLine > 0 && l.OldLine <= len(f.oldHL) {
 			ls.segs = f.oldHL[l.OldLine-1]
 		}
 	} else {
