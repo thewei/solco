@@ -131,22 +131,51 @@ func (s *LaunchService) loadLedger(path string) {
 
 func (s *LaunchService) persistLedger() {
 	s.ledgerMu.Lock()
-	path, items := s.ledgerPath, s.queue.Snapshot()
-	s.ledgerMu.Unlock()
+	defer s.ledgerMu.Unlock()
+	path := s.ledgerPath
 	if path == "" {
 		return
 	}
+	items := s.queue.Snapshot()
 	data, err := json.MarshalIndent(struct {
 		Items []conversation.QueueItem `json:"items"`
 	}{Items: items}, "", "  ")
 	if err != nil {
 		return
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return
 	}
-	_ = os.Rename(tmp, path)
+	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")
+	if err != nil {
+		return
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return
+	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return
+	}
+	if err := tmp.Close(); err != nil {
+		return
+	}
+	if err := os.Rename(tmpPath, path); err == nil {
+		cleanup = false
+	}
 }
 
 // EnqueueFollowUp accepts one queued follow-up and wakes the worker.

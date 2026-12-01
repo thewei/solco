@@ -2,8 +2,12 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -145,4 +149,45 @@ func TestLaunchServiceLedgerPersistence(t *testing.T) {
 	// Attach is idempotent and empty paths are ignored.
 	service.AttachLedgerPath(path)
 	service.AttachLedgerPath("")
+}
+
+func TestLaunchServicePersistLedgerConcurrent(t *testing.T) {
+	service := NewLaunchService(nil)
+	path := filepath.Join(t.TempDir(), ledgerFileName)
+	service.AttachLedgerPath(path)
+
+	var wg sync.WaitGroup
+	for g := 0; g < 8; g++ {
+		wg.Add(1)
+		go func(worker int) {
+			defer wg.Done()
+			for i := 0; i < 15; i++ {
+				conv := conversation.ConversationID(fmt.Sprintf("live:claude-code:pane-%d-%d", worker, i))
+				_ = service.EnqueueFollowUp(conversation.QueueItem{
+					RequestID:      fmt.Sprintf("req-%d-%d", worker, i),
+					ConversationID: conv,
+					AgentPaneID:    fmt.Sprintf("pane-%d-%d", worker, i),
+					Fingerprint:    "fp",
+					Text:           "hello",
+					Instance:       "inst-1",
+					State:          conversation.Queued,
+				})
+			}
+		}(g)
+	}
+	wg.Wait()
+
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read persisted ledger: %v", err)
+	}
+	var file struct {
+		Items []conversation.QueueItem `json:"items"`
+	}
+	if err := json.Unmarshal(raw, &file); err != nil {
+		t.Fatalf("persisted ledger is corrupt JSON: %v", err)
+	}
+	if len(file.Items) != 8*15 {
+		t.Fatalf("persisted item count = %d, want %d", len(file.Items), 8*15)
+	}
 }
