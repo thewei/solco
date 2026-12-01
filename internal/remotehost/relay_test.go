@@ -1022,3 +1022,47 @@ func TestDialRelayTimesOutOnStalledHandshake(t *testing.T) {
 		t.Fatalf("dial took %v, want it bounded near the timeout", d)
 	}
 }
+
+func TestLoopbackURLValidation(t *testing.T) {
+	tun := &tunnel{
+		secret:     "hostcode123",
+		bridgeAddr: "127.0.0.1:43210",
+	}
+	base := "http://" + tun.bridgeAddr
+	valid := []struct {
+		in   string
+		want string
+	}{
+		{"/api/v3/bootstrap", base + "/api/v3/bootstrap"},
+		{"/c/hostcode123/api/v3/bootstrap?q=1", base + "/api/v3/bootstrap?q=1"},
+		{"/c/hostcode123", base + "/"},
+		{"/api/v3/panes/w1%3Ap1/chat?q=1", base + "/api/v3/panes/w1%3Ap1/chat?q=1"},
+	}
+	for _, tc := range valid {
+		got, err := tun.loopbackURL(tc.in)
+		if err != nil {
+			t.Errorf("loopbackURL(%q) unexpected error: %v", tc.in, err)
+			continue
+		}
+		if got != tc.want {
+			t.Errorf("loopbackURL(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+
+	rejected := []string{
+		"@127.0.0.1:9999/internal",
+		"@peer.local:80/api/v3/bootstrap",
+		"http" + "://peer.local/api/v3/bootstrap",
+		"//peer.local/api/v3/bootstrap",
+		"relative/path",
+		"",
+		"?q=1",
+		"/c/othercode/api/v3/bootstrap",
+		"/c/hostcode1234/api/v3/bootstrap",
+	}
+	for _, in := range rejected {
+		if got, err := tun.loopbackURL(in); err == nil {
+			t.Errorf("loopbackURL(%q) = %q, want error", in, got)
+		}
+	}
+}

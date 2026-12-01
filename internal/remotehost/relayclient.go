@@ -555,7 +555,13 @@ func (c *tunnel) loopbackURL(path string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("relay path: %w", err)
 	}
+	if u.Scheme != "" || u.Host != "" || u.Opaque != "" || u.User != nil {
+		return "", errors.New("relay path must be a relative path")
+	}
 	esc := u.EscapedPath()
+	if !strings.HasPrefix(esc, "/") {
+		return "", errors.New("relay path must start with /")
+	}
 	if rest, ok := strings.CutPrefix(esc, "/c/"+c.secret); ok {
 		if rest != "" && !strings.HasPrefix(rest, "/") {
 			return "", errors.New("relay path is not for this Mac")
@@ -567,11 +573,21 @@ func (c *tunnel) loopbackURL(path string) (string, error) {
 	if esc == "" {
 		esc = "/"
 	}
-	out := "http://" + c.bridgeAddr + esc
-	if u.RawQuery != "" {
-		out += "?" + u.RawQuery
+	if !strings.HasPrefix(esc, "/") {
+		return "", errors.New("relay path must start with /")
 	}
-	return out, nil
+	decoded, err := url.PathUnescape(esc)
+	if err != nil {
+		return "", fmt.Errorf("relay path: %w", err)
+	}
+	out := &url.URL{
+		Scheme:   "http",
+		Host:     c.bridgeAddr,
+		Path:     decoded,
+		RawPath:  esc,
+		RawQuery: u.RawQuery,
+	}
+	return out.String(), nil
 }
 
 // relayHeadersOut lower-cases and joins headers for the relay (it rebuilds a
