@@ -139,7 +139,7 @@ func (s *Shell) applyPaneStatus(paneID, status string) {
 		}
 	}
 	if status == "blocked" {
-		s.dispatch(func() { s.detectPaneInteraction(paneID) })
+		s.detectPaneInteraction(paneID)
 	} else {
 		s.interactionBroker.CancelForPane(paneID)
 	}

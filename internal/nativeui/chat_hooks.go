@@ -83,7 +83,7 @@ func (s *Shell) AttachHookSpool() {
 	}
 	slog.Info("hook spool tailer attached", "spool", herdrhooks.DefaultSpoolPath())
 	s.hooksStop = stop
-	s.dispatch(func() { s.reconcileBlockedInteractions() })
+	s.applyOnWindow(func() { s.reconcileBlockedInteractions() })
 }
 
 // reconcileBlockedInteractions runs one detection pass over every agent the
@@ -110,7 +110,7 @@ func (s *Shell) reconcileBlockedInteractions() {
 			continue
 		}
 		paneID := agent.PaneID
-		s.dispatch(func() { s.detectPaneInteraction(paneID) })
+		s.detectPaneInteraction(paneID)
 	}
 	s.checkTerminalDialog()
 }
@@ -529,9 +529,10 @@ func projectionEquivalent(a, b herdr.Projection) bool {
 	return true
 }
 
-// detectPaneInteraction reads the pane's visible TUI and publishes a
-// structured interaction when one of the known prompt shapes is showing.
-// Idempotent per pane: a pending interaction short-circuits the read.
+// detectPaneInteraction reads the pane's visible TUI off the UI lane and
+// publishes a structured interaction back on the UI lane when one of the known
+// prompt shapes is showing. Must be called on the UI lane. Idempotent per
+// pane: a pending interaction short-circuits the read.
 func (s *Shell) detectPaneInteraction(paneID string) {
 	if s.runtime == nil || s.activeInstance == "" {
 		return
@@ -544,37 +545,51 @@ func (s *Shell) detectPaneInteraction(paneID string) {
 	if s.publishTranscriptQuestion(paneID) {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-	defer cancel()
-	screen, err := s.runtime.ReadPane(ctx, s.activeInstance, paneID, "visible")
-	if err != nil || strings.TrimSpace(screen) == "" {
-		slog.Warn("interaction detect read failed", "pane", paneID, "error", err)
-		return
-	}
-	// Cursor Agent / Antigravity CLI shell-permission sheets carry their own
-	// keys (never a persistent "always allow" row).
-	if interaction, hit := chatsession.DetectAgentPrompt(screen); hit {
-		s.publishInteraction(paneID, interaction)
-		return
-	}
-	kind, prompt, options, ok := chatsession.DetectScreenPrompt(screen)
-	if !ok {
-		s.interactionMisses.miss(paneID, timeNow())
-		slog.Debug("interaction detect found no prompt shape", "pane", paneID)
-		return
-	}
-	s.interactionMisses.clear(paneID)
-	interaction := conversation.PendingInteraction{Kind: kind, Prompt: prompt, Options: options}
-	if s.chatPaneID == paneID && !s.chatReadOnly {
-		if ask, ok := chatsession.TranscriptQuestion(s.chatTurns); ok {
-			interaction.ParkedWorking = ask.ParksWorking
-			interaction.ParkedIdle = ask.ParksIdle
+	rt := s.runtime
+	instance := s.activeInstance
+	s.dispatch(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		screen, err := rt.ReadPane(ctx, instance, paneID, "visible")
+		if err != nil || strings.TrimSpace(screen) == "" {
+			slog.Warn("interaction detect read failed", "pane", paneID, "error", err)
+			return
 		}
-	}
-	if chatsession.IsOmpReviewSheet(screen) {
-		interaction.EscapeOption = "Cancel"
-	}
-	s.publishInteraction(paneID, interaction)
+		// Cursor Agent / Antigravity CLI shell-permission sheets carry their own
+		// keys (never a persistent "always allow" row).
+		if interaction, hit := chatsession.DetectAgentPrompt(screen); hit {
+			s.applyOnWindow(func() {
+				if s.activeInstance != instance || len(s.interactionBroker.PendingForPane(paneID)) > 0 {
+					return
+				}
+				s.publishInteraction(paneID, interaction)
+			})
+			return
+		}
+		kind, prompt, options, ok := chatsession.DetectScreenPrompt(screen)
+		if !ok {
+			s.interactionMisses.miss(paneID, timeNow())
+			slog.Debug("interaction detect found no prompt shape", "pane", paneID)
+			return
+		}
+		s.interactionMisses.clear(paneID)
+		interaction := conversation.PendingInteraction{Kind: kind, Prompt: prompt, Options: options}
+		if chatsession.IsOmpReviewSheet(screen) {
+			interaction.EscapeOption = "Cancel"
+		}
+		s.applyOnWindow(func() {
+			if s.activeInstance != instance || len(s.interactionBroker.PendingForPane(paneID)) > 0 {
+				return
+			}
+			if s.chatPaneID == paneID && !s.chatReadOnly {
+				if ask, ok := chatsession.TranscriptQuestion(s.chatTurns); ok {
+					interaction.ParkedWorking = ask.ParksWorking
+					interaction.ParkedIdle = ask.ParksIdle
+				}
+			}
+			s.publishInteraction(paneID, interaction)
+		})
+	})
 }
 
 // redetectAfterAnswer covers a screen-detected prompt whose answer leaves the
@@ -594,7 +609,7 @@ func (s *Shell) redetectAfterAnswer(paneID string) {
 				// Pi's dialog moved on to its Submit review while the host
 				// still says `working`: read the screen for it.
 				s.interactionMisses.clear(paneID)
-				s.dispatch(func() { s.detectPaneInteraction(paneID) })
+				s.detectPaneInteraction(paneID)
 			}
 		})
 	})
