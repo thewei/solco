@@ -58,6 +58,21 @@ func assistantPreviewKey(list []history.SessionSummary, assistantID string) stri
 	return meta.Key
 }
 
+// canPreviewAssistant reports whether the Assistants page is currently active
+// and focused on assistantID (UI lane only).
+func (s *Shell) canPreviewAssistant(assistantID string) bool {
+	if s.router.Path() != routeAssistants {
+		return false
+	}
+	if s.assistants.selectedGroup != "" {
+		return false
+	}
+	if s.assistants.selected != "" && s.assistants.selected != assistantID {
+		return false
+	}
+	return true
+}
+
 // PreviewCoordinator shows the Assistant's previous Coordinator conversation,
 // read-only, until a live Coordinator is bound. It is a no-op (and reports
 // false) while the Chat already sits on the Coordinator's own pane, so a late
@@ -66,8 +81,17 @@ func (b *AssistantsBridge) PreviewCoordinator(ctx context.Context, assistantID s
 	out := CoordinatorPreview{AssistantID: assistantID}
 	// The 2026-11-07 storm: a hidden /assistants WebView kept polling this
 	// after the user left the route and re-bound the shared Chat read-only
-	// over the pane's live tail every cycle. Off-route asks are void.
-	if b.shell.router.Path() != routeAssistants {
+	// over the pane's live tail every cycle. Check route and selection on the
+	// UI lane both before starting I/O and before committing the binding.
+	var (
+		allowed bool
+		service HistoryListView
+	)
+	b.shell.callOnWindow(func() {
+		allowed = b.shell.canPreviewAssistant(assistantID)
+		service = b.shell.hist.service
+	})
+	if !allowed || service == nil {
 		return out, nil
 	}
 	c, err := b.client()
@@ -80,17 +104,15 @@ func (b *AssistantsBridge) PreviewCoordinator(ctx context.Context, assistantID s
 	if err != nil {
 		return out, err
 	}
-	var service HistoryListView
-	b.shell.callOnWindow(func() { service = b.shell.hist.service })
-	if service == nil {
-		return out, nil
-	}
 	list, err := service.List(rctx, history.HistoryQuery{Provider: history.AgentOMP, Search: assistantID, Limit: 20})
 	if err != nil {
 		return out, err
 	}
 	key := assistantPreviewKey(list, assistantID)
 	b.shell.callOnWindow(func() {
+		if !b.shell.canPreviewAssistant(assistantID) {
+			return
+		}
 		if key == "" && co.TaskID != "" && co.State != personalagent.CoordinatorNone {
 			b.shell.rescanForPreview()
 		}

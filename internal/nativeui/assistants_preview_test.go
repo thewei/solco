@@ -235,3 +235,55 @@ func TestHostCoordinatorHistoryFindsTheCoordinatorsOwnTranscript(t *testing.T) {
 		t.Fatal("without a catalog the seam is absent, so bootstrap does not advertise it")
 	}
 }
+
+type hookHistoryList struct {
+	HistoryListView
+	onList func()
+}
+
+func (h hookHistoryList) List(ctx context.Context, q history.HistoryQuery) ([]history.SessionSummary, error) {
+	if h.onList != nil {
+		h.onList()
+	}
+	return h.HistoryListView.List(ctx, q)
+}
+
+func TestPreviewCoordinatorRechecksRouteAndSelectionAfterIO(t *testing.T) {
+	home := t.TempDir()
+	root := filepath.Join(home, ".omp", "agent", "sessions")
+	ompCoordinatorSession(t, root, "a_1", "omp-sess-mine", "Launch plan noted.")
+	stubAssistants(t, false)
+	assistantsCoordinators["a_1"] = coordinatorJSON("a_1", "stopped", "")
+
+	s := openAssistantsShell(t)
+	s.router.Push(routeAssistants)
+	s.assistants.selected = "a_1"
+	baseSvc := history.NewHistoryService(history.NewCatalog(), history.DefaultRoots(home))
+	if _, err := baseSvc.Scan(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate user switching away to another assistant mid-flight during List().
+	s.hist.service = hookHistoryList{
+		HistoryListView: baseSvc,
+		onList: func() {
+			s.assistants.selected = "a_2"
+		},
+	}
+	got, err := NewAssistantsBridge(s).PreviewCoordinator(context.Background(), "a_1")
+	if err != nil || got.Previewing || s.chatReadOnly {
+		t.Fatalf("stale preview after assistant switch must not bind chat: %+v ro=%v err=%v", got, s.chatReadOnly, err)
+	}
+
+	// Simulate user leaving /assistants route mid-flight during List().
+	s.assistants.selected = "a_1"
+	s.hist.service = hookHistoryList{
+		HistoryListView: baseSvc,
+		onList: func() {
+			s.router.Push(routeWorkspace)
+		},
+	}
+	got, err = NewAssistantsBridge(s).PreviewCoordinator(context.Background(), "a_1")
+	if err != nil || got.Previewing || s.chatReadOnly {
+		t.Fatalf("stale preview after route switch must not bind chat: %+v ro=%v err=%v", got, s.chatReadOnly, err)
+	}
+}
