@@ -287,6 +287,36 @@ func TestIslandRosterOpenFollowsTheNotificationRoute(t *testing.T) {
 	}
 }
 
+func TestIslandRosterRowClicksWholeItem(t *testing.T) {
+	h, _, _, _ := islandNotched(t)
+	h.s.feedback.threads = []feedback.ThreadSummary{{ID: "th_2", Project: "solco-ui", Waiting: 1}}
+	h.openRoster()
+	h.s.feedback.client = feedback.NewClient(t.TempDir())
+	tester := ui.NewTester(h.view, islandWinW, int(h.winH()))
+	if err := tester.Click("solco-ui"); err != nil {
+		t.Fatal(err)
+	}
+	if h.roster {
+		t.Fatal("clicking the roster item left the roster up")
+	}
+	if h.s.router.Path() != routeFeedback || h.s.feedback.focus.Thread != "th_2" {
+		t.Fatalf("clicking the roster item did not go to the thread: %+v", h.s.feedback.focus)
+	}
+}
+
+func TestIslandAlertRowClicksWholeItem(t *testing.T) {
+	s := islandOn()
+	s.islandNotify(islandAlert{ID: "solco-agent/inst/term", Kind: islandAttention, Title: "omp", Body: "Needs attention"})
+	h := s.island
+	tester := ui.NewTester(h.view, islandWinW, int(h.winH()))
+	if err := tester.Click("Needs attention"); err != nil {
+		t.Fatal(err)
+	}
+	if s.pendingToast != "Agent has ended" {
+		t.Fatalf("clicking the alert item did not route like a banner click: toast = %q", s.pendingToast)
+	}
+}
+
 func TestIslandEmptyRosterSaysSo(t *testing.T) {
 	h, _, _, _ := islandNotched(t)
 	h.openRoster()

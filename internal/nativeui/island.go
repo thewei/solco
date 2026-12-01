@@ -679,8 +679,9 @@ func (h *islandHost) view(c *ui.Context) {
 		}
 		body := ui.Box(c).Absolute().Top(0).Left(cx-w/2).Size(w, hh).Radius(0, 0, foot, foot).Clip()
 		body.Children(func() {
-			row := ui.Row(c).Absolute().Top(h.h0).Left(0).Right(0).Height(islandRowH).PaddingX(16).Gap(10).AlignItems(ui.Center).
-				Opacity(max(0, grown*1.4-0.4))
+			row := ui.Row(c.Key("island-toast:" + alert.ID)).Absolute().Top(h.h0).Left(0).Right(0).Height(islandRowH).PaddingX(16).Gap(10).AlignItems(ui.Center).
+				Cursor(ui.CursorPointer).Opacity(max(0, grown*1.4-0.4))
+			var openClicked, dismissClicked bool
 			row.Children(func() {
 				ui.Box(c).Size(8, 8).Radius(4).Background(islandTone(alert.Kind)).Shrink(0)
 				ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
@@ -701,13 +702,17 @@ func (h *islandHost) view(c *ui.Context) {
 					dismiss.Background(white.Alpha(0.14))
 				}
 				dismiss.Children(func() { ui.Icon(c, iconClose).Size(12, 12).TextColor(roles.Muted) })
-				if open.Clicked() {
-					h.later(func() { h.openAlert(alert) })
-				}
-				if dismiss.Clicked() {
-					h.later(h.finish)
-				}
+				openClicked = open.Clicked()
+				dismissClicked = dismiss.Clicked()
 			})
+			if row.Hovered() && !dismissClicked {
+				row.Background(white.Alpha(0.06))
+			}
+			if dismissClicked {
+				h.later(h.finish)
+			} else if row.Clicked() || openClicked {
+				h.later(func() { h.openAlert(alert) })
+			}
 		})
 	})
 }
@@ -814,7 +819,15 @@ func (h *islandHost) rosterView(c *ui.Context, r islandRoster, opacity float32) 
 // rosterRow is one Agent or Feedback line: dot, words, Open, and under it the
 // options when the Ask can be answered here.
 func (h *islandHost) rosterRow(c *ui.Context, row islandRow, white, muted ui.Color) {
-	ui.Row(c).Height(islandItemH).AlignItems(ui.Center).Gap(10).Children(func() {
+	item := ui.Row(c.Key("island-row:"+row.Key)).Height(islandItemH).PaddingX(6).Margin(0, -6).Radius(8).AlignItems(ui.Center).Gap(10)
+	if row.Route != "" {
+		item.Cursor(ui.CursorPointer)
+		if item.Hovered() {
+			item.Background(white.Alpha(0.08))
+		}
+	}
+	var openClicked bool
+	item.Children(func() {
 		ui.Box(c).Size(8, 8).Radius(4).Background(islandTone(row.Kind)).Shrink(0)
 		ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
 			ui.Text(c, row.Title).FontSize(12.5).Bold().TextColor(white).SingleLine()
@@ -826,20 +839,21 @@ func (h *islandHost) rosterRow(c *ui.Context, row islandRow, white, muted ui.Col
 			open := ui.Box(c.Key("island-row-open:" + row.Key)).Height(22).PaddingX(8).Radius(11).Center().Shrink(0).
 				Cursor(ui.CursorPointer).Role(ui.RoleButton).Label("Open " + row.Title).Focusable().KeepFocus()
 			tone := muted
-			if open.Hovered() {
+			if open.Hovered() || item.Hovered() {
 				open.Background(white.Alpha(0.14))
 				tone = white
 			}
 			open.Children(func() { ui.Text(c, "Open").FontSize(11.5).TextColor(tone) })
-			if open.Clicked() {
-				route := row.Route
-				h.later(func() {
-					h.s.applyOnWindow(func() { h.s.routeAgentNotification(route) })
-					h.closeRoster()
-				})
-			}
+			openClicked = open.Clicked()
 		}
 	})
+	if row.Route != "" && (item.Clicked() || openClicked) {
+		route := row.Route
+		h.later(func() {
+			h.s.applyOnWindow(func() { h.s.routeAgentNotification(route) })
+			h.closeRoster()
+		})
+	}
 	if row.Ask == nil {
 		return
 	}
