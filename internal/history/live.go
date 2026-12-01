@@ -216,7 +216,7 @@ type LiveDecoder struct {
 	partial    []byte
 	snapshot   []TranscriptMessage
 	fallback   bool
-	pendingKey string
+	pending    *TranscriptMessage
 	hydrated   bool
 	reset      bool
 }
@@ -326,7 +326,7 @@ func (d *LiveDecoder) Reset() {
 	d.partial = nil
 	d.snapshot = nil
 	d.fallback = false
-	d.pendingKey = ""
+	d.pending = nil
 	d.hydrated = false
 	d.reset = true
 }
@@ -434,12 +434,13 @@ func (d *LiveDecoder) diff() LiveSync {
 	}
 	d.snapshot = messages
 	pending := d.pendingTail()
-	pendingKey := ""
+	var pendingCopy *TranscriptMessage
 	if pending != nil {
-		pendingKey = fmt.Sprintf("%d\x00%s", pending.Seq, pending.Text)
+		copied := deepCopyMessages([]TranscriptMessage{*pending})[0]
+		pendingCopy = &copied
 	}
-	sync.PendingChanged = pendingKey != d.pendingKey
-	d.pendingKey = pendingKey
+	sync.PendingChanged = !transcriptMessagePtrEqual(d.pending, pendingCopy)
+	d.pending = pendingCopy
 	sync.Pending = pending
 	return sync
 }
@@ -483,19 +484,34 @@ func diffMessages(old, new []TranscriptMessage) (appended, changed []IndexedMess
 	return appended, changed
 }
 
+func transcriptMessagePtrEqual(a, b *TranscriptMessage) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return transcriptMessageEqual(*a, *b)
+}
+
 func transcriptMessageEqual(a, b TranscriptMessage) bool {
 	if a.Seq != b.Seq || a.Role != b.Role || a.Kind != b.Kind ||
-		a.Text != b.Text || a.Truncated != b.Truncated {
+		a.Text != b.Text || a.Truncated != b.Truncated || a.Stopped != b.Stopped {
 		return false
 	}
 	if !stringPtrEqual(a.Thinking, b.Thinking) || !stringPtrEqual(a.Model, b.Model) {
 		return false
 	}
-	if !int64PtrEqual(a.Timestamp, b.Timestamp) {
+	if !int64PtrEqual(a.Timestamp, b.Timestamp) || !int64PtrEqual(a.ContextTokens, b.ContextTokens) {
 		return false
 	}
 	if len(a.Parts) != len(b.Parts) {
 		return false
+	}
+	for i := range a.Parts {
+		if a.Parts[i].Kind != b.Parts[i].Kind ||
+			a.Parts[i].Text != b.Parts[i].Text ||
+			a.Parts[i].Tool != b.Parts[i].Tool ||
+			!int64PtrEqual(a.Parts[i].Timestamp, b.Parts[i].Timestamp) {
+			return false
+		}
 	}
 	if len(a.ToolCalls) != len(b.ToolCalls) {
 		return false
@@ -512,7 +528,7 @@ func toolCallEqual(a, b ToolCall) bool {
 	if a.ID != b.ID || a.Name != b.Name || a.InputPreview != b.InputPreview || a.IsError != b.IsError {
 		return false
 	}
-	if !stringPtrEqual(a.Input, b.Input) || !stringPtrEqual(a.Output, b.Output) || !stringPtrEqual(a.SidechainRef, b.SidechainRef) {
+	if !stringPtrEqual(a.Input, b.Input) || !stringPtrEqual(a.Output, b.Output) || !stringPtrEqual(a.SidechainRef, b.SidechainRef) || !stringPtrEqual(a.Details, b.Details) {
 		return false
 	}
 	return true
