@@ -77,6 +77,8 @@ function useFeedback(selected: string, query: string) {
   const fails = useRef(0);
   const [retryAt, setRetryAt] = useState(0);
   const rearm = useRef<() => void>(() => {});
+  const refreshTimer = useRef(0);
+  const mounted = useRef(true);
   const noteResult = (ok: boolean) => {
     const was = fails.current;
     fails.current = ok ? 0 : Math.min(was + 1, 99);
@@ -104,8 +106,12 @@ function useFeedback(selected: string, query: string) {
         setError("");
         // The phone shows its saved copy while the first read of an open is still on its way: read again at once
         // (that read joins the one in flight) instead of waiting for the next beat.
-        if (v.refreshing) window.setTimeout(pull, 300);
-        else noteResult(!v.stale);
+        if (v.refreshing) {
+          window.clearTimeout(refreshTimer.current);
+          if (mounted.current) refreshTimer.current = window.setTimeout(pull, 300);
+        } else {
+          noteResult(!v.stale);
+        }
         // Answers the Host refused since the last read (reported once by the phone), and the work of Asks that are over.
         if (v.unsent?.length) setError(v.unsent.map((u) => `Queued answer not sent: ${msg(new Error(u.reason))}`).join("\n"));
         if (v.detail && !v.stale && forgetClosed(work, v.detail.asks?.flatMap((a) => (a ? [a] : [])) ?? [])) saveDrafts();
@@ -128,6 +134,7 @@ function useFeedback(selected: string, query: string) {
     rearm.current();
   }, [pull]);
   useEffect(() => {
+    mounted.current = true;
     pull();
     let timer = 0;
     // A read still on its way is given a moment (a slow answer is not a failed one), then another goes out beside it:
@@ -158,12 +165,15 @@ function useFeedback(selected: string, query: string) {
     document.addEventListener("visibilitychange", show);
     window.addEventListener("online", show);
     return () => {
+      mounted.current = false;
+      window.clearTimeout(refreshTimer.current);
+      refreshTimer.current = 0;
       window.clearTimeout(timer);
       rearm.current = () => {};
       document.removeEventListener("visibilitychange", show);
       window.removeEventListener("online", show);
     };
-  }, [pull, query]);
+  }, [pull, selected, query]);
   useEffect(() => {
     if (view?.theme) document.documentElement.dataset.theme = view.theme;
   }, [view?.theme]);
