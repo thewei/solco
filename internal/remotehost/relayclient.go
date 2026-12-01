@@ -186,10 +186,39 @@ type relayClient struct {
 	runDone chan struct{}
 }
 
+const (
+	relayBridgeQueueSize    = 128
+	relayBridgeWriteTimeout = 10 * time.Second
+)
+
+type bridgeMsg struct {
+	typ  websocket.MessageType
+	data []byte
+}
+
 // relayBridge is one phone WebSocket forwarded onto the loopback bridge.
 type relayBridge struct {
 	conn   *websocket.Conn // the loopback connection into the Host's own handler
 	cancel context.CancelFunc
+	sendCh chan bridgeMsg
+}
+
+func (b *relayBridge) writeLoop(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case msg := <-b.sendCh:
+			wctx, cancel := context.WithTimeout(ctx, relayBridgeWriteTimeout)
+			err := b.conn.Write(wctx, msg.typ, msg.data)
+			cancel()
+			if err != nil {
+				b.cancel()
+				_ = b.conn.CloseNow()
+				return
+			}
+		}
+	}
 }
 
 func newRelayClient(s *Server, cfg RelayConfig, secret string) *relayClient {
@@ -634,10 +663,15 @@ func (c *tunnel) bridgeSocket(connCtx context.Context, f relayFrame) {
 		return
 	}
 	local.SetReadLimit(relayReadLimit)
-	b := &relayBridge{conn: local, cancel: cancel}
+	b := &relayBridge{
+		conn:   local,
+		cancel: cancel,
+		sendCh: make(chan bridgeMsg, relayBridgeQueueSize),
+	}
 	c.mu.Lock()
 	c.bridges[f.ID] = b
 	c.mu.Unlock()
+	go b.writeLoop(ctx)
 	if err := c.send(relayFrame{T: "wopened", ID: f.ID}); err != nil {
 		c.removeBridge(f.ID)
 		_ = local.CloseNow()
@@ -682,15 +716,30 @@ func (c *tunnel) routeToBridge(ctx context.Context, f relayFrame) {
 	if b == nil {
 		return
 	}
+	var msg bridgeMsg
 	switch {
 	case f.S != nil:
-		_ = b.conn.Write(ctx, websocket.MessageText, []byte(*f.S))
+		msg = bridgeMsg{typ: websocket.MessageText, data: []byte(*f.S)}
 	case f.B != "":
 		data, err := base64.StdEncoding.DecodeString(f.B)
 		if err != nil {
 			return
 		}
-		_ = b.conn.Write(ctx, websocket.MessageBinary, data)
+		msg = bridgeMsg{typ: websocket.MessageBinary, data: data}
+	default:
+		return
+	}
+	select {
+	case b.sendCh <- msg:
+	default:
+		// Slow loopback consumer filled the bounded queue: tear down only this
+		// bridge without blocking the tunnel's main read loop.
+		b.cancel()
+		go func() {
+			if b.conn != nil {
+				_ = b.conn.CloseNow()
+			}
+		}()
 	}
 }
 

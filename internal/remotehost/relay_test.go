@@ -1066,3 +1066,37 @@ func TestLoopbackURLValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestRouteToBridgeDropsSlowBridgeWithoutBlocking(t *testing.T) {
+	tun := newTunnel("hostcode123", &http.Client{}, relayChunkSize)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	// Create a bridge whose bounded queue is already full (simulating a stalled consumer).
+	b := &relayBridge{
+		cancel: cancel,
+		sendCh: make(chan bridgeMsg, 1),
+	}
+	b.sendCh <- bridgeMsg{typ: websocket.MessageText, data: []byte("buffered")}
+	tun.mu.Lock()
+	tun.bridges["slow-1"] = b
+	tun.mu.Unlock()
+
+	payload := "overflow"
+	done := make(chan struct{})
+	go func() {
+		tun.routeToBridge(context.Background(), relayFrame{T: "wmsg", ID: "slow-1", S: &payload})
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("routeToBridge blocked on a slow bridge")
+	}
+	select {
+	case <-ctx.Done():
+	case <-time.After(time.Second):
+		t.Fatal("slow bridge was not cancelled on queue overflow")
+	}
+}
