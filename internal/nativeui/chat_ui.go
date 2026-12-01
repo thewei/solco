@@ -317,6 +317,7 @@ func (s *Shell) enqueueChatFollowUp(text string) {
 		return
 	}
 	s.chatDraft = ""
+	s.chatOutcome = ""
 	s.publishChatBridge()
 }
 
