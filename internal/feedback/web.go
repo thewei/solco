@@ -37,10 +37,11 @@ const (
 	webConfigName  = "web.json"
 	defaultWebPort = 3636
 	// 8 refused passwords from one client in 10 minutes lock that client out for 10 minutes.
-	webMaxFails  = 8
-	webFailSpan  = 10 * time.Minute
-	webLockSpan  = 10 * time.Minute
-	webMaxTracks = 4096
+	webMaxFails       = 8
+	webGlobalMaxFails = 64
+	webFailSpan       = 10 * time.Minute
+	webLockSpan       = 10 * time.Minute
+	webMaxTracks      = 4096
 )
 
 // webPageGz is the page, gzipped by `bun run build:web` (5.6 MB single file, 1.7 MB gzipped): every browser takes it
@@ -99,8 +100,9 @@ func webPageFresh(r *http.Request, etag string, mod time.Time) bool {
 
 // WebConfig is web.json: the access password and the public address of the entry (shown in links, never in the page).
 type WebConfig struct {
-	URL      string `json:"url"`
-	Password string `json:"password"`
+	URL            string `json:"url"`
+	Password       string `json:"password"`
+	TrustCFHeaders bool   `json:"trust_cf_headers,omitempty"`
 }
 
 // LoadWebConfig reads dir/web.json. It reports false without a password (the entry stays closed) or on a file that
@@ -193,9 +195,10 @@ var webAllowed = []struct{ method, from, to string }{
 }
 
 type webGuard struct {
-	mu    sync.Mutex
-	now   func() time.Time
-	track map[string]*webTrack
+	mu     sync.Mutex
+	now    func() time.Time
+	track  map[string]*webTrack
+	global webTrack
 }
 
 type webTrack struct {
@@ -208,23 +211,52 @@ type webTrack struct {
 func (g *webGuard) locked(ip string) time.Duration {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if t := g.track[ip]; t != nil && g.now().Before(t.until) {
-		return t.until.Sub(g.now())
+	now := g.now()
+	var wait time.Duration
+	if now.Before(g.global.until) {
+		wait = g.global.until.Sub(now)
 	}
-	return 0
+	if t := g.track[ip]; t != nil && now.Before(t.until) {
+		if d := t.until.Sub(now); d > wait {
+			wait = d
+		}
+	}
+	return wait
 }
 
 func (g *webGuard) fail(ip string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.track == nil || len(g.track) >= webMaxTracks {
+	now := g.now()
+	if g.global.first.IsZero() || now.Sub(g.global.first) > webFailSpan {
+		g.global.first = now
+		g.global.fails = 0
+	}
+	if g.global.fails++; g.global.fails >= webGlobalMaxFails {
+		g.global.until = now.Add(webLockSpan)
+		g.global.fails = 0
+		g.global.first = now
+	}
+	if g.track == nil {
 		g.track = map[string]*webTrack{}
 	}
 	t := g.track[ip]
-	now := g.now()
-	if t == nil || now.Sub(t.first) > webFailSpan {
+	if t == nil {
+		if len(g.track) >= webMaxTracks {
+			for k, v := range g.track {
+				if !now.Before(v.until) && now.Sub(v.first) > webFailSpan {
+					delete(g.track, k)
+				}
+			}
+		}
+		if len(g.track) >= webMaxTracks {
+			return
+		}
 		t = &webTrack{first: now}
 		g.track[ip] = t
+	} else if now.Sub(t.first) > webFailSpan {
+		t.first = now
+		t.fails = 0
 	}
 	if t.fails++; t.fails >= webMaxFails {
 		t.until = now.Add(webLockSpan)
@@ -239,16 +271,20 @@ func (g *webGuard) ok(ip string) {
 	delete(g.track, ip)
 }
 
-// clientIP is the caller's address: behind the tunnel (a loopback peer) the CF-Connecting-IP header names the real
-// client; a direct peer is taken at its word.
-func clientIP(r *http.Request) string {
+// clientIP is the caller's address: behind an explicitly trusted Cloudflare
+// tunnel (trustCF && loopback peer) a valid CF-Connecting-IP header names the
+// real client; otherwise the direct peer address is used so loopback callers
+// cannot spoof headers to evade rate limits.
+func clientIP(r *http.Request, trustCF bool) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = r.RemoteAddr
 	}
-	if isLoopbackHost(host) {
+	if trustCF && isLoopbackHost(host) {
 		if v := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); v != "" {
-			return v
+			if parsed := net.ParseIP(v); parsed != nil {
+				return parsed.String()
+			}
 		}
 	}
 	return host
@@ -339,13 +375,13 @@ func newWebHandler(b *Broker, cfg func() (WebConfig, bool), src Source) http.Han
 	}
 
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
-		ip := clientIP(r)
+		c, ok := cfg()
+		ip := clientIP(r, ok && c.TrustCFHeaders)
 		if wait := guard.locked(ip); wait > 0 {
 			w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
 			writeJSON(w, 429, map[string]string{"error": "too many attempts"})
 			return
 		}
-		c, ok := cfg()
 		got, want := sha256.Sum256([]byte(accessToken(r))), sha256.Sum256([]byte(c.Password))
 		if !ok || subtle.ConstantTimeCompare(got[:], want[:]) != 1 {
 			guard.fail(ip)

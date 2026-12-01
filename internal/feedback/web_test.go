@@ -216,7 +216,17 @@ func TestWebClosedWithoutAPasswordRefusesEverything(t *testing.T) {
 }
 
 func TestWebLocksOutAClientThatGuesses(t *testing.T) {
-	r := newWebRig(t)
+	dir := t.TempDir()
+	token, _ := EnsureToken(dir)
+	b := &Broker{Store: NewMemory(), Token: token}
+	loop := httptest.NewServer(NewHandler(b))
+	t.Cleanup(loop.Close)
+	writeEndpoint(t, dir, loop.Listener.Addr().String())
+	writeWeb(t, dir, `{"url":"https://fb.example.com","password":"open-sesame","trust_cf_headers":true}`)
+	client := NewClient(dir)
+	web := httptest.NewServer(newWebHandler(b, func() (WebConfig, bool) { return LoadWebConfig(dir) }, client))
+	t.Cleanup(web.Close)
+	r := &webRig{t: t, b: b, web: web, client: client}
 	guess := func(ip string) int {
 		code, _, _ := r.do("GET", "/api/feedback", "wrong", nil, func(q *http.Request) { q.Header.Set("CF-Connecting-IP", ip) })
 		return code
@@ -235,6 +245,43 @@ func TestWebLocksOutAClientThatGuesses(t *testing.T) {
 	}
 	if code, _, _ := r.do("GET", "/api/feedback", "open-sesame", nil, func(q *http.Request) { q.Header.Set("CF-Connecting-IP", "198.51.100.7") }); code != 200 {
 		t.Fatalf("another client is unaffected: %d", code)
+	}
+}
+
+func TestWebIgnoresSpoofedCFHeaderByDefault(t *testing.T) {
+	r := newWebRig(t)
+	for i := 0; i < webMaxFails; i++ {
+		spoofed := "203.0.113." + strconv.Itoa(i+1)
+		code, _, _ := r.do("GET", "/api/feedback", "wrong", nil, func(q *http.Request) { q.Header.Set("CF-Connecting-IP", spoofed) })
+		if code != 401 {
+			t.Fatalf("guess %d: %d", i, code)
+		}
+	}
+	// Spoofing yet another CF-Connecting-IP must still be locked out on the loopback peer.
+	code, _, _ := r.do("GET", "/api/feedback", "open-sesame", nil, func(q *http.Request) { q.Header.Set("CF-Connecting-IP", "198.51.100.99") })
+	if code != 429 {
+		t.Fatalf("expected 429 when CF-Connecting-IP is not trusted, got %d", code)
+	}
+}
+
+func TestWebGuardTableFullPreservesLocksAndTripsGlobalLimit(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	g := &webGuard{now: func() time.Time { return now }}
+	for i := 0; i < webMaxFails; i++ {
+		g.fail("attacker")
+	}
+	if g.locked("attacker") == 0 {
+		t.Fatal("attacker should be locked")
+	}
+	// Flood past webMaxTracks with distinct IPs.
+	for i := 0; i < webMaxTracks+100; i++ {
+		g.fail("flood-" + strconv.Itoa(i))
+	}
+	if g.locked("attacker") == 0 {
+		t.Fatal("existing lock was wiped when track map filled")
+	}
+	if g.locked("brand-new-ip") == 0 {
+		t.Fatal("global failure limit did not trigger under distributed flood")
 	}
 }
 
