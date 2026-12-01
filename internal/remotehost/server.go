@@ -208,6 +208,7 @@ type Server struct {
 	asks           map[string]*askCursor             // instance\x00pane → Question state
 	trees          map[string]*treeState
 	seen           map[string]map[string]time.Time // instance → agent terminal → when this Host first saw it (tree_seen.go)
+	working        map[string]map[string]time.Time // instance → agent terminal → when its current working run started (tree_seen.go)
 	peeks          peekCache
 	history        historyCache
 	paneWatch      time.Duration                    // how often an open terminal re-checks its pane size; 0 = defaultPaneWatch (tests shorten it)
@@ -264,7 +265,7 @@ func New(opts Options) (*Server, error) {
 		opts: opts, devices: devices, pairing: NewPairing(opts.Now),
 		push:  push,
 		conns: map[string]map[*liveConn]struct{}{}, terminals: map[string]int{}, trees: map[string]*treeState{},
-		seen: map[string]map[string]time.Time{}, poke: make(chan struct{}),
+		seen: map[string]map[string]time.Time{}, working: map[string]map[string]time.Time{}, poke: make(chan struct{}),
 	}
 	devices.OnRevoke(s.closeDevice)
 	devices.OnRevokeKey(s.disconnectKey)
@@ -1133,7 +1134,8 @@ func (s *Server) currentTree(instance string) (Tree, error) {
 	if s.opts.AgentFacts != nil {
 		facts = s.opts.AgentFacts(instance)
 	}
-	tree := buildTree(instance, p, facts, s.stampAgents(instance, p))
+	seen, working := s.stampAgents(instance, p)
+	tree := buildTree(instance, p, facts, seen, working)
 	h := tree.hash()
 	s.mu.Lock()
 	st := s.trees[instance]

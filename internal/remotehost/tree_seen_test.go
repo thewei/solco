@@ -91,3 +91,49 @@ func TestTreeStampsWhenTheHostFirstSawAnAgent(t *testing.T) {
 		t.Fatalf("a new agent in term_b must stamp afresh: %v", got)
 	}
 }
+
+func TestTreeStampsWorkingSinceAndResetsWhenIdle(t *testing.T) {
+	h := newHarness(t)
+	now := time.UnixMilli(1_785_546_000_000)
+	h.srv.opts.Now = func() time.Time { return now }
+	read := func() Tree {
+		t.Helper()
+		tree, err := h.srv.currentTree("default")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tree
+	}
+	workingAt := func(tree Tree) (int64, int64) {
+		panes := tree.Workspaces[0].Tabs[0].Panes
+		return panes[0].Agent.WorkingSinceMs, panes[1].Agent.WorkingSinceMs
+	}
+
+	h.back.set(titledProjection()) // term_a working, term_b idle
+	t0 := now.UnixMilli()
+	first := read()
+	if wa, wb := workingAt(first); wa != t0 || wb != 0 {
+		t.Fatalf("initial workingSince = (%d, %d), want (%d, 0)", wa, wb, t0)
+	}
+
+	// Time advances while term_a keeps working: WorkingSinceMs stays pinned to t0.
+	now = now.Add(4 * time.Minute)
+	second := read()
+	if wa, wb := workingAt(second); wa != t0 || wb != 0 || second.Revision != first.Revision {
+		t.Fatalf("while still working = (%d, %d) rev %d→%d, want (%d, 0)", wa, wb, first.Revision, second.Revision, t0)
+	}
+
+	// term_a becomes idle: WorkingSinceMs clears; a later working run stamps afresh.
+	idleProj := titledProjection()
+	idleProj.Panes[0].AgentStatus = "idle"
+	h.back.set(idleProj)
+	if wa, _ := workingAt(read()); wa != 0 {
+		t.Fatalf("idle must clear workingSinceMs, got %d", wa)
+	}
+
+	now = now.Add(2 * time.Minute)
+	h.back.set(titledProjection())
+	if wa, _ := workingAt(read()); wa != now.UnixMilli() {
+		t.Fatalf("new working run must stamp afresh: got %d, want %d", wa, now.UnixMilli())
+	}
+}

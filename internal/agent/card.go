@@ -35,6 +35,10 @@ type AgentCardModel struct {
 	// modification time. Zero when unknown. Presentation only — the sidebar
 	// shows it as a short "3m" tag.
 	LastActive time.Time
+	// WorkingSince is when the Agent entered its current PhaseWorking run;
+	// zero when not working. Preserved across repeated reconciles while the
+	// agent keeps working so elapsed working durations age accurately.
+	WorkingSince time.Time
 	// Subagents are the agents this one spawned (Claude Code only, read from
 	// its session files); the sidebar nests them under the card.
 	Subagents []history.Subagent

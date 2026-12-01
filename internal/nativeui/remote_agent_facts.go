@@ -39,7 +39,12 @@ func (s *Shell) publishRemoteAgentFacts() {
 		if agent.IsGeneratedAgentName(title, string(card.Provider)) {
 			title = ""
 		}
-		facts[card.Key.TerminalID] = remotehost.AgentFact{Title: title, LastActive: card.LastActive, Background: s.remoteBackground(card, time.Now())}
+		facts[card.Key.TerminalID] = remotehost.AgentFact{
+			Title:        title,
+			LastActive:   card.LastActive,
+			WorkingSince: card.WorkingSince,
+			Background:   s.remoteBackground(card, time.Now()),
+		}
 	}
 	s.remoteFacts.mu.Lock()
 	changed := s.remoteFacts.instance != s.activeInstance || !reflect.DeepEqual(s.remoteFacts.byTerminal, facts)

@@ -31,6 +31,9 @@ type workbenchState struct {
 	// change phase; the sidebar's time tag takes the later of it and the
 	// session file's modification time (Shell.agentSessionMod).
 	lastActive map[agent.AgentKey]time.Time
+	// workingSince records when each currently working Agent entered
+	// PhaseWorking; cleared as soon as it leaves PhaseWorking.
+	workingSince map[agent.AgentKey]time.Time
 
 	// Header popover Agents chip filter (2026-10-31): filterAll lists every
 	// status group; otherwise filter is a quickPanel group index
@@ -70,6 +73,9 @@ func (s *Shell) reconcileWorkbench() {
 	if s.workbench.lastActive == nil {
 		s.workbench.lastActive = make(map[agent.AgentKey]time.Time)
 	}
+	if s.workbench.workingSince == nil {
+		s.workbench.workingSince = make(map[agent.AgentKey]time.Time)
+	}
 
 	projectName := make(map[string]string, len(s.projection.Projects))
 	for _, project := range s.projection.Projects {
@@ -93,6 +99,11 @@ func (s *Shell) reconcileWorkbench() {
 		s.workbench.previous[key] = phase
 		if phase == agent.PhaseWorking {
 			s.workbench.recentWorking[key] = now.Add(agent.WorkingHysteresis)
+			if s.workbench.workingSince[key].IsZero() {
+				s.workbench.workingSince[key] = now
+			}
+		} else {
+			delete(s.workbench.workingSince, key)
 		}
 		if phase == agent.PhaseWorking || (transition != agent.TransitionNone && transition != agent.TransitionFirstObservation) {
 			s.workbench.lastActive[key] = now
@@ -125,6 +136,7 @@ func (s *Shell) reconcileWorkbench() {
 		})
 		card.ActiveUntil = s.workbench.recentWorking[key]
 		card.LastActive = s.workbench.lastActive[key]
+		card.WorkingSince = s.workbench.workingSince[key]
 		card.Subagents = s.agentSubagents[key]
 		if mod := s.agentSessionMod[key]; mod.After(card.LastActive) {
 			card.LastActive = mod
@@ -137,6 +149,7 @@ func (s *Shell) reconcileWorkbench() {
 		if !live[key] {
 			delete(s.workbench.recentWorking, key)
 			delete(s.workbench.lastActive, key)
+			delete(s.workbench.workingSince, key)
 		}
 	}
 	s.workbench.directory.Replace(cards)

@@ -24,6 +24,7 @@
                 "title": "Fix the parser",
                 "lastActiveMs": 1785546001000,
                 "firstSeenMs": 1785546002000,
+                "workingSinceMs": 1785545760000,
                 "background": [
                   {
                     "kind": "subagent",

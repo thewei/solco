@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/thewei/solco/internal/agent"
 	"github.com/thewei/solco/internal/herdr"
 	"github.com/thewei/solco/internal/history"
 )
@@ -56,10 +57,13 @@ type TreeAgent struct {
 	// desktop's last-worked time (Unix ms), absent while unknown. FirstSeenMs
 	// is when this Host first saw the terminal running an agent (Unix ms; kept
 	// in memory, so a Host restart counts again): the only clock of a chat that
-	// never ran a turn and so has no LastActiveMs (2026-11-07).
-	Title        string `json:"title,omitempty"`
-	LastActiveMs int64  `json:"lastActiveMs,omitempty"`
-	FirstSeenMs  int64  `json:"firstSeenMs,omitempty"`
+	// never ran a turn and so has no LastActiveMs (2026-11-07). WorkingSinceMs
+	// is when the current working run began (Unix ms), only set while the agent
+	// is working so clients can compute elapsed duration without resetting to <1m.
+	Title          string `json:"title,omitempty"`
+	LastActiveMs   int64  `json:"lastActiveMs,omitempty"`
+	FirstSeenMs    int64  `json:"firstSeenMs,omitempty"`
+	WorkingSinceMs int64  `json:"workingSinceMs,omitempty"`
 	// Background is what runs beside the agent: the sub-agents it spawned and
 	// the service its pane serves, one list (2026-11-02, designs/mobile-projection).
 	Background []TreeBackground `json:"background,omitempty"`
@@ -82,17 +86,21 @@ type TreeBackground struct {
 // terminal ID. The Host never re-derives a title: it forwards what the desktop
 // already worked out (nil for a Herdr session the desktop is not showing).
 type AgentFact struct {
-	Title      string
-	LastActive time.Time
-	Background []TreeBackground
+	Title        string
+	LastActive   time.Time
+	WorkingSince time.Time
+	Background   []TreeBackground
 }
 
 // BuildTree maps a Herdr projection to the wire tree, keeping Herdr's order.
 // Revision is left 0: the server assigns it when the content changes.
-func BuildTree(instance string, p herdr.Projection) Tree { return buildTree(instance, p, nil, nil) }
+func BuildTree(instance string, p herdr.Projection) Tree {
+	return buildTree(instance, p, nil, nil, nil)
+}
 
-// buildTree maps the projection; facts are the desktop's, seen is when this Host first saw each agent terminal.
-func buildTree(instance string, p herdr.Projection, facts map[string]AgentFact, seen map[string]time.Time) Tree {
+// buildTree maps the projection; facts are the desktop's, seen is when this Host first saw each agent terminal,
+// and working is when this Host first observed each currently working terminal enter working.
+func buildTree(instance string, p herdr.Projection, facts map[string]AgentFact, seen, working map[string]time.Time) Tree {
 	tree := Tree{Instance: instance, Workspaces: []TreeWorkspace{}}
 	tabsByProject := map[string][]herdr.Tab{}
 	for _, t := range p.Tabs {
@@ -116,6 +124,13 @@ func buildTree(instance string, p herdr.Projection, facts map[string]AgentFact, 
 					}
 					if at, ok := seen[pane.TerminalID]; ok {
 						tp.Agent.FirstSeenMs = at.UnixMilli()
+					}
+					if agent.ParseRuntimePhase(pane.AgentStatus, false) == agent.PhaseWorking {
+						if !fact.WorkingSince.IsZero() {
+							tp.Agent.WorkingSinceMs = fact.WorkingSince.UnixMilli()
+						} else if at, ok := working[pane.TerminalID]; ok {
+							tp.Agent.WorkingSinceMs = at.UnixMilli()
+						}
 					}
 					tp.Agent.Background = fact.Background
 				}
