@@ -653,15 +653,19 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
   };
 
   const answerInteraction = async (id: string, option: string) => {
+    if (answering) return;
     if (isFreeTextOption(option)) {
       setTextPrompt({ id, option });
       setTextAnswer("");
       return;
     }
+    setAnswering(true);
     try {
       setState(await chat.answerInteraction(id, option));
     } catch {
       refresh(); // lost a CAS race or the prompt moved on: re-read
+    } finally {
+      setAnswering(false);
     }
   };
 
@@ -1637,13 +1641,14 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
               />
             ) : null}
             {state?.interactions?.length ? (
-              state.interactions.map((interaction) => (
+              state.interactions.map((interaction, index) => (
                 <QuestionDock
                   key={interaction.id}
                   interaction={interaction}
                   textPrompt={textPrompt}
                   textAnswer={textAnswer}
                   answering={answering}
+                  shortcutsActive={index === 0}
                   composing={composingRef}
                   onPick={(option) => void answerInteraction(interaction.id, option)}
                   onPickMany={(options) => void answerMany(interaction.id, options)}

@@ -140,6 +140,8 @@ export interface QuestionDockProps {
   textPrompt: { id: string; option: string } | null;
   textAnswer: string;
   answering: boolean;
+  /** Only the primary active card binds global 1-9 keyboard shortcuts. */
+  shortcutsActive?: boolean;
   composing: React.MutableRefObject<boolean>;
   onPick: (option: string) => void;
   /** Multi-select questions submit every ticked row together. */
@@ -174,8 +176,9 @@ export function QuestionDock(props: QuestionDockProps) {
 
   // 1-9 pick the matching row (tick it, for a multi-select) while focus is not in a text field.
   const { onPick } = props;
+  const shortcutsActive = props.shortcutsActive !== false;
   useEffect(() => {
-    if (typing) return;
+    if (typing || answering || !shortcutsActive) return;
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       if (target && /^(input|textarea)$/i.test(target.tagName)) return;
@@ -183,13 +186,17 @@ export function QuestionDock(props: QuestionDockProps) {
       const index = Number(event.key) - 1;
       if (Number.isInteger(index) && index >= 0 && index < options.length) {
         event.preventDefault();
-        if (multi) setTicked((current) => (current.includes(options[index]) ? current.filter((o) => o !== options[index]) : [...current, options[index]]));
-        else onPick(options[index]);
+        const picked = options[index];
+        if (multi && !isFreeTextOption(picked)) {
+          setTicked((current) => (current.includes(picked) ? current.filter((o) => o !== picked) : [...current, picked]));
+        } else {
+          onPick(picked);
+        }
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [typing, options, onPick, multi]);
+  }, [typing, answering, shortcutsActive, options, onPick, multi]);
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (composing.current || event.nativeEvent.isComposing) return;
@@ -247,12 +254,13 @@ export function QuestionDock(props: QuestionDockProps) {
               <button
                 key={option}
                 type="button"
-                className={`opt${free ? " free" : ""}${multi && ticked.includes(option) ? " on" : ""}`}
-                role={multi ? "checkbox" : undefined}
-                aria-checked={multi ? ticked.includes(option) : undefined}
-                onClick={() => (multi ? toggle(option) : onPick(option))}
+                className={`opt${free ? " free" : ""}${multi && !free && ticked.includes(option) ? " on" : ""}`}
+                role={multi && !free ? "checkbox" : undefined}
+                aria-checked={multi && !free ? ticked.includes(option) : undefined}
+                disabled={answering}
+                onClick={() => (multi && !free ? toggle(option) : onPick(option))}
               >
-                {multi ? <span className="box" aria-hidden>{ticked.includes(option) ? <Icon name="check" size={12} stroke={2.6} /> : null}</span> : <kbd>{index + 1}</kbd>}
+                {multi && !free ? <span className="box" aria-hidden>{ticked.includes(option) ? <Icon name="check" size={12} stroke={2.6} /> : null}</span> : <kbd>{index + 1}</kbd>}
                 <span className="otx">
                   <span className="olabel">{option}</span>
                   {description ? <span className="odesc">{inlineCode(description)}</span> : null}
