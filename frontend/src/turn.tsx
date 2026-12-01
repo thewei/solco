@@ -6,6 +6,7 @@ import type { ChatChange, ChatStep, ChatTurn } from "./mygo";
 import { Icon, type IconName } from "./icons";
 import { WorkingLine } from "./dock";
 import { SubagentBlock, SubagentContext } from "./subagents";
+import { copyText } from "./clipboard";
 import "./markdown.css";
 
 /**
@@ -504,7 +505,8 @@ function Foot({
 }) {
   const [copied, setCopied] = useState("");
   const copy = (value: string, kind: string) => {
-    void navigator.clipboard.writeText(value).then(() => {
+    void copyText(value).then((ok) => {
+      if (!ok) return;
       setCopied(kind);
       window.setTimeout(() => setCopied(""), 1500);
     });
@@ -825,7 +827,8 @@ function CodeBlock({ children, ...rest }: React.HTMLAttributes<HTMLPreElement>) 
   const folded = foldable && !expanded;
   const copy = () => {
     if (source === "") return;
-    void navigator.clipboard.writeText(source).then(() => {
+    void copyText(source).then((ok) => {
+      if (!ok) return;
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1500);
     });

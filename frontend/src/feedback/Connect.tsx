@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Icon } from "../icons";
+import { copyText } from "../clipboard";
 import { mcpText, TABS, type Kind } from "./connect-text";
 
 /**
@@ -23,7 +24,8 @@ export function ConnectDialog({ bin, onClose }: { bin: string; onClose: () => vo
   }, [onClose]);
 
   const copy = () => {
-    void navigator.clipboard?.writeText(text).then(() => {
+    void copyText(text).then((ok) => {
+      if (!ok) return;
       setCopied(kind);
       window.setTimeout(() => setCopied((c) => (c === kind ? "" : c)), 1600);
     });

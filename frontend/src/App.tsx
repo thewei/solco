@@ -1206,49 +1206,49 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
   // Page-level chat keys (listed in Help ▸ Keyboard Shortcuts): ⌘. stops the
   // running turn, ⇧⌘M starts/finishes dictation, ⌘↑/⌘↓ walk the sent prompts
   // (only while the box is empty, where the caret keys have nothing to move).
+  const pageKeyRef = useRef<(event: KeyboardEvent) => void>(() => {});
+  pageKeyRef.current = (event: KeyboardEvent) => {
+    if (event.isComposing || readOnly || !event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === "." && !event.shiftKey) {
+      if (working) {
+        event.preventDefault();
+        void stop();
+      }
+      return;
+    }
+    if (event.shiftKey && event.key.toLowerCase() === "m") {
+      event.preventDefault();
+      if (recording) stopDictation();
+      else if (!transcribing) void startDictation();
+      return;
+    }
+    if (!event.shiftKey && (event.key === "ArrowUp" || event.key === "ArrowDown") && draft === "" && !voiceBusy) {
+      const log = logRef.current;
+      const prompts = turns.flatMap((turn, index) => (turn.user ? [index] : []));
+      if (!log || prompts.length === 0) return;
+      event.preventDefault();
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      // ↑ lands on the nearest prompt above the viewport's top edge, ↓ on the
+      // nearest below it; past the last one ↓ is "back to the latest".
+      const offsets = prompts.map((index) => (list.top(index) ?? 0) - log.scrollTop);
+      const above = offsets.map((offset) => offset < -8).lastIndexOf(true);
+      const below = offsets.findIndex((offset) => offset > 8);
+      const at = event.key === "ArrowUp" ? above : below;
+      if (at < 0 && event.key === "ArrowUp") {
+        log.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
+      } else if (at < 0) {
+        jumpToLatest();
+      } else {
+        stickToBottom.current = false;
+        list.scrollTo(prompts[at], !reduced);
+      }
+    }
+  };
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.isComposing || readOnly || !event.metaKey || event.ctrlKey || event.altKey) return;
-      if (event.key === "." && !event.shiftKey) {
-        if (working) {
-          event.preventDefault();
-          void stop();
-        }
-        return;
-      }
-      if (event.shiftKey && event.key.toLowerCase() === "m") {
-        event.preventDefault();
-        if (recording) stopDictation();
-        else if (!transcribing) void startDictation();
-        return;
-      }
-      if (!event.shiftKey && (event.key === "ArrowUp" || event.key === "ArrowDown") && draft === "" && !voiceBusy) {
-        const log = logRef.current;
-        const prompts = turns.flatMap((turn, index) => (turn.user ? [index] : []));
-        if (!log || prompts.length === 0) return;
-        event.preventDefault();
-        const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-        // ↑ lands on the nearest prompt above the viewport's top edge, ↓ on the
-        // nearest below it; past the last one ↓ is "back to the latest".
-        const offsets = prompts.map((index) => (list.top(index) ?? 0) - log.scrollTop);
-        const above = offsets.map((offset) => offset < -8).lastIndexOf(true);
-        const below = offsets.findIndex((offset) => offset > 8);
-        const at = event.key === "ArrowUp" ? above : below;
-        if (at < 0 && event.key === "ArrowUp") {
-          log.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
-        } else if (at < 0) {
-          jumpToLatest();
-        } else {
-          stickToBottom.current = false;
-          list.scrollTo(prompts[at], !reduced);
-        }
-      }
-    };
+    const onKey = (event: KeyboardEvent) => pageKeyRef.current(event);
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-    // handlers read current state through the render closure
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  });
+  }, []);
 
   // ⌘F opens the find bar (any session, read-only included); Esc closes it.
   const openFind = useCallback(() => {
