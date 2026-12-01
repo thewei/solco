@@ -47,6 +47,7 @@ export function ContextPicker(props: {
     };
   }, []);
   const seq = useRef(0);
+  const composingRef = useRef(false);
 
   useEffect(() => {
     const mine = ++seq.current;
@@ -64,7 +65,10 @@ export function ContextPicker(props: {
           onError(e instanceof Error ? e.message : String(e));
         });
     }, query ? 150 : 0);
-    return () => window.clearTimeout(timer);
+    return () => {
+      seq.current++;
+      window.clearTimeout(timer);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [threadId, kind, query]);
 
@@ -82,7 +86,10 @@ export function ContextPicker(props: {
             placeholder={kind === "skills" ? "Search skills" : "Search files and folders"}
             aria-label="Search"
             onChange={(e) => setQuery(e.target.value)}
+            onCompositionStart={() => (composingRef.current = true)}
+            onCompositionEnd={() => (composingRef.current = false)}
             onKeyDown={(e) => {
+              if (composingRef.current || e.nativeEvent.isComposing) return;
               const n = items?.length ?? 0;
               if (e.key === "Escape") {
                 e.stopPropagation();
