@@ -117,7 +117,7 @@ func (l *SessionStarter) Kinds() []SessionKind {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.kinds != nil && l.now().Sub(l.kindsAt) < kindsTTL {
-		return l.kinds
+		return l.enabledKinds(l.kinds)
 	}
 	supported := map[string]bool{}
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)

@@ -45,6 +45,33 @@ func TestKindsFiltersDisabledAgents(t *testing.T) {
 	}
 }
 
+func TestKindsCachedRespectsAgentToggle(t *testing.T) {
+	gate := settings.AgentsSettings{Enabled: map[string]bool{}}
+	service := &LaunchService{registry: agent.NewLaunchRegistry()}
+	service.AttachAgentGate(func() settings.AgentsSettings { return gate })
+	listCalls := 0
+	starter := &SessionStarter{
+		service: service,
+		runtime: func(string) agent.LaunchRuntime { return &fakeAppRuntime{} },
+		listKinds: func(context.Context) ([]string, error) {
+			listCalls++
+			return []string{"claude", "pi", "agy"}, nil
+		},
+		now: time.Now,
+	}
+
+	if got := kindIDs(starter); !equalStrings(got, []string{"terminal", "claude-code", "pi", "antigravity"}) {
+		t.Fatalf("initial kinds: got %v", got)
+	}
+	gate = settings.AgentsSettings{Enabled: map[string]bool{"claude-code": false}}
+	if got := kindIDs(starter); !equalStrings(got, []string{"terminal", "pi", "antigravity"}) {
+		t.Fatalf("cached kinds after toggle off: got %v", got)
+	}
+	if listCalls != 1 {
+		t.Fatalf("listKinds calls = %d, want 1 (cached)", listCalls)
+	}
+}
+
 func TestStartSessionRefusesDisabledAgent(t *testing.T) {
 	gate := settings.AgentsSettings{Enabled: map[string]bool{"claude-code": false}}
 	starter := gateTestStarter(gate)
