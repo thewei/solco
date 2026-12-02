@@ -344,6 +344,17 @@ func (s *Store) ApplyControl(paneID string, event Control) (string, bool) {
 	switch event {
 	case ControlPrompt, ControlProcessExit:
 		p.records.DropTransient()
+		if p.solco == "working" || p.solco == "blocked" {
+			p.solco = ""
+			p.solcoActive = false
+			p.stream = false
+		}
+		if p.herdr == "working" || p.herdr == "blocked" {
+			p.herdr = ""
+		}
+		if p.source != sourceProgram && p.display() == "" {
+			p.restoreFallback()
+		}
 	case ControlReset:
 		p.records.Reset()
 	default:
