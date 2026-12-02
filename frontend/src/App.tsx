@@ -1306,6 +1306,10 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
       return;
     }
     if (!event.shiftKey && (event.key === "ArrowUp" || event.key === "ArrowDown") && draft === "" && !voiceBusy) {
+      const target = event.target as HTMLElement | null;
+      if (target && target !== composerRef.current && (/^(input|textarea)$/i.test(target.tagName) || target.isContentEditable)) {
+        return;
+      }
       const log = logRef.current;
       const prompts = turns.flatMap((turn, index) => (turn.user ? [index] : []));
       if (!log || prompts.length === 0) return;
