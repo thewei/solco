@@ -428,25 +428,30 @@ var (
 // settingsDisclosure renders a collapsible strip matching remote_status.go's
 // Advanced toggle (chevron + label + muted hint) and returns whether open.
 func settingsDisclosure(c *ui.Context, key, label, hint string, open *bool) bool {
+	return settingsDisclosureForced(c, key, label, hint, open, false)
+}
+
+func settingsDisclosureForced(c *ui.Context, key, label, hint string, open *bool, forced bool) bool {
 	t := c.Theme()
 	sp := Spacing()
 	tokens := designTokens(t.Dark)
+	shown := *open || forced
 	strip := ui.ButtonBase(c.Key(key)).FillWidth().Padding(sp.S, sp.XS).Gap(sp.S).AlignItems(ui.Center).
 		Justify(ui.Start).Radius(Radius().Row).FocusRing(false).Label(label)
 	if strip.Hovered() {
 		strip.Background(tokens.PanelHover)
 	}
 	strip.Children(func() {
-		treeChevron(c, true, *open, t.TextMuted)
+		treeChevron(c, true, shown, t.TextMuted)
 		ui.Text(c, label).FontSize(Typography().BodySmall).FontWeight(WeightMedium).TextColor(t.TextMuted)
 		if hint != "" {
 			ui.Text(c, hint).FontSize(Typography().Caption).TextColor(t.TextMuted)
 		}
 	})
-	if strip.Clicked() {
+	if strip.Clicked() && !forced {
 		*open = !*open
 	}
-	return *open
+	return shown
 }
 
 // settingsDiagnostics renders the Runtime & Diagnostics section inside About,

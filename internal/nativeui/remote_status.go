@@ -229,9 +229,6 @@ func (s *Shell) remoteTailscaleOffered() bool {
 // remoteAdvanced is the folded rest, in the spec's order: the built-in connection's state, the optional direct
 // fallbacks (local network, an existing Tailscale address), the relay, the WebRTC path and the diagnostics.
 func (s *Shell) remoteAdvanced(c *ui.Context, srv *remotehost.Server, cfg remotehost.Config) {
-	t := c.Theme()
-	sp := Spacing()
-	tokens := designTokens(t.Dark)
 	saved, _ := remotehost.ParseMode(s.settings.Remote.Mode)
 	lanOn := saved == remotehost.ModeLAN
 	tsOn := s.settings.Remote.TailscaleEnabled
@@ -245,21 +242,7 @@ func (s *Shell) remoteAdvanced(c *ui.Context, srv *remotehost.Server, cfg remote
 		cands := s.remoteCandidates(remotehost.ModeTailscale)
 		forced = len(cands) == 0 || tsAddr == "" || remoteAddressStale(tsAddr, cands)
 	}
-	open := s.remote.advancedOpen || forced
-	strip := ui.ButtonBase(c.Key("remote-advanced")).FillWidth().Padding(sp.S, sp.XS).Gap(sp.S).AlignItems(ui.Center).
-		Justify(ui.Start).Radius(Radius().Row).FocusRing(false).Label("Advanced")
-	if strip.Hovered() {
-		strip.Background(tokens.PanelHover)
-	}
-	strip.Children(func() {
-		treeChevron(c, true, open, t.TextMuted)
-		ui.Text(c, "Advanced").FontSize(Typography().BodySmall).FontWeight(WeightMedium).TextColor(t.TextMuted)
-		ui.Text(c, "fallbacks, relay, diagnostics").FontSize(Typography().Caption).TextColor(t.TextMuted)
-	})
-	if strip.Clicked() && !forced {
-		s.remote.advancedOpen = !s.remote.advancedOpen
-	}
-	if !open {
+	if !settingsDisclosureForced(c, "remote-advanced", "Advanced", "fallbacks, relay, diagnostics", &s.remote.advancedOpen, forced) {
 		return
 	}
 
