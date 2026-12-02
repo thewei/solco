@@ -814,58 +814,39 @@ func (s *Shell) paneCardHeader(c *ui.Context, k *gorexColors, surface *terminalS
 				ui.Text(c, detail).FontSize(Typography().BodySmall).TextColor(k.textMuted).
 					SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 			}
-			// The pane menu trigger sits against the title (2026-10-06 F148,
-			// user request): the terminal surface's right click is a program
-			// event now, so the pane menu needs a visible, always-there home
-			// on the pane itself — same paneOverflowItems builder as the
-			// sidebar rows and the title-bar Actions menu, never a second menu. A
-			// chevron after the title, as a native title pop-up reads.
-			// Always rendered (not hover-gated): a menu anchor that vanishes
-			// when the pointer enters the dropdown would be a trap.
-			more := gorexIconButton(c, k, iconChevronDown, "Pane menu", "Pane menu", false, gorexPaneBtn, 12)
+		})
+		show := focused || hovered
+		ui.Row(c).Gap(1).AlignItems(ui.Center).Shrink(0).Children(func() {
+			// High-frequency pane header controls only (UX-R03): Run, Detail
+			// Return, Chat⇄Terminal (when focused/hovered), always-anchored ⋯
+			// menu (so opening the dropdown on an unfocused pane never loses
+			// its anchor), and lightweight hover-only Close. Split/Zoom live in
+			// ⋯ → Layout ▸.
+			if show {
+				s.paneRunCommandControl(c, k, surface)
+				if surface.paneID == s.selectedPaneID {
+					s.detailReturnButton(c, k, gorexPaneBtn, gorexPaneGlyph)
+				}
+				if s.paneAgent(surface.paneID) != nil {
+					s.surfaceToggle(c, k, WorkspaceSurfaceTerminal, surface.paneID)
+				}
+			}
+			more := gorexIconButton(c, k, iconActions, "Pane menu", "Pane menu", false, gorexPaneBtn, gorexPaneGlyph)
+			if !show {
+				more.Opacity(0.5)
+			}
 			more.Menu(func(m *ui.Menu) {
 				s.terminalPaneMenu(c, m, surface)
 			})
-		})
-		show := focused || hovered
-		ui.Row(c).Gap(1).AlignItems(ui.Center).Shrink(0).
-			Opacity(map[bool]float32{true: 1, false: 0}[show]).Children(func() {
-			if !show {
-				return
-			}
-			// The project command control leads the row: the pane's own
-			// Run/Stop for project-defined commands, before the pane
-			// chrome actions.
-			s.paneRunCommandControl(c, k, surface)
-			if surface.paneID == s.selectedPaneID {
-				// A detail set aside (the card's back button keeps it) is one
-				// click away on the selected pane's card, as the Chat switch is.
-				s.detailReturnButton(c, k, gorexPaneBtn, gorexPaneGlyph)
-			}
-			if s.paneAgent(surface.paneID) != nil {
-				// N19 #7: the single Terminal⇄Chat switch lives here, in the
-				// card header, not in the window header.
-				s.surfaceToggle(c, k, WorkspaceSurfaceTerminal, surface.paneID)
-			}
-			if gorexIconButton(c, k, iconSplit, "Split Right", "Split Right", false, gorexPaneBtn, gorexPaneGlyph).Clicked() {
-				s.selectPane(surface.paneID)
-				s.splitPaneAction(surface.paneID, "right")
-			}
-			if gorexIconButton(c, k, iconSplitDown, "Split Down", "Split Down", false, gorexPaneBtn, gorexPaneGlyph).Clicked() {
-				s.selectPane(surface.paneID)
-				s.splitPaneAction(surface.paneID, "down")
-			}
-			zoomed := s.paneIsZoomed(surface.paneID)
-			zoomLabel := "Zoom"
-			if zoomed {
-				zoomLabel = "Unzoom"
-			}
-			if gorexIconButton(c, k, iconZoom, zoomLabel, zoomLabel, zoomed, gorexPaneBtn, gorexPaneGlyph).Clicked() {
-				s.selectPane(surface.paneID)
-				s.zoomPaneAction(surface.paneID)
-			}
-			if gorexIconButton(c, k, iconClose, "Close Pane", "Close Pane", false, gorexPaneBtn, gorexPaneGlyph).Clicked() {
-				s.closePaneAction(surface.paneID)
+			if hovered {
+				closeBtn := gorexIconButton(c, k, iconClose, "Close Pane", "Close Pane", false, gorexPaneBtn, gorexPaneGlyph)
+				if !closeBtn.Hovered() {
+					closeBtn.Opacity(0.65)
+				}
+				if closeBtn.Clicked() {
+					s.selectPane(surface.paneID)
+					s.closePaneAction(surface.paneID)
+				}
 			}
 		})
 	})

@@ -63,18 +63,17 @@ func splitHeaderTestShell(t *testing.T) (*Shell, *ui.Tester) {
 func TestPaneHeaderButtonsRespondOnUnfocusedPane(t *testing.T) {
 	shell, tt := splitHeaderTestShell(t)
 
-	// p2's card occupies x 600..1196; its header's zoom button sits third
-	// from the right (Close 26, gap 1, Zoom 26) inside the 8pt right pad.
-	// The headless frame loop is real-time driven: under full-suite load a
-	// click can straddle a frame boundary, so push until it lands (the
-	// clickChoice convention from sidebar_split_test.go).
+	// Hovering p2's header reveals its hover-only Close Pane button on the far
+	// right; clicking it selects p2 synchronously before opening confirmation.
 	for attempt := 0; attempt < 5 && shell.selectedPaneID != "p2"; attempt++ {
-		tt.Move(900, 24) // hover the p2 header so the buttons build
+		tt.Move(900, 24) // hover the p2 header so hover controls build
 		tt.Frame()
-		tt.Move(1144, 24) // rest on the zoom button
-		tt.Frame()
-		tt.ClickAt(1144, 24)
-		tt.Frame()
+		if r, ok := tt.Find("Close Pane"); ok {
+			tt.Move(r.X+r.W/2, r.Y+r.H/2)
+			tt.Frame()
+			tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+			tt.Frame()
+		}
 	}
 	if shell.selectedPaneID != "p2" {
 		t.Fatalf("clicking the unfocused pane's header button did not select it: selected=%q", shell.selectedPaneID)
@@ -87,7 +86,7 @@ func TestPaneHeaderButtonsRespondOnUnfocusedPane(t *testing.T) {
 func TestPaneHeaderButtonsRespondWithoutHoverFrame(t *testing.T) {
 	shell, tt := splitHeaderTestShell(t)
 	for attempt := 0; attempt < 5 && shell.selectedPaneID != "p2"; attempt++ {
-		tt.ClickAt(1144, 24)
+		tt.ClickAt(900, 24)
 		tt.Frame()
 	}
 	if shell.selectedPaneID != "p2" {
