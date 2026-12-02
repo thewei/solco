@@ -188,21 +188,25 @@ func TestAgentSwitcherCycleCommitCancel(t *testing.T) {
 		t.Fatalf("MRU list = %d", len(shell.AgentMRUList()))
 	}
 
-	// Cycle forward once, then backwards twice (wrapping).
+	// Opens on index 1 (previous agent) when >=2 cards exist; cycle forward
+	// wraps to 0, then backwards twice wraps to 1 and 0.
+	if shell.workbench.switcherIndex != 1 {
+		t.Fatalf("initial index = %d, want 1", shell.workbench.switcherIndex)
+	}
 	shell.SwitchAgentFromMenu(1)
 	tester.Frame()
+	if shell.workbench.switcherIndex != 0 {
+		t.Fatalf("index = %d, want 0", shell.workbench.switcherIndex)
+	}
+	shell.SwitchAgentFromMenu(-1)
+	tester.Frame()
 	if shell.workbench.switcherIndex != 1 {
-		t.Fatalf("index = %d, want 1", shell.workbench.switcherIndex)
+		t.Fatalf("backwards: index = %d, want 1", shell.workbench.switcherIndex)
 	}
 	shell.SwitchAgentFromMenu(-1)
 	tester.Frame()
 	if shell.workbench.switcherIndex != 0 {
-		t.Fatalf("backwards: index = %d, want 0", shell.workbench.switcherIndex)
-	}
-	shell.SwitchAgentFromMenu(-1)
-	tester.Frame()
-	if shell.workbench.switcherIndex != 1 {
-		t.Fatalf("backwards past the start should wrap: index = %d, want 1", shell.workbench.switcherIndex)
+		t.Fatalf("backwards past the start should wrap: index = %d, want 0", shell.workbench.switcherIndex)
 	}
 
 	// Esc cancels and restores the pre-switcher selection.
@@ -255,9 +259,7 @@ func TestSwitcherEnterCommitsWhileASidebarRowHoldsTheFocus(t *testing.T) {
 	tt.Move(5, 790) // the pointer rests away from the overlay
 	tt.Frame()
 
-	shell.SwitchAgentFromMenu(1) // opens on Scout, the Agent on screen
-	tt.Frame()
-	shell.SwitchAgentFromMenu(1) // → Ranger
+	shell.SwitchAgentFromMenu(1) // opens directly on Ranger (index 1, previous agent)
 	tt.Frame()
 	if !shell.workbench.switcherOpen || shell.workbench.switcherIndex != 1 {
 		t.Fatalf("open=%v index=%d, want the overlay open on its second card", shell.workbench.switcherOpen, shell.workbench.switcherIndex)

@@ -69,20 +69,26 @@ func (s *Shell) settingsProviders(c *ui.Context) {
 	})
 
 	s.ensureLaunchKinds()
-	allKinds := make([]app.SessionKind, 0, len(history.AllAgents))
-	seen := make(map[history.AgentID]bool, len(history.AllAgents))
-	for _, id := range history.AllAgents {
-		seen[id] = true
-		allKinds = append(allKinds, app.SessionKind{ID: string(id), Label: id.DisplayName()})
+	if s.launchKinds == nil {
+		loadingState(c, "Checking…")
+		return
 	}
+	allKinds := make([]app.SessionKind, 0, len(s.launchKinds)+len(s.settings.Agents.Enabled))
+	seen := make(map[history.AgentID]bool, len(s.launchKinds)+len(s.settings.Agents.Enabled))
 	for _, kind := range s.launchKinds {
 		if kind.ID == app.TerminalKind {
 			continue
 		}
 		id := history.AgentID(kind.ID)
-		if !seen[id] {
+		seen[id] = true
+		allKinds = append(allKinds, kind)
+	}
+	// Include agents the user explicitly disabled in Settings so they remain
+	// visible and re-enableable after restart even when filtered out of launchKinds.
+	for _, id := range history.AllAgents {
+		if !seen[id] && !s.agentEnabled(id) {
 			seen[id] = true
-			allKinds = append(allKinds, kind)
+			allKinds = append(allKinds, app.SessionKind{ID: string(id), Label: id.DisplayName()})
 		}
 	}
 	launchable := make(map[history.AgentID]bool, len(allKinds))

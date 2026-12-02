@@ -248,10 +248,11 @@ func TestBuildTransferBriefingBounds(t *testing.T) {
 
 func TestPlanAntigravityIDEUsesContextTransferNotNativeResume(t *testing.T) {
 	ide := ContinuationSource{
-		Agent:       history.AgentAntigravity,
-		ID:          "agy-ide-1",
-		FilePath:    "/home/.gemini/antigravity/brain/agy-ide-1/.system_generated/logs/transcript_full.jsonl",
-		ProjectPath: "/work/demo",
+		Agent:           history.AgentAntigravity,
+		ID:              "agy-ide-1",
+		FilePath:        "/home/.gemini/antigravity/brain/agy-ide-1/.system_generated/logs/transcript_full.jsonl",
+		ProjectPath:     "/work/demo",
+		ResumeSupported: true,
 	}
 	if plan := PlanHistoryContinuation(ide, nil, nil, ""); plan.Strategy != StrategyContextTransfer {
 		t.Fatalf("IDE session strategy = %s, want context-transfer", plan.Strategy)

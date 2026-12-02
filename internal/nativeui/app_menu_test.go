@@ -102,7 +102,7 @@ func TestMenuBarFollowsTheMacConventions(t *testing.T) {
 	// ⌥⌘1–8 select by position, ⌥⌘9 the last.
 	tabMenu := menuNamed(t, menu, "Tab").Submenu
 	for label, want := range map[string]string{
-		"New Tab": "CmdOrCtrl+T", "Close Tab": "CmdOrCtrl+W", "Select Tab 1": "CmdOrCtrl+Alt+1",
+		"New Tab": "CmdOrCtrl+T", "Close Pane / Tab": "CmdOrCtrl+W", "Select Tab 1": "CmdOrCtrl+Alt+1",
 		"Select Tab 8": "CmdOrCtrl+Alt+8", "Last Tab": "CmdOrCtrl+Alt+9",
 	} {
 		if item := menuItemNamed(tabMenu, label); item == nil || item.Accelerator != want {
@@ -455,18 +455,18 @@ func TestWindowMenuCarriesSwitchAgentOnControlTab(t *testing.T) {
 		t.Errorf("the Switch Agent items must be visible and enabled: %+v / %+v", forward, backward)
 	}
 
-	// Choosing the item is what the key does: it opens the overlay, and again it cycles.
+	// Choosing the item is what the key does: it opens on index 1, and again it cycles.
 	forward.Click(forward, nil)
-	if !s.workbench.switcherOpen {
-		t.Fatal("Window ▸ Switch Agent did not open the switcher")
+	if !s.workbench.switcherOpen || s.workbench.switcherIndex != 1 {
+		t.Fatalf("Window ▸ Switch Agent did not open switcher at index 1 (open=%v index=%d)", s.workbench.switcherOpen, s.workbench.switcherIndex)
 	}
 	forward.Click(forward, nil)
-	if s.workbench.switcherIndex != 1 {
-		t.Errorf("the second Switch Agent did not cycle: index=%d, want 1", s.workbench.switcherIndex)
+	if s.workbench.switcherIndex != 0 {
+		t.Errorf("the second Switch Agent did not cycle: index=%d, want 0", s.workbench.switcherIndex)
 	}
 	backward.Click(backward, nil)
-	if s.workbench.switcherIndex != 0 {
-		t.Errorf("Switch Agent Backwards did not step back: index=%d, want 0", s.workbench.switcherIndex)
+	if s.workbench.switcherIndex != 1 {
+		t.Errorf("Switch Agent Backwards did not step back: index=%d, want 1", s.workbench.switcherIndex)
 	}
 
 	// No item of the bar may be hidden with a key: AppKit never fires it.

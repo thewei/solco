@@ -96,8 +96,11 @@ func (s *Shell) chatSurfaceHeader(c *ui.Context, k *gorexColors) {
 				mark = agentMark(provider, dark)
 			}
 			title = fallbackText(s.pendingLaunch.Kind.Label, title)
-			if proj := projectByID(s.projection, s.pendingLaunch.ProjectID); proj != nil && proj.Label != "" {
-				title = title + " · " + proj.Label
+			for i := range s.projection.Projects {
+				if s.projection.Projects[i].ID == s.pendingLaunch.ProjectID && s.projection.Projects[i].Label != "" {
+					title = title + " · " + s.projection.Projects[i].Label
+					break
+				}
 			}
 		} else if p := s.pendingAgentOpen; p != nil && p.PaneID == s.selectedPaneID && p.Kind.ID != "" {
 			if _, hasCard := s.agentCardForPane(p.PaneID); !hasCard {
