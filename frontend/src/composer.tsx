@@ -119,7 +119,7 @@ function useMenuKeys(
       const box = live.current.panelRef?.current;
       if (!box) return;
       const target = event.target as Node | null;
-      if (target && (box.contains(target) || (target instanceof Element && target.closest(".cbtn, .mchip")))) {
+      if (target && (box.contains(target) || (target instanceof Element && target.closest(".ib.add, .modelchip")))) {
         return;
       }
       live.current.onClose();
