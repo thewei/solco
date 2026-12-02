@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 
 	"github.com/egoist/mygo"
@@ -24,6 +25,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/thewei/solco/internal/app"
+	"github.com/thewei/solco/internal/appipc"
 	"github.com/thewei/solco/internal/applog"
 	"github.com/thewei/solco/internal/feedback"
 	"github.com/thewei/solco/internal/history"
@@ -174,6 +176,23 @@ func main() {
 		}
 	})
 
+	mygo.App.OnOpenFile(func(path string) {
+		shell.RouteOpenFile(path)
+		if raiseMain != nil {
+			raiseMain()
+		}
+	})
+
+	ipcCtx, stopIPC := context.WithCancel(context.Background())
+	defer stopIPC()
+	if ipcSrv, err := appipc.Listen(appipc.SocketPath(userDataDir), func(ctx context.Context, req appipc.Request) appipc.Response {
+		return shell.HandleIPC(ctx, req, mygo.App.Version())
+	}); err != nil {
+		slog.Warn("start app ipc failed", "error", err)
+	} else {
+		go ipcSrv.Serve(ipcCtx)
+	}
+
 	var closeOnce sync.Once
 	closeShell := func() { closeOnce.Do(shell.Close) }
 
@@ -239,7 +258,11 @@ func main() {
 		}
 		raiseMain = showMain
 		mygo.App.OnActivate(func(hasVisibleWindows bool) { showMain() })
-		mygo.App.OnSecondInstance(func(args []string, workingDir string) { showMain() })
+		mygo.App.OnSecondInstance(func(args []string, workingDir string) {
+			routeArgs(shell, args, workingDir)
+			showMain()
+		})
+		routeArgs(shell, os.Args[1:], "")
 
 		// macOS status tray (0.7 §17-18) and Dock badge (0.9 P12). Either
 		// binding may fail outside packaged macOS runs; the tray click is
@@ -283,4 +306,19 @@ func mustLogsDir() string {
 		return os.TempDir()
 	}
 	return filepath.Join(userData, "logs")
+}
+
+func routeArgs(shell *nativeui.Shell, args []string, workingDir string) {
+	for _, a := range args {
+		if a == "" || strings.HasPrefix(a, "-") || strings.HasPrefix(a, "solco://") {
+			continue
+		}
+		p := a
+		if !filepath.IsAbs(p) && workingDir != "" {
+			p = filepath.Join(workingDir, p)
+		}
+		if _, err := os.Stat(p); err == nil {
+			shell.RouteOpenFile(p)
+		}
+	}
 }

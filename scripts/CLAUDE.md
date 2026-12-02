@@ -15,6 +15,7 @@
 - `embed-remote-helper.sh`：构建时把远程桌面 Helper 嵌入 App
 - `embed-hostd.sh`：打包应用常驻 Host Helper
 - `build-hostd.sh`：构建通用（arm64+x86_64）常驻 Host Helper
+- `build-cli.sh`：构建通用（arm64+x86_64）`solco` CLI 二进制
 - `build-complete-macos.sh`：本地完整 macOS App+DMG 打包闭环：读取 mygo.config.ts 版本，先构建并嵌入 `resources/darwin/solco-hostd`，再运行 MyGo build，签名校验 App/双架构 Helper/DMG；`--verify-only` 只验收既有产物，不注册 launchd 或替换用户 App；release CI 已有同等 Helper 构建步骤
 - `generate-shepherdr-2.1-test-index.mjs`：生成 Shepherdr 2.1 测试索引
 - `check-shepherdr-2.1-parity.mjs`：检查 parity 决策/测试覆盖

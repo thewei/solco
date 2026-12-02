@@ -4,12 +4,14 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/thewei/solco/internal/diagnostics"
 	"github.com/thewei/solco/internal/herdr"
+	"github.com/thewei/solco/internal/platform"
 	"github.com/thewei/solco/internal/settings"
 )
 
@@ -227,6 +229,51 @@ func (s *Shell) settingsGeneral(c *ui.Context) {
 					return nil
 				})
 			}
+		}),
+	)
+	settingsGroup(c, "System & CLI",
+		row("Command-line tool (solco)", "Installs the `solco` command in /usr/local/bin (or ~/.local/bin) to open folders and manage Solco from any terminal.", func() {
+			st := platform.InspectCLIStatus()
+			ui.Row(c).AlignItems(ui.Center).Gap(Spacing().M).Children(func() {
+				label := "Install CLI"
+				if st.Installed {
+					label = "Reinstall CLI"
+				}
+				if regularButton(c, label).Clicked() {
+					src, err := platform.FindBundledCLI()
+					if err != nil {
+						s.status = err.Error()
+						return
+					}
+					res, err := platform.InstallCLI(src)
+					if err != nil {
+						s.status = err.Error()
+						return
+					}
+					if res.InPath {
+						s.status = fmt.Sprintf("Installed solco CLI at %s", res.InstallPath)
+					} else {
+						s.status = fmt.Sprintf("Installed at %s (add %s to PATH)", res.InstallPath, filepath.Dir(res.InstallPath))
+					}
+				}
+				if st.Installed {
+					ui.Text(c, st.InstallPath).FontSize(Typography().Body).TextColor(t.TextMuted)
+				}
+			})
+		}),
+		row("Default Terminal for scripts", "Sets Solco as the default application for .command and .sh shell scripts.", func() {
+			isDef, _, _ := platform.DefaultTerminalStatus()
+			ui.Row(c).AlignItems(ui.Center).Gap(Spacing().M).Children(func() {
+				if isDef {
+					ui.Text(c, "Solco is Default").FontSize(Typography().Body).TextColor(t.TextMuted)
+				} else if regularButton(c, "Set as Default").Clicked() {
+					if err := platform.SetDefaultTerminal(); err != nil {
+						s.status = err.Error()
+					} else {
+						s.status = "Solco set as default terminal for shell scripts"
+					}
+				}
+			})
 		}),
 	)
 	if settingsDisclosure(c, "general-advanced", "Advanced", "contrast, reading, opacity, window", &s.generalAdvancedOpen) {

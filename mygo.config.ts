@@ -28,6 +28,36 @@ export default {
 
   macos: {
     minimumSystemVersion: "13.0",
-    infoPlist: { NSMicrophoneUsageDescription: "Solco uses the microphone for chat voice dictation." },
+    infoPlist: {
+      NSMicrophoneUsageDescription: "Solco uses the microphone for chat voice dictation.",
+      CFBundleDocumentTypes: [
+        {
+          CFBundleTypeName: "Folder",
+          CFBundleTypeRole: "Viewer",
+          LSHandlerRank: "Alternate",
+          LSItemContentTypes: ["public.folder"],
+        },
+        {
+          CFBundleTypeName: "Terminal Command",
+          CFBundleTypeRole: "Editor",
+          LSHandlerRank: "Alternate",
+          CFBundleTypeExtensions: ["command", "tool"],
+          LSItemContentTypes: ["com.apple.terminal.shell-script"],
+        },
+        {
+          CFBundleTypeName: "Shell Script",
+          CFBundleTypeRole: "Editor",
+          LSHandlerRank: "Alternate",
+          CFBundleTypeExtensions: ["sh", "zsh", "bash"],
+          LSItemContentTypes: ["public.shell-script"],
+        },
+        {
+          CFBundleTypeName: "Unix Executable",
+          CFBundleTypeRole: "Viewer",
+          LSHandlerRank: "Alternate",
+          LSItemContentTypes: ["public.unix-executable"],
+        },
+      ],
+    },
   },
 };

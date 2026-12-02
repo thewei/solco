@@ -12,6 +12,7 @@ cd "$ROOT"
 
 APP="$ROOT/build/darwin-arm64/Solco.app"
 HELPER="$APP/Contents/Resources/solco-hostd"
+CLI="$APP/Contents/Resources/solco"
 VERSION="$(sed -nE 's/^[[:space:]]*version:[[:space:]]*"([^"]+)".*/\1/p' mygo.config.ts | head -n1)"
 if [[ -z "$VERSION" ]]; then
   echo "Cannot determine Solco version from mygo.config.ts" >&2
@@ -35,13 +36,24 @@ verify() {
       return 1
     fi
   done
+  if [[ ! -x "$CLI" ]]; then
+    echo "Missing solco CLI in $APP (use this script without --verify-only)." >&2
+    return 1
+  fi
+  for arch in arm64 x86_64; do
+    if ! lipo -archs "$CLI" | tr ' ' '\n' | grep -qx "$arch"; then
+      echo "solco CLI missing $arch slice" >&2
+      return 1
+    fi
+  done
   if [[ ! -f "$DMG" ]]; then
     echo "Missing Solco DMG: $DMG" >&2
     return 1
   fi
   codesign --verify --deep --strict "$APP"
   "$HELPER" status >/dev/null  # read-only; does not install a service
-  echo "Complete macOS package: PASS (signed App, universal hostd, DMG)"
+  "$CLI" version >/dev/null
+  echo "Complete macOS package: PASS (signed App, universal hostd + solco CLI, DMG)"
 }
 
 if [[ "${1:-}" == "--verify-only" ]]; then
@@ -60,5 +72,6 @@ fi
 # Release CI already does this before MyGo packaging; raw local MyGo builds
 # do not, and silently create an App missing its resident phone Host.
 "$ROOT/scripts/build-hostd.sh" "$ROOT/resources/darwin/solco-hostd" "$VERSION"
+"$ROOT/scripts/build-cli.sh" "$ROOT/resources/darwin/solco" "$VERSION"
 GOTOOLCHAIN=auto go tool mygo build
 verify
