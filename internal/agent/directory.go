@@ -55,7 +55,7 @@ func BucketOf(card AgentCardModel) AgentDirectoryBucket {
 	switch {
 	case card.Attention == OpNeedsAttention || card.RuntimePhase == PhaseBlocked || card.RuntimePhase == PhaseFailed:
 		return BucketNeedsAttention
-	case card.ReviewPending || card.Attention == OpReadyForReview:
+	case card.ReviewPending:
 		return BucketReadyForReview
 	case card.Working():
 		return BucketWorking

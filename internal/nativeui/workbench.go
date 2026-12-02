@@ -348,6 +348,9 @@ func (s *Shell) reconcileWorkbenchMarkersOnly() {
 	// Marker facts render in the floating panel too; it repaints only when
 	// invalidated (it gets no input between user interactions).
 	s.invalidateQuickPanel()
+	s.updateTray()
+	s.updateDockBadge()
+	s.publishRemoteAgentFacts()
 }
 
 // recordAgentVisit maintains the MRU order (0.5 §13): most recent first,
