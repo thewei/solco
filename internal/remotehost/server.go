@@ -699,8 +699,6 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET "+pa+"/assistants/{id}/mcp", s.auth(s.handlePAMCP))
 	mux.Handle("POST "+pa+"/assistants/{id}/mcp/grant", s.auth(s.handlePAMCPGrant))
 	mux.Handle("POST "+pa+"/assistants/{id}/mcp/verify", s.auth(s.handlePAMCPVerify))
-	mux.Handle("GET "+pa+"/goals/{id}/plan", s.auth(s.handlePAGoalPlan))
-	mux.Handle("GET "+pa+"/assistants/{id}/facts", s.auth(s.handlePAFacts))
 	mux.Handle("GET "+pa+"/assistants/{id}/activity", s.auth(s.handlePAActivity))
 	mux.Handle("POST "+pa+"/assistants/{id}/activity/ack", s.auth(s.handlePAActivityAck))
 	mux.Handle("GET "+pa+"/assistants/{id}/activity/notifications", s.auth(s.handlePAActivityNotices))
@@ -714,7 +712,6 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST "+apiPrefix+"/notifications/push/test", s.auth(s.handlePushTest))
 	mux.Handle("GET "+pa+"/assistants/{id}/report", s.auth(s.handlePAReport))
 	mux.Handle("POST "+pa+"/assistants/{id}/report/resolve", s.auth(s.handlePAReportResolve))
-	mux.Handle("GET "+pa+"/assistants/{id}/routines", s.auth(s.handlePARoutines))
 	mux.Handle("GET "+pa+"/assistants/{id}/memory", s.auth(s.handlePAMemory))
 	mux.Handle("POST "+pa+"/assistants/{id}/memory/write", s.auth(s.handlePAMemoryWrite))
 	mux.Handle("GET "+pa+"/assistants/{id}/proactivity", s.auth(s.handlePAProactivity))
@@ -969,8 +966,6 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request, _ Devic
 			capabilities["personalAgentGroups"] = true
 			capabilities["personalAgentGroupArchive"] = true
 			capabilities["personalAgentPersona"] = true
-			capabilities["personalAgentPlans"] = true
-			capabilities["personalAgentRoutines"] = true
 			capabilities["personalAgentMemory"] = true
 			capabilities["personalAgentProactivity"] = true
 			capabilities["personalAgentActivityNotices"] = true

@@ -773,21 +773,9 @@ func TestReconnectReplaysTheRequestIdAndARevokedPhoneIsRefused(t *testing.T) {
 	}
 }
 
-func TestPersonalAgentPlanRoutes(t *testing.T) {
-	h, core := paHarness(t, true)
+func TestPersonalAgentActivityAndReportRoutes(t *testing.T) {
+	h, _ := paHarness(t, true)
 	pbase := "/api/v3/personal-agent"
-	resp := h.get(pbase+"/goals/"+paGoalG+"/plan", h.token, nil)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("plan = %d", resp.StatusCode)
-	}
-	if call := core.lastCall(); !strings.HasPrefix(call, "assistant goal facts "+paGoalG) {
-		t.Fatalf("plan call %q", call)
-	}
-	golden(t, "personal-agent-plan.json", bodyOf(t, h.get(pbase+"/goals/"+paGoalG+"/plan", h.token, nil)))
-	golden(t, "personal-agent-facts.json", bodyOf(t, h.get(pbase+"/assistants/"+paAssistantA+"/facts?limit=20", h.token, nil)))
-	if call := core.lastCall(); !strings.HasPrefix(call, "assistant facts "+paAssistantA+" --limit 20") {
-		t.Fatalf("facts call %q", call)
-	}
 	golden(t, "personal-agent-activity.json", bodyOf(t, h.get(pbase+"/assistants/"+paAssistantA+"/activity?after=0&limit=20", h.token, nil)))
 	_, receipt := h.send("POST", pbase+"/assistants/"+paAssistantA+"/activity/ack", h.token, `{"requestId":"activity-ack-1","seq":4}`)
 	golden(t, "personal-agent-activity-ack.json", receipt)
@@ -797,37 +785,6 @@ func TestPersonalAgentPlanRoutes(t *testing.T) {
 	golden(t, "personal-agent-coordinator-report.json", bodyOf(t, h.get(pbase+"/assistants/"+paAssistantA+"/report", h.token, nil)))
 	_, reportReceipt := h.send("POST", pbase+"/assistants/"+paAssistantA+"/report/resolve", h.token, `{"requestId":"report-ack-1","throughSeq":9,"action":"skip","confirmed":true}`)
 	golden(t, "personal-agent-coordinator-report-resolved.json", reportReceipt)
-	for _, bad := range []string{pbase + "/assistants/" + paAssistantA + "/facts?limit=0", pbase + "/assistants/" + paAssistantA + "/facts?limit=101", pbase + "/assistants/" + paAssistantA + "/facts?limit=x", pbase + "/goals/not%20an%20id/plan"} {
-		if r := h.get(bad, h.token, nil); r.StatusCode != http.StatusBadRequest {
-			t.Errorf("%s = %d", bad, r.StatusCode)
-		}
-	}
-	if r := h.get(pbase+"/goals/"+paGoalG+"/plan", "", nil); r.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("plan without a token = %d", r.StatusCode)
-	}
-	h2, _ := paHarness(t, false)
-	if r := h2.get(pbase+"/goals/"+paGoalG+"/plan", h2.token, nil); r.StatusCode == http.StatusOK {
-		t.Fatal("plan served without the seam")
-	}
-}
-
-func TestPersonalAgentRoutineRoutes(t *testing.T) {
-	h, core := paHarness(t, true)
-	pbase := "/api/v3/personal-agent"
-	golden(t, "personal-agent-routines.json", bodyOf(t, h.get(pbase+"/assistants/"+paAssistantA+"/routines", h.token, nil)))
-	if call := core.lastCall(); !strings.HasPrefix(call, "assistant routine list --assistant "+paAssistantA) {
-		t.Fatalf("routines call %q", call)
-	}
-	if r := h.get(pbase+"/assistants/not%20an%20id/routines", h.token, nil); r.StatusCode != http.StatusBadRequest {
-		t.Fatalf("bad id = %d", r.StatusCode)
-	}
-	if r := h.get(pbase+"/assistants/"+paAssistantA+"/routines", "", nil); r.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("without a token = %d", r.StatusCode)
-	}
-	h2, _ := paHarness(t, false)
-	if r := h2.get(pbase+"/assistants/"+paAssistantA+"/routines", h2.token, nil); r.StatusCode == http.StatusOK {
-		t.Fatal("routines served without the seam")
-	}
 }
 
 func TestPersonalAgentPersonaRoutes(t *testing.T) {
