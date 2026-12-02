@@ -30,13 +30,13 @@ type remoteLiveSessions struct {
 }
 
 // wireSessionState is the one status word the phone gets for a running session.
-func wireSessionState(state operationalState) string {
+func wireSessionState(state agent.OperationalState) string {
 	switch state {
-	case opWorking:
+	case agent.OpWorking:
 		return "working"
-	case opNeedsAttention:
+	case agent.OpNeedsAttention:
 		return "attention"
-	case opReadyForReview:
+	case agent.OpReadyForReview:
 		return "review"
 	}
 	return "idle"
@@ -48,7 +48,7 @@ func (s *Shell) publishRemoteLiveSessions() {
 	ids := s.liveAgentIdentities()
 	states := make(map[string]string, len(ids))
 	for _, id := range ids {
-		state := opIdle
+		state := agent.OpIdle
 		if card, ok := s.agentCardForPane(id.PaneID); ok {
 			state = agentIndicatorState(card)
 		}

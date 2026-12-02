@@ -234,11 +234,11 @@ func gitFactsView(c *ui.Context, branch string, adds, dels, files int, ok bool) 
 // agentIndicatorState is the state a card's slot draws: a working (or
 // launching) card spins whatever its attention projection says, otherwise
 // the attention state itself.
-func agentIndicatorState(card agent.AgentCardModel) operationalState {
+func agentIndicatorState(card agent.AgentCardModel) agent.OperationalState {
 	if card.Working() {
-		return opWorking
+		return agent.OpWorking
 	}
-	return operationalState(card.Attention)
+	return agent.OperationalState(card.Attention)
 }
 
 // agentAgo is the short "last worked" tag: "<1m", "7m", "3h", "2d"; empty
@@ -356,14 +356,14 @@ func (s *Shell) nestedSubagents(card agent.AgentCardModel) []history.Subagent {
 // needs a person wins; otherwise working when any card works or any of its
 // sub-agents still writes (the fold hides both); otherwise the strongest
 // card's state (the cards arrive actionable-first).
-func groupIndicatorState(cards []agent.AgentCardModel, now time.Time) operationalState {
+func groupIndicatorState(cards []agent.AgentCardModel, now time.Time) agent.OperationalState {
 	state := agentIndicatorState(cards[0])
-	if state == opNeedsAttention || state == opReadyForReview {
+	if state == agent.OpNeedsAttention || state == agent.OpReadyForReview {
 		return state
 	}
 	for _, card := range cards {
 		if card.Working() || runningSubagents(card, now) > 0 {
-			return opWorking
+			return agent.OpWorking
 		}
 	}
 	return state
@@ -551,7 +551,7 @@ func (s *Shell) subagentToggle(c *ui.Context, card agent.AgentCardModel) {
 			if folded && running > 0 {
 				// A fold hides the rows that show the work: the same
 				// spinner slot keeps it visible.
-				statusIndicator(c, opWorking)
+				statusIndicator(c, agent.OpWorking)
 			}
 		})
 	})
@@ -595,9 +595,9 @@ func (s *Shell) subagentRow(c *ui.Context, parent agent.AgentCardModel, sub hist
 			ui.Text(c, sub.Description).FontSize(Typography().Micro).TextColor(t.TextMuted).
 				SingleLine().Ellipsis("…").Shrink(1).MinWidth(0).Grow(1).PassThrough()
 			if sub.Active(time.Now()) {
-				statusIndicator(c, opWorking)
+				statusIndicator(c, agent.OpWorking)
 			} else {
-				statusIndicator(c, opIdle)
+				statusIndicator(c, agent.OpIdle)
 			}
 		})
 	})

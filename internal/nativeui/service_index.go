@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"context"
+	"github.com/thewei/solco/internal/agent"
 	"maps"
 	"path/filepath"
 	"sort"
@@ -306,13 +307,13 @@ func buildSidebarActivity(projection herdr.Projection, services sidebarServiceIn
 	for _, tab := range projection.Tabs {
 		tabsByProject[tab.ProjectID] = append(tabsByProject[tab.ProjectID], tab.ID)
 	}
-	agentStateByPane := make(map[string]operationalState, len(projection.Agents))
+	agentStateByPane := make(map[string]agent.OperationalState, len(projection.Agents))
 	for i := range projection.Agents {
-		agent := &projection.Agents[i]
-		if shellIdle[agent.PaneID] {
+		ag := &projection.Agents[i]
+		if shellIdle[ag.PaneID] {
 			continue
 		}
-		agentStateByPane[agent.PaneID] = normalizeRuntimeStatus(agent.Status)
+		agentStateByPane[ag.PaneID] = agent.ParseOperationalState(ag.Status)
 	}
 
 	for _, pane := range projection.Panes {
@@ -351,26 +352,26 @@ func buildSidebarActivity(projection herdr.Projection, services sidebarServiceIn
 // working Agent outranks a running service (the slot spins, the service
 // stays in the tooltip), otherwise a service lights the square green and
 // the strongest Agent state takes the dot.
-func rollupActivity(index map[string]sidebarActivity, agentStateByPane map[string]operationalState, paneIDs []string) (sidebarActivity, bool) {
+func rollupActivity(index map[string]sidebarActivity, agentStateByPane map[string]agent.OperationalState, paneIDs []string) (sidebarActivity, bool) {
 	act := sidebarActivity{}
 	serviceCount := 0
 	agentCount := 0
-	strongest := opUnknown
+	strongest := agent.OpUnknown
 	for _, paneID := range paneIDs {
 		if sub, on := index[paneID]; on && sub.Tone == ToneSuccess {
 			serviceCount++
 			act.Detail = joinDetails(act.Detail, sub.Detail)
 		}
-		if state, ok := agentStateByPane[paneID]; ok && state != opUnknown {
+		if state, ok := agentStateByPane[paneID]; ok && state != agent.OpUnknown {
 			agentCount++
-			if operationalPriority(state) < operationalPriority(strongest) {
+			if agent.OperationalPriority(state) < agent.OperationalPriority(strongest) {
 				strongest = state
 			}
 		}
 	}
 	agentDetail := pluralUnits(agentCount, "agent") + " running"
 	switch {
-	case strongest == opWorking:
+	case strongest == agent.OpWorking:
 		// An Agent is actually running beneath this row (2026-10-31 user
 		// request): the slot spins even while a dev server is up — motion
 		// says "working" louder than a quiet green square, and the service
@@ -381,7 +382,7 @@ func rollupActivity(index map[string]sidebarActivity, agentStateByPane map[strin
 		act.On, act.Tone, act.Service = true, ToneSuccess, true
 	case agentCount > 0:
 		act.On = true
-		if strongest == opUnknown || strongest == opIdle {
+		if strongest == agent.OpUnknown || strongest == agent.OpIdle {
 			act.Tone = ToneMuted
 		} else {
 			act.Tone = operationalTone(strongest)

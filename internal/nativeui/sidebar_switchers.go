@@ -8,6 +8,7 @@ package nativeui
  */
 
 import (
+	"github.com/thewei/solco/internal/agent"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -209,7 +210,7 @@ func (s *Shell) projectSwitcherPanel(c *ui.Context) {
 				}
 				for _, project := range matches {
 					id := project.ID
-					row := crumbItemRow(c, visualMark{svg: iconFolder}, project.Label, opUnknown, id == s.selectedProjectID)
+					row := crumbItemRow(c, visualMark{svg: iconFolder}, project.Label, agent.OpUnknown, id == s.selectedProjectID)
 					if row.Clicked() {
 						s.switchProject(id)
 					}
@@ -265,7 +266,7 @@ func (s *Shell) branchSwitcherPanel(c *ui.Context) {
 				}
 				for _, branch := range matches {
 					b := branch
-					row := crumbItemRow(c, visualMark{svg: iconBranch}, b.Name, opUnknown, b.Current)
+					row := crumbItemRow(c, visualMark{svg: iconBranch}, b.Name, agent.OpUnknown, b.Current)
 					if row.Clicked() && !b.Current {
 						s.branchMenuOpen = false
 						s.confirmSwitchBranch(b.Name)
@@ -286,7 +287,7 @@ func (s *Shell) branchSwitcherPanel(c *ui.Context) {
 			})
 		})
 		ui.Divider(c)
-		create := crumbItemRow(c, visualMark{svg: iconPlus}, "New Branch…", opUnknown, false)
+		create := crumbItemRow(c, visualMark{svg: iconPlus}, "New Branch…", agent.OpUnknown, false)
 		if create.Clicked() {
 			s.branchMenuOpen = false
 			s.openNewBranchDialog()

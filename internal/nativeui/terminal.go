@@ -755,7 +755,7 @@ func (s *Shell) paneCardHeader(c *ui.Context, k *gorexColors, surface *terminalS
 			// The Agent's state follows the title (2026-11-08), the same
 			// indicator the sidebar rows use.
 			if s.paneHeaderShowsStatus(surface) {
-				statusIndicator(c, normalizeRuntimeStatus(surface.agentStatus))
+				statusIndicator(c, agent.ParseOperationalState(surface.agentStatus))
 			}
 			if detail != "" {
 				ui.Text(c, detail).FontSize(Typography().BodySmall).TextColor(k.textMuted).

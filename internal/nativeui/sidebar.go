@@ -569,7 +569,7 @@ func (s *Shell) agentGroupItems(c *ui.Context, groups []agentGroup, dupProjects 
 					switch {
 					case groupFolded:
 						ui.Text(c, itoa(len(group.Cards))).FontSize(Typography().Micro).TextColor(t.TextMuted).SingleLine().Shrink(0).PassThrough()
-						if group.State != opUnknown {
+						if group.State != agent.OpUnknown {
 							statusIndicator(c, group.State)
 						} else {
 							statusIndicator(c, groupIndicatorState(group.Cards, s.clock()))
@@ -579,7 +579,7 @@ func (s *Shell) agentGroupItems(c *ui.Context, groups []agentGroup, dupProjects 
 						gitFactsView(c, branch, adds, dels, files, ok)
 					default:
 						ui.Text(c, itoa(len(group.Cards))).FontSize(Typography().Micro).TextColor(t.TextMuted).SingleLine().Shrink(0).PassThrough()
-						if group.State != opUnknown {
+						if group.State != agent.OpUnknown {
 							statusIndicator(c, group.State)
 						} else {
 							statusIndicator(c, groupIndicatorState(group.Cards, s.clock()))
@@ -699,7 +699,7 @@ type agentGroup struct {
 	Name    string
 	Cards   []agent.AgentCardModel
 	Project *herdr.Project
-	State   operationalState
+	State   agent.OperationalState
 }
 
 // groupAgentCards splits cards by Workspace; retained for backward compatibility.
@@ -1013,18 +1013,18 @@ func (s *Shell) groupAgentCardsByTime(cards []agent.AgentCardModel, paneOrder ma
 }
 
 // agentCardStatusState maps an agent card onto its status group bucket.
-func agentCardStatusState(card agent.AgentCardModel) (key string, label string, state operationalState) {
+func agentCardStatusState(card agent.AgentCardModel) (key string, label string, state agent.OperationalState) {
 	switch {
 	case card.Attention == agent.OpNeedsAttention || card.RuntimePhase == agent.PhaseBlocked || card.RuntimePhase == agent.PhaseFailed:
-		return "status:attention", "Needs Attention", opNeedsAttention
+		return "status:attention", "Needs Attention", agent.OpNeedsAttention
 	case card.Working():
-		return "status:working", "Working", opWorking
+		return "status:working", "Working", agent.OpWorking
 	case card.ReviewPending || card.Attention == agent.OpReadyForReview:
-		return "status:review", "Ready for Review", opReadyForReview
+		return "status:review", "Ready for Review", agent.OpReadyForReview
 	case card.Attention == agent.OpResolved:
-		return "status:resolved", "Resolved", opResolved
+		return "status:resolved", "Resolved", agent.OpResolved
 	default:
-		return "status:idle", "Idle", opIdle
+		return "status:idle", "Idle", agent.OpIdle
 	}
 }
 
@@ -1040,13 +1040,13 @@ func (s *Shell) groupAgentCardsByStatus(cards []agent.AgentCardModel, paneOrder 
 	defs := []struct {
 		Key   string
 		Label string
-		State operationalState
+		State agent.OperationalState
 	}{
-		{"status:attention", "Needs Attention", opNeedsAttention},
-		{"status:working", "Working", opWorking},
-		{"status:review", "Ready for Review", opReadyForReview},
-		{"status:idle", "Idle", opIdle},
-		{"status:resolved", "Resolved", opResolved},
+		{"status:attention", "Needs Attention", agent.OpNeedsAttention},
+		{"status:working", "Working", agent.OpWorking},
+		{"status:review", "Ready for Review", agent.OpReadyForReview},
+		{"status:idle", "Idle", agent.OpIdle},
+		{"status:resolved", "Resolved", agent.OpResolved},
 	}
 
 	var groups []agentGroup

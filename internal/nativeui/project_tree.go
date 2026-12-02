@@ -9,6 +9,7 @@ package nativeui
 
 import (
 	"fmt"
+	"github.com/thewei/solco/internal/agent"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -149,10 +150,10 @@ func (s *Shell) projectItems(c *ui.Context) {
 						mark = brand
 					}
 				}
-				dot := opUnknown
+				dot := agent.OpUnknown
 				if isAgent {
 					if a := s.paneAgent(pane.ID); a != nil {
-						dot = normalizeRuntimeStatus(a.Status)
+						dot = agent.ParseOperationalState(a.Status)
 					}
 				}
 				paneStatus := pane.AgentStatus

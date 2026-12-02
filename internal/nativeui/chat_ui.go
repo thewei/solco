@@ -642,7 +642,7 @@ func (s *Shell) chatLoadOlder() {
 func (s *Shell) chatDispositionSummary() string {
 	switch s.chatDispositionNow() {
 	case conversation.DispositionSentNow:
-		if a := s.paneAgent(s.chatPaneID); a != nil && normalizeRuntimeStatus(a.Status) == opInterrupted {
+		if a := s.paneAgent(s.chatPaneID); a != nil && agent.ParseOperationalState(a.Status) == agent.OpInterrupted {
 			return "Interrupted"
 		}
 		return "Ready"
@@ -661,7 +661,7 @@ func (s *Shell) chatDispositionSummary() string {
 func (s *Shell) chatDispositionTone() StatusTone {
 	d := s.chatDispositionNow()
 	if d == conversation.DispositionSentNow {
-		if a := s.paneAgent(s.chatPaneID); a != nil && normalizeRuntimeStatus(a.Status) == opInterrupted {
+		if a := s.paneAgent(s.chatPaneID); a != nil && agent.ParseOperationalState(a.Status) == agent.OpInterrupted {
 			return ToneWarning
 		}
 	}

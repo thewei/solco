@@ -18,7 +18,7 @@ import (
 // running right now.
 type liveSession struct {
 	PaneID string
-	State  operationalState
+	State  agent.OperationalState
 	Where  string // the Tab the Pane sits in; empty when unknown
 }
 
@@ -29,7 +29,7 @@ func (s *Shell) liveSessionFor(meta history.SessionMeta) (liveSession, bool) {
 	if !ok {
 		return liveSession{}, false
 	}
-	found := liveSession{PaneID: paneID, State: opIdle}
+	found := liveSession{PaneID: paneID, State: agent.OpIdle}
 	if card, ok := s.agentCardForPane(paneID); ok {
 		found.State = agentIndicatorState(card)
 		for _, tab := range s.projection.Tabs {
@@ -59,15 +59,15 @@ func matchLiveSession(meta history.SessionMeta, live []agent.LiveAgentIdentity) 
 }
 
 // liveSessionLabel is the pill's word for a running session.
-func liveSessionLabel(state operationalState) string {
+func liveSessionLabel(state agent.OperationalState) string {
 	switch state {
-	case opWorking:
+	case agent.OpWorking:
 		return "Running"
-	case opNeedsAttention:
+	case agent.OpNeedsAttention:
 		return "Needs you"
-	case opReadyForReview:
+	case agent.OpReadyForReview:
 		return "Ready"
-	case opInterrupted:
+	case agent.OpInterrupted:
 		return "Interrupted"
 	}
 	return "Open · idle"
@@ -75,9 +75,9 @@ func liveSessionLabel(state operationalState) string {
 
 // liveSessionTone is the pill's tone: the state's own, with an idle session
 // drawn neutral (it is open, not asking for anything).
-func liveSessionTone(state operationalState) StatusTone {
+func liveSessionTone(state agent.OperationalState) StatusTone {
 	switch state {
-	case opWorking, opNeedsAttention, opReadyForReview, opInterrupted:
+	case agent.OpWorking, agent.OpNeedsAttention, agent.OpReadyForReview, agent.OpInterrupted:
 		return operationalTone(state)
 	}
 	return ToneNeutral

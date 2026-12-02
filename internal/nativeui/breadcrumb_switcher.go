@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"github.com/egoist/mygo/ui"
+	"github.com/thewei/solco/internal/agent"
 )
 
 /**
@@ -246,7 +247,7 @@ func (s *Shell) crumbPopover(c *ui.Context, anchor ui.Element, index int, segmen
 func (s *Shell) crumbProjectRows(c *ui.Context) {
 	for _, project := range s.projection.Projects {
 		project := project
-		row := crumbItemRow(c, visualMark{svg: iconFolder}, project.Label, opUnknown, project.ID == s.selectedProjectID)
+		row := crumbItemRow(c, visualMark{svg: iconFolder}, project.Label, agent.OpUnknown, project.ID == s.selectedProjectID)
 		if row.Clicked() {
 			s.crumbOpen = [3]bool{}
 			s.setProjectExpanded(project.ID, true)
@@ -281,7 +282,7 @@ func (s *Shell) crumbTabRows(c *ui.Context, projectID string) {
 				mark = brand
 			}
 		}
-		dot := normalizeRuntimeStatus(s.liveAgentStatus(tab.AgentStatus, panes))
+		dot := agent.ParseOperationalState(s.liveAgentStatus(tab.AgentStatus, panes))
 		row := crumbItemRow(c, mark, label, dot, tab.ID == s.selectedTabID)
 		if row.Clicked() {
 			s.crumbOpen = [3]bool{}
@@ -303,12 +304,12 @@ func (s *Shell) crumbPaneRows(c *ui.Context, tabID string) {
 				mark = brand
 			}
 		}
-		dot := opUnknown
+		dot := agent.OpUnknown
 		if card, ok := s.agentCardForPane(pane.ID); ok {
 			dot = agentIndicatorState(card)
 		} else if isAgent {
 			if a := s.paneAgent(pane.ID); a != nil {
-				dot = normalizeRuntimeStatus(a.Status)
+				dot = agent.ParseOperationalState(a.Status)
 			}
 		}
 		label := pane.Label
@@ -325,7 +326,7 @@ func (s *Shell) crumbPaneRows(c *ui.Context, tabID string) {
 
 // crumbItemRow is one switcher row: glyph, label, the agent state in the
 // trailing slot when bound, selected tint.
-func crumbItemRow(c *ui.Context, mark visualMark, label string, dot operationalState, selected bool) ui.Element {
+func crumbItemRow(c *ui.Context, mark visualMark, label string, dot agent.OperationalState, selected bool) ui.Element {
 	t := c.Theme()
 	tokens := designTokens(t.Dark)
 	var row ui.Element
@@ -343,7 +344,7 @@ func crumbItemRow(c *ui.Context, mark visualMark, label string, dot operationalS
 		row.Children(func() {
 			ui.Box(c).Shrink(0).Children(func() { markView(c, mark, 14, t.TextMuted) })
 			ui.Text(c, label).FontSize(Typography().Body).Grow(1).SingleLine()
-			if dot != opUnknown {
+			if dot != agent.OpUnknown {
 				statusIndicator(c, dot)
 			}
 		})

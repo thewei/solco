@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"github.com/thewei/solco/internal/agent"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -53,11 +54,11 @@ func TestTreeRowStatePresentation(t *testing.T) {
 // rollup comes next, the raw Status is the fallback, and a quiet row shows
 // nothing. Two dots used to stack at the row's trailing edge.
 func TestTreeRowIndicatorPrecedence(t *testing.T) {
-	dot, detail, ok := treeRowSpec{Dot: opWorking}.indicator()
-	if !ok || dot != ToneWorking || detail != operationalLabel(opWorking) {
+	dot, detail, ok := treeRowSpec{Dot: agent.OpWorking}.indicator()
+	if !ok || dot != ToneWorking || detail != agent.OperationalLabel(agent.OpWorking) {
 		t.Fatalf("agent dot = %v %q ok=%v, want ToneWorking + label", dot, detail, ok)
 	}
-	idle := treeRowSpec{Dot: opIdle}
+	idle := treeRowSpec{Dot: agent.OpIdle}
 	if dot, _, ok := idle.indicator(); !ok || dot != ToneMuted {
 		t.Fatalf("idle agent dot = %v ok=%v, want muted gray", dot, ok)
 	}
@@ -65,7 +66,7 @@ func TestTreeRowIndicatorPrecedence(t *testing.T) {
 	if !ok || dot != ToneSuccess || detail != "node on :3000" {
 		t.Fatalf("activity dot = %v %q ok=%v, want green service", dot, detail, ok)
 	}
-	paneBoth := treeRowSpec{Dot: opWorking, Activity: sidebarActivity{On: true, Tone: ToneSuccess}}
+	paneBoth := treeRowSpec{Dot: agent.OpWorking, Activity: sidebarActivity{On: true, Tone: ToneSuccess}}
 	if dot, _, ok := paneBoth.indicator(); !ok || dot != ToneWorking {
 		t.Fatalf("pane row with both = %v ok=%v, want the agent state to win", dot, ok)
 	}
@@ -122,7 +123,7 @@ func TestServiceSlotIsNotAnAgentDot(t *testing.T) {
 	if (treeRowSpec{Activity: sidebarActivity{On: true, Tone: ToneSuccess, Detail: "1 agent running"}}).serviceSlot() {
 		t.Fatal("an agent roll-up is a dot, not the service square")
 	}
-	if (treeRowSpec{Dot: opWorking, Activity: svc}).serviceSlot() {
+	if (treeRowSpec{Dot: agent.OpWorking, Activity: svc}).serviceSlot() {
 		t.Fatal("a pane's own Agent state outranks its service and keeps the dot shapes")
 	}
 }

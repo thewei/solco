@@ -1,6 +1,9 @@
 package nativeui
 
-import "testing"
+import (
+	"github.com/thewei/solco/internal/agent"
+	"testing"
+)
 
 // TestIndicatorShapes pins the one shape rule: working turns, quiet tones are
 // a hollow ring, every tone that asks for a look is a solid dot.
@@ -23,15 +26,15 @@ func TestIndicatorShapes(t *testing.T) {
 // TestIndicatorToneForStates maps every Agent state to its slot: no Agent
 // says nothing, idle is the quiet ring, the rest follow operationalTone.
 func TestIndicatorToneForStates(t *testing.T) {
-	if _, ok := indicatorToneFor(opUnknown); ok {
+	if _, ok := indicatorToneFor(agent.OpUnknown); ok {
 		t.Fatalf("unknown state drew a slot")
 	}
-	for state, want := range map[operationalState]StatusTone{
-		opIdle:           ToneMuted,
-		opWorking:        ToneWorking,
-		opNeedsAttention: ToneAttention,
-		opReadyForReview: ToneSuccess,
-		opInterrupted:    ToneWarning,
+	for state, want := range map[agent.OperationalState]StatusTone{
+		agent.OpIdle:           ToneMuted,
+		agent.OpWorking:        ToneWorking,
+		agent.OpNeedsAttention: ToneAttention,
+		agent.OpReadyForReview: ToneSuccess,
+		agent.OpInterrupted:    ToneWarning,
 	} {
 		got, ok := indicatorToneFor(state)
 		if !ok || got != want {

@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"github.com/thewei/solco/internal/agent"
 	"os"
 	"path/filepath"
 	"testing"
@@ -50,8 +51,8 @@ func TestInterruptedProbeDetectsClaudeAbortAndSkipsDuplicateReapply(t *testing.T
 	if !ok || card.Working() {
 		t.Fatalf("card should not report working after interrupt: ok=%v card=%+v", ok, card)
 	}
-	if state := agentIndicatorState(card); state != opInterrupted {
-		t.Fatalf("indicator state = %v, want opInterrupted", state)
+	if state := agentIndicatorState(card); state != agent.OpInterrupted {
+		t.Fatalf("indicator state = %v, want agent.OpInterrupted", state)
 	}
 
 	// Subsequent user action starts a new turn via hook before transcript flushes:

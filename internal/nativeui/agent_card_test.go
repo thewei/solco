@@ -287,19 +287,19 @@ func TestGroupIndicatorCountsRunningSubagents(t *testing.T) {
 	running := []history.Subagent{{ID: "a", UpdatedAt: now.Add(-time.Second)}}
 	done := []history.Subagent{{ID: "a", UpdatedAt: now.Add(-time.Hour)}}
 	idle := agent.AgentCardModel{Key: agent.AgentKey{TerminalID: "t1"}}
-	if got := groupIndicatorState([]agent.AgentCardModel{idle}, now); got == opWorking {
+	if got := groupIndicatorState([]agent.AgentCardModel{idle}, now); got == agent.OpWorking {
 		t.Fatalf("an idle card with no sub-agents must not spin; got %v", got)
 	}
 	idle.Subagents = done
-	if got := groupIndicatorState([]agent.AgentCardModel{idle}, now); got == opWorking {
+	if got := groupIndicatorState([]agent.AgentCardModel{idle}, now); got == agent.OpWorking {
 		t.Fatalf("finished sub-agents must not spin; got %v", got)
 	}
 	idle.Subagents = running
-	if got := groupIndicatorState([]agent.AgentCardModel{idle}, now); got != opWorking {
+	if got := groupIndicatorState([]agent.AgentCardModel{idle}, now); got != agent.OpWorking {
 		t.Fatalf("a running sub-agent must make the folded group work; got %v", got)
 	}
 	needs := agent.AgentCardModel{Key: agent.AgentKey{TerminalID: "t0"}, Attention: agent.OpNeedsAttention}
-	if got := groupIndicatorState([]agent.AgentCardModel{needs, idle}, now); got != opNeedsAttention {
+	if got := groupIndicatorState([]agent.AgentCardModel{needs, idle}, now); got != agent.OpNeedsAttention {
 		t.Fatalf("what needs you outranks working sub-agents; got %v", got)
 	}
 }

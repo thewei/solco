@@ -8,6 +8,7 @@ package nativeui
  */
 
 import (
+	"github.com/thewei/solco/internal/agent"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -183,7 +184,7 @@ func (s *Shell) devicePanel(c *ui.Context, chipWidth float32) {
 			})
 		})
 		ui.Divider(c)
-		add := crumbItemRow(c, visualMark{svg: iconPlus}, "Add Device…", opUnknown, false)
+		add := crumbItemRow(c, visualMark{svg: iconPlus}, "Add Device…", agent.OpUnknown, false)
 		if add.Clicked() {
 			s.openDeviceAdd("")
 		}
@@ -245,7 +246,7 @@ func (s *Shell) sessionGroupHeader(c *ui.Context, title string, canAdd bool) {
 // shown, not managed — no menu, no order, no actions (Herdr owns them).
 func (s *Shell) coreSessionRow(c *ui.Context, instance herdr.Instance) {
 	label := strings.TrimPrefix(instance.DisplayName, "This Mac · ")
-	row := crumbItemRow(c, visualMark{svg: iconWorkspace}, label, opUnknown, instance.Name == s.activeInstance)
+	row := crumbItemRow(c, visualMark{svg: iconWorkspace}, label, agent.OpUnknown, instance.Name == s.activeInstance)
 	if row.Clicked() {
 		s.devices.open = false
 		s.openInstance(instance.Name)

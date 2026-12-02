@@ -139,7 +139,7 @@ func (s *Shell) chatSurfaceHeader(c *ui.Context, k *gorexColors) {
 		s.surfaceToggle(c, k, WorkspaceSurfaceChat, s.chatPaneID)
 		if !launching {
 			if a := s.paneAgent(s.chatPaneID); a != nil && a.Status != "" {
-				statusIndicator(c, normalizeRuntimeStatus(a.Status))
+				statusIndicator(c, agent.ParseOperationalState(a.Status))
 			}
 		}
 	})

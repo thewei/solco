@@ -8,6 +8,7 @@ package nativeui
  */
 
 import (
+	"github.com/thewei/solco/internal/agent"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -180,8 +181,8 @@ type treeRowSpec struct {
 	Label             string
 	Status            string
 	// Dot renders the bound Agent's state in the row's trailing status slot
-	// (agent Panes); opUnknown leaves the slot to the other facts.
-	Dot operationalState
+	// (agent Panes); agent.OpUnknown leaves the slot to the other facts.
+	Dot agent.OperationalState
 	// Activity rolls subtree state into the same slot on ancestor rows: a
 	// service (green) or agents running below this row (2026-10-06 sidebar
 	// service rollup), with a tooltip naming what runs.
@@ -312,13 +313,13 @@ func ghostPill(c *ui.Context, key, label string, run func()) {
 // agents running beneath an ancestor row), then the raw runtime Status.
 func (spec treeRowSpec) indicator() (StatusTone, string, bool) {
 	if tone, ok := indicatorToneFor(spec.Dot); ok {
-		return tone, operationalLabel(spec.Dot), true
+		return tone, agent.OperationalLabel(spec.Dot), true
 	}
 	if spec.Activity.On {
 		return spec.Activity.Tone, spec.Activity.Detail, true
 	}
-	if state := normalizeRuntimeStatus(spec.Status); state != opIdle && state != opUnknown {
-		return operationalTone(state), operationalLabel(state), true
+	if state := agent.ParseOperationalState(spec.Status); state != agent.OpIdle && state != agent.OpUnknown {
+		return operationalTone(state), agent.OperationalLabel(state), true
 	}
 	return ToneNeutral, "", false
 }

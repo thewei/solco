@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"context"
+	"github.com/thewei/solco/internal/agent"
 	"testing"
 
 	"github.com/thewei/solco/internal/herdr"
@@ -58,7 +59,7 @@ func TestHostSessionsAbsentWithoutAHistoryService(t *testing.T) {
 }
 
 func TestWireSessionStateWords(t *testing.T) {
-	for state, want := range map[operationalState]string{opWorking: "working", opNeedsAttention: "attention", opReadyForReview: "review", opIdle: "idle"} {
+	for state, want := range map[agent.OperationalState]string{agent.OpWorking: "working", agent.OpNeedsAttention: "attention", agent.OpReadyForReview: "review", agent.OpIdle: "idle"} {
 		if got := wireSessionState(state); got != want {
 			t.Errorf("wireSessionState(%v) = %q, want %q", state, got, want)
 		}

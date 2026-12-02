@@ -9,6 +9,7 @@ package nativeui
 
 import (
 	"fmt"
+	"github.com/thewei/solco/internal/agent"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -65,16 +66,16 @@ func (s *Shell) assistantsSection(c *ui.Context) {
 
 // assistantDot is the row's one state: waiting on a person beats work in
 // flight; a paused Assistant has no state.
-func assistantDot(row personalagent.OverviewRow) operationalState {
+func assistantDot(row personalagent.OverviewRow) agent.OperationalState {
 	switch {
 	case row.Status != "active":
-		return opUnknown
+		return agent.OpUnknown
 	case row.NeedsYou > 0 || row.Approvals > 0:
-		return opNeedsAttention
+		return agent.OpNeedsAttention
 	case row.Running > 0:
-		return opWorking
+		return agent.OpWorking
 	}
-	return opUnknown
+	return agent.OpUnknown
 }
 
 // assistantTip names the facts the row's slot stands for.
