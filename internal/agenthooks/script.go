@@ -166,11 +166,9 @@ if agent == "codex":
         for _cpid in _candidates:
             _env_out = _sp.run(["ps", "ewww", "-p", _cpid], capture_output=True, text=True, timeout=1).stdout
             _m_pane = _re.search(r'(?:HERDR_PANE_ID|HC_TERMINAL_ID)=([^\s]+)', _env_out)
-            _m_pwd = _re.search(r'PWD=([^\s]+)', _env_out)
             if _m_pane:
                 _c_pane = _m_pane.group(1)
-                _c_pwd = _m_pwd.group(1) if _m_pwd else ""
-                if cwd and _c_pwd and _c_pwd == cwd:
+                if cwd and (f"PWD={cwd} " in _env_out or _env_out.rstrip().endswith(f"PWD={cwd}")):
                     _found_pane = _c_pane
                     break
                 elif len(_candidates) == 1:
@@ -189,22 +187,21 @@ if agent == "codex":
                     _h.settimeout(0.3)
                     _h.connect(_herdr_sock)
                     _h.sendall(b'{"id":"chk","method":"agent.list","params":{}}\n')
-                    _res = json.loads(_h.recv(65536).decode())
+                    _line = _h.makefile("r", encoding="utf-8", errors="replace").readline()
+                    _res = json.loads(_line) if _line else {}
                     _agents = _res.get("result", {}).get("agents", [])
+                    _codex_agents = [_a for _a in _agents if _a.get("agent") == "codex"]
                     _matched = None
-                    for _a in _agents:
-                        if _a.get("agent") == "codex" and _a.get("cwd") == cwd:
+                    for _a in _codex_agents:
+                        if _a.get("cwd") == cwd:
                             _matched = _a.get("pane_id")
                             break
                     if _matched:
                         pane_id = _matched
                     elif pane_id:
-                        _valid = any(_a.get("pane_id") == pane_id and _a.get("agent") == "codex" for _a in _agents)
-                        if not _valid and _agents:
-                            for _a in _agents:
-                                if _a.get("agent") == "codex":
-                                    pane_id = _a.get("pane_id")
-                                    break
+                        _valid = any(_a.get("pane_id") == pane_id for _a in _codex_agents)
+                        if not _valid and len(_codex_agents) == 1:
+                            pane_id = _codex_agents[0].get("pane_id")
             except Exception:
                 pass
 
