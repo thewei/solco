@@ -423,11 +423,15 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
     // Another session's in-flight prompt does not follow the switch.
     if (!fromFresh) setOutbox(null);
     if (!conversationId) {
-      if (!fromFresh) clearPreviews();
+      if (!fromFresh) {
+        clearPreviews();
+        setDraft("");
+        setFiles([]);
+      }
       loadedForRef.current = "";
       return;
     }
-    if (fromFresh && draft !== "") {
+    if (fromFresh && (draft !== "" || files.length > 0)) {
       loadedForRef.current = conversationId;
       saveStored(draftKey(conversationId), draft, "");
       saveStored(filesKey(conversationId), JSON.stringify(files), "[]");
