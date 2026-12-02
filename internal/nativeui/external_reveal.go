@@ -14,7 +14,18 @@ import (
 	"time"
 
 	"github.com/thewei/solco/internal/herdr"
+	"github.com/thewei/solco/internal/platform"
 )
+
+// timeNow is injectable for oscillation-guard and expiry tests.
+var timeNow = time.Now
+
+// openExternalPath opens one path through platform openers — never a shell string.
+func (s *Shell) openExternalPath(path string) {
+	if err := platform.OpenFile(path); err != nil {
+		s.status = "Open in editor failed"
+	}
+}
 
 // revealPendingTTL bounds how long a reveal waits for its tab to appear in
 // a projection (a tab created a moment ago, or an instance still opening).
