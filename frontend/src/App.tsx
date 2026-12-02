@@ -525,7 +525,7 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
       alive = false;
       window.clearTimeout(timer);
     };
-  }, [draft, isOffline]);
+  }, [draft, isOffline, conversationId]);
 
   const acceptCompletion = (index: number) => {
     const at = draft.lastIndexOf("@");
@@ -768,7 +768,8 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
         acceptSlash(entry);
         return;
       }
-      if (event.key === "Enter" && !event.shiftKey && entry.insert.trim() !== draft.slice(slashState.start)) {
+      const exactComplete = !entry.insert.endsWith(" ") && entry.insert.trim() === draft.slice(slashState.start);
+      if (event.key === "Enter" && !event.shiftKey && !exactComplete) {
         event.preventDefault();
         runSlash(entry);
         return;
