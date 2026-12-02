@@ -530,6 +530,19 @@ func (s *Shell) paneCard(c *ui.Context, k *gorexColors, surface *terminalSurface
 				s.markAgentReviewedForPane(surface.paneID)
 			}
 			s.takenOverBanner(c, surface)
+			if surface.scrollOffset > 0 && !surface.takenOver && !surface.disconnected {
+				t := c.Theme()
+				btn := ui.ButtonBase(c.Key("scroll-latest")).Absolute().Right(14).Bottom(12).
+					Padding(4, 10).Radius(999).Background(t.Surface).
+					Border(1, designTokens(t.Dark).BorderSubtle).FocusRing(false).Label("Jump to latest")
+				btn.Children(func() {
+					ui.Text(c, "↓ Latest").FontSize(Typography().Micro).FontWeight(WeightMedium).TextColor(t.Text).SingleLine()
+				})
+				if btn.Clicked() {
+					surface.scrollOffset = 0
+					s.dispatchPaneScroll(surface.paneID, 0)
+				}
+			}
 		})
 		if dropAction != paneCardDropNone {
 			ui.Row(c.Key("card-drop-target")).Absolute().Right(12).Top(gorexHeaderH+12).

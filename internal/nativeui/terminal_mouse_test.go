@@ -156,20 +156,20 @@ func TestRouteAttachMouseMovesHerdrViewport(t *testing.T) {
 		calls = append(calls, scrollCall{paneID, offset})
 	}
 
-	shell.routeAttachMouse(surface, "\x1b[<64;10;5M") // wheel up → 4
+	shell.routeAttachMouse(surface, "\x1b[<64;10;5M") // wheel up → clamped 4
 	shell.routeAttachMouse(surface, "\x1b[<64;10;5M") // wheel up → clamped 4 (no call)
-	shell.routeAttachMouse(surface, "\x1b[<65;10;5M") // wheel down → 3
+	shell.routeAttachMouse(surface, "\x1b[<65;10;5M") // wheel down → 1
 	if len(calls) != 2 {
 		t.Fatalf("pane.scroll calls = %#v, want two", calls)
 	}
 	if calls[0].paneID != "w1:p1" || calls[0].offset != 4 {
 		t.Fatalf("wheel up: %v, want w1:p1@4", calls[0])
 	}
-	if calls[1].offset != 3 {
-		t.Fatalf("wheel down: %v, want offset 3", calls[1])
+	if calls[1].offset != 1 {
+		t.Fatalf("wheel down: %v, want offset 1", calls[1])
 	}
-	if surface.scrollOffset != 3 {
-		t.Fatalf("mirror offset = %d, want 3", surface.scrollOffset)
+	if surface.scrollOffset != 1 {
+		t.Fatalf("mirror offset = %d, want 1", surface.scrollOffset)
 	}
 
 	// Press/drag over an ordinary pane fabricates no viewport mutation.
@@ -306,17 +306,17 @@ func TestRouteAttachMouseScrollbackTUIWinsTheViewport(t *testing.T) {
 	var calls []int
 	shell.paneScrollSink = func(paneID string, offset int) { calls = append(calls, offset) }
 
-	shell.routeAttachMouse(surface, "\x1b[<64;10;5M") // wheel up → 1
-	shell.routeAttachMouse(surface, "\x1b[<64;10;5M") // → 2
-	if len(calls) != 2 || calls[0] != 1 || calls[1] != 2 {
-		t.Fatalf("scrollback-backed agent pane wheel = %v, want viewport steps 1,2", calls)
+	shell.routeAttachMouse(surface, "\x1b[<64;10;5M") // wheel up → 3
+	shell.routeAttachMouse(surface, "\x1b[<64;10;5M") // → 6
+	if len(calls) != 2 || calls[0] != 3 || calls[1] != 6 {
+		t.Fatalf("scrollback-backed agent pane wheel = %v, want viewport steps 3,6", calls)
 	}
 	if len(sent) != 0 {
 		t.Fatalf("scrollback-backed agent pane must not receive SGR wheel: %v", sent)
 	}
 	shell.routeAttachMouse(surface, "\x1b[<65;10;5M") // wheel down → back toward live
-	if len(calls) != 3 || calls[2] != 1 {
-		t.Fatalf("wheel down = %v, want one step back to 1", calls)
+	if len(calls) != 3 || calls[2] != 3 {
+		t.Fatalf("wheel down = %v, want one step back to 3", calls)
 	}
 }
 

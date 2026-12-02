@@ -168,11 +168,12 @@ func (s *Shell) routeAttachMouse(surface *terminalSurface, seq string) {
 	if base != 64 && base != 65 {
 		return
 	}
+	const wheelStep = 3
 	offset := int(surface.scrollOffset)
 	if base == 64 { // wheel up: further back, offset_from_bottom grows
-		offset++
+		offset += wheelStep
 	} else {
-		offset--
+		offset -= wheelStep
 	}
 	if max := int(surface.scrollMax); offset > max {
 		offset = max
