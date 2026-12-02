@@ -22,15 +22,13 @@ func (s *Shell) quickPanelServices(c *ui.Context) {
 	root := s.selectedTabCWD()
 	ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
 		ui.Column(c).FillWidth().Padding(0, sp.S, sp.M).Gap(sp.M).Children(func() {
-			if root == "" {
-				emptyState(c, "No project selected", "Pick a tab to see its services and scripts.")
-				return
+			if root != "" {
+				ui.Row(c).FillWidth().Padding(sp.XS, sp.M).Gap(sp.S).AlignItems(ui.Center).Children(func() {
+					ui.Icon(c, iconFolder).Size(14, 14).TextColor(t.TextMuted)
+					tipped(c, ui.Text(c, filepath.Base(root)).FontSize(Typography().Caption).FontWeight(WeightSemibold).
+						Grow(1).MinWidth(0).SingleLine(), root)
+				})
 			}
-			ui.Row(c).FillWidth().Padding(sp.XS, sp.M).Gap(sp.S).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, iconFolder).Size(14, 14).TextColor(t.TextMuted)
-				tipped(c, ui.Text(c, filepath.Base(root)).FontSize(Typography().Caption).FontWeight(WeightSemibold).
-					Grow(1).MinWidth(0).SingleLine(), root)
-			})
 			// Running — the same rows the sidebar's Services section
 			// shows: one shared model (serviceRowModels), never a
 			// root-filtered subset (2026-11-02 user request).
@@ -71,11 +69,14 @@ func (s *Shell) quickPanelServices(c *ui.Context) {
 			// only for configured definitions, never for sample commands.
 			ui.Column(c).FillWidth().Gap(sp.S).Children(func() {
 				var defs []scripts.ScriptDefinition
-				if s.scriptStore != nil {
+				if root != "" && s.scriptStore != nil {
 					defs = s.scriptStore.List(root)
 				}
 				quickPanelGroupHeader(c, "Scripts", len(defs), nil)
-				if len(defs) == 0 {
+				if root == "" {
+					ui.Text(c, "Pick a project tab to see its scripts").Padding(0, sp.M).
+						FontSize(Typography().Caption).TextColor(t.TextMuted)
+				} else if len(defs) == 0 {
 					ui.Text(c, "No scripts").Padding(0, sp.M).
 						FontSize(Typography().Caption).TextColor(t.TextMuted)
 				}
