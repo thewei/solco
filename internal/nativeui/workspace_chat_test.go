@@ -94,8 +94,7 @@ func TestWorkspaceChatSurfaceRendersInWorkspace(t *testing.T) {
 		t.Fatalf("missing waiting state: %q", tester.Texts())
 	}
 
-	// Native Chat fallback is retired (UI-R01): headless frames without a
-	// WebView host render the error state with an "Open Terminal" escape hatch.
+	// Native MyGo Chat renders turns directly without a WebView host.
 	shell.chatConversationID = "conv-1"
 	shell.chatTurns = []conversation.TimelineTurn{
 		{Text: "Fix the bug", UserRow: true},
@@ -103,7 +102,7 @@ func TestWorkspaceChatSurfaceRendersInWorkspace(t *testing.T) {
 	}
 	tester.Frame()
 
-	for _, want := range []string{"Chat view unavailable", "Open Terminal"} {
+	for _, want := range []string{"Fix the bug", "Investigating the issue…"} {
 		if !tester.HasText(want) {
 			t.Fatalf("workspace chat missing %q; texts=%q", want, tester.Texts())
 		}

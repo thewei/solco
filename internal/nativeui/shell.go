@@ -661,6 +661,7 @@ type Shell struct {
 	// chatWebviewBroken latches a failed creation so the native chat stays.
 	chatWebview       *mygo.WebView
 	chatWebviewBroken bool
+	nativeChat        nativeChatState
 	tuiComposer       tuiComposerState
 	// filesWebview is the AVIF/ICO preview page's embedded WebView (product
 	// decision 2026-11-08); it exists only while one of those two formats is

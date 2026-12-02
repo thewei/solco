@@ -364,8 +364,8 @@ func (s *Shell) tuiComposerOverlayHeight(surface *terminalSurface, bodyH float32
 	return h
 }
 
-// renderTUIComposerOverlay mounts the shared transparent /tui-composer WebView
-// at the bottom of the focused Agent pane card when toggled open.
+// renderTUIComposerOverlay mounts the native MyGo composer overlay at the
+// bottom of the focused Agent pane card when toggled open (no transparent WebView).
 func (s *Shell) renderTUIComposerOverlay(c *ui.Context, surface *terminalSurface, bodyH float32) {
 	if !surface.focused || surface.takenOver || surface.heldElsewhere || surface.disconnected {
 		return
@@ -376,15 +376,11 @@ func (s *Shell) renderTUIComposerOverlay(c *ui.Context, surface *terminalSurface
 	if s.tuiComposer.boundPaneID != surface.paneID {
 		s.syncTUIComposerBinding(surface.paneID)
 	}
-	view := s.tuiComposerWebviewFor()
-	if view == nil {
-		return
-	}
-	h := s.tuiComposerOverlayHeight(surface, bodyH)
+	state := s.chatBridgeState()
 	ui.Box(c.Key("tui-composer-host:" + surface.paneID)).
-		Absolute().Left(0).Right(0).Bottom(0).Height(h).
+		Absolute().Left(0).Right(0).Bottom(0).
 		Children(func() {
-			ui.WebView(c, view).Fill()
+			s.renderNativeChatComposer(c, state, true)
 		})
 }
 

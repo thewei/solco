@@ -117,28 +117,7 @@ func (s *Shell) workspaceChatSurface(c *ui.Context) {
 				})
 			return
 		}
-		if s.chatWebviewBody(c) {
-			return
-		}
-		if s.chatLoading {
-			loadingState(c, "Loading conversation…")
-			return
-		}
-		if s.chatConversationID == "" {
-			workspaceEmptyBanner(c, iconChat, "Waiting for agent session…",
-				fmt.Sprintf("Agent %q has not established a conversation yet.", card.Title), func() {
-					if compactPrimaryButton(c, "Open Terminal").Clicked() {
-						s.showSurface(WorkspaceSurfaceTerminal)
-					}
-				})
-			return
-		}
-		workspaceEmptyBanner(c, iconChat, "Chat view unavailable",
-			"The embedded chat view could not be initialized. Use the terminal to continue.", func() {
-				if compactPrimaryButton(c, "Open Terminal").Clicked() {
-					s.showSurface(WorkspaceSurfaceTerminal)
-				}
-			})
+		s.nativeChatBody(c)
 	})
 }
 

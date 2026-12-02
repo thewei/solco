@@ -44,7 +44,7 @@ func TestHistoryDetailSharesTheChatViewReadOnly(t *testing.T) {
 	if shell.chatSession == nil || shell.chatSession.Title != "Build history" {
 		t.Fatalf("chat session meta = %+v", shell.chatSession)
 	}
-	for _, want := range []string{"Build history", "codex-demo · Codex", "USER", "ASSISTANT", "Implemented."} {
+	for _, want := range []string{"Build history", "codex-demo · Codex", "Implemented."} {
 		if !tester.HasText(want) {
 			t.Fatalf("detail missing %q; texts=%q", want, tester.Texts())
 		}
