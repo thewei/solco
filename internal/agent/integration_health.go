@@ -231,8 +231,12 @@ func parseIntegrationStatus(output string) map[string]targetState {
 			}
 		}
 		if index := strings.LastIndex(rest, "("); index >= 0 {
-			state.path = strings.TrimSuffix(rest[index:], ")")
-			state.path = strings.TrimPrefix(state.path, "(")
+			candidate := strings.TrimSpace(strings.TrimPrefix(strings.TrimSuffix(rest[index:], ")"), "("))
+			if strings.ContainsAny(candidate, "/\\") {
+				state.path = candidate
+			} else if state.version == "" && candidate != "" {
+				state.version = candidate
+			}
 		}
 		states[target] = state
 	}
