@@ -122,3 +122,10 @@ func statusIndicatorService(c *ui.Context, tone StatusTone, detail string) ui.El
 func statusSlotEmpty(c *ui.Context) ui.Element {
 	return ui.Box(c).Size(statusSlotSize, statusSlotSize).Shrink(0).PassThrough()
 }
+
+// drawUpdateDot paints the 6.5pt update-available dot with a 1pt surface halo.
+func drawUpdateDot(p *ui.Painter, t *ui.Theme, x, y float32) {
+	const size float32 = 6.5
+	p.Fill(ui.Rect{X: x - 1, Y: y - 1, W: size + 2, H: size + 2}, t.Surface, (size+2)/2)
+	p.Fill(ui.Rect{X: x, Y: y, W: size, H: size}, t.Danger, size/2)
+}
