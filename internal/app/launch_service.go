@@ -127,6 +127,12 @@ func (s *LaunchService) loadLedger(path string) {
 		}
 	}
 	s.queue.Restore(file.Items)
+	if len(file.Items) > 0 {
+		select {
+		case s.queueWake <- struct{}{}:
+		default:
+		}
+	}
 }
 
 func (s *LaunchService) persistLedger() {
