@@ -1349,7 +1349,7 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // ⌘F opens the find bar (any session, read-only included); Esc closes it.
+  // ⌘F opens the find bar (any session, read-only included); ⌘G / ⇧⌘G step matches; Esc closes it.
   const openFind = useCallback(() => {
     setFinding(true);
     requestAnimationFrame(() => {
@@ -1357,16 +1357,15 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
       findRef.current?.select();
     });
   }, []);
+  const findKeyRef = useRef<(event: KeyboardEvent) => void>(() => {});
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "f") {
-        event.preventDefault();
-        openFind();
-      }
-    };
+    const onKey = (event: KeyboardEvent) => findKeyRef.current(event);
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [openFind]);
+  }, []);
+  useEffect(() => {
+    setFinding(false);
+  }, [conversationId]);
 
   // The context menu is the system's (chat.showContextMenu); the two actions
   // only the page can run come back through chatMenu.
@@ -1430,8 +1429,35 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
     window.getSelection()?.removeAllRanges();
     composerRef.current?.focus();
   };
+  findKeyRef.current = (event: KeyboardEvent) => {
+    if (event.isComposing || !event.metaKey || event.ctrlKey || event.altKey) return;
+    const key = event.key.toLowerCase();
+    if (!event.shiftKey && key === "f") {
+      event.preventDefault();
+      openFind();
+    } else if (finding && findQuery && key === "g") {
+      event.preventDefault();
+      runFind(findQuery, event.shiftKey);
+    }
+  };
 
   const turns = state?.turns ?? [];
+  const findCount = useMemo(() => {
+    if (!finding || !findQuery) return 0;
+    const needle = findQuery.toLowerCase();
+    let total = 0;
+    for (const turn of turns) {
+      const hay = turnText(turn).toLowerCase();
+      let from = 0;
+      while (true) {
+        const at = hay.indexOf(needle, from);
+        if (at === -1) break;
+        total++;
+        from = at + needle.length;
+      }
+    }
+    return total;
+  }, [finding, findQuery, turns]);
   const keys = useMemo(() => turnKeys(turns), [turns]);
   // Sub-agent cards open one drawer; it closes with the conversation it
   // belonged to or when the sub-agent leaves the list.
@@ -1621,10 +1647,15 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
               }
             }}
           />
-          <button type="button" className="ib" aria-label="Previous match" title="Previous (⇧⏎)" onClick={() => runFind(findQuery, true)}>
+          {findQuery ? (
+            <span className={`findcount${findCount === 0 ? " miss" : ""}`} role="status" aria-live="polite">
+              {findCount === 0 ? "No matches" : `${findCount}`}
+            </span>
+          ) : null}
+          <button type="button" className="ib" aria-label="Previous match" title="Previous (⇧⏎ / ⇧⌘G)" onClick={() => runFind(findQuery, true)}>
             <Icon name="up" size={14} />
           </button>
-          <button type="button" className="ib" aria-label="Next match" title="Next (⏎)" onClick={() => runFind(findQuery, false)}>
+          <button type="button" className="ib" aria-label="Next match" title="Next (⏎ / ⌘G)" onClick={() => runFind(findQuery, false)}>
             <span style={{ display: "inline-block", transform: "rotate(180deg)" }}>
               <Icon name="up" size={14} />
             </span>
