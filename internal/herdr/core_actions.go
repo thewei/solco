@@ -135,13 +135,31 @@ func coreSpawn(socket, cwd, spaceID, tabID string) (string, error) {
 	return result.Address, nil
 }
 
+func isCoreTerminalGone(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "not found") ||
+		strings.Contains(msg, "no such") ||
+		strings.Contains(msg, "exited") ||
+		strings.Contains(msg, "dead") ||
+		strings.Contains(msg, "closed")
+}
+
 func coreKill(socket string, addresses ...string) error {
+	var firstErr error
 	for _, address := range addresses {
 		if err := coreCall(socket, "terminal.kill", map[string]any{"terminal": address}, nil); err != nil {
-			return fmt.Errorf("cannot end terminal %s: %w", address, err)
+			if isCoreTerminalGone(err) {
+				continue
+			}
+			if firstErr == nil {
+				firstErr = fmt.Errorf("cannot end terminal %s: %w", address, err)
+			}
 		}
 	}
-	return nil
+	return firstErr
 }
 
 func defaultCoreCWD(cwd string) string {
