@@ -164,8 +164,12 @@ func (s *Shell) routeAttachMouse(surface *terminalSurface, seq string) {
 		s.queueAgentMouse(surface.paneID, seq)
 		return
 	}
+	base := button &^ 28
+	if base != 64 && base != 65 {
+		return
+	}
 	offset := int(surface.scrollOffset)
-	if button == 64 { // wheel up: further back, offset_from_bottom grows
+	if base == 64 { // wheel up: further back, offset_from_bottom grows
 		offset++
 	} else {
 		offset--
