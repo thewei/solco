@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"unicode"
+
+	"github.com/thewei/solco/internal/herdr"
 )
 
 // P13 File Drop bounds (0.9 P13 / WIX-180..185).
@@ -107,7 +109,12 @@ func (s *Shell) HandleFileDropAt(x, y int, paths []string) error {
 				return nil
 			}
 			surface.term.Paste(quoted)
-			s.status = fmt.Sprintf("Dropped %d path%s to terminal", len(paths), pluralS(len(paths)))
+			if herdr.ParseRef(s.activeInstance).IsRemote() {
+				s.status = fmt.Sprintf("Pasted %d local macOS path%s into remote terminal", len(paths), pluralS(len(paths)))
+				s.pendingToast = "Pasted local macOS path into remote terminal"
+			} else {
+				s.status = fmt.Sprintf("Dropped %d path%s to terminal", len(paths), pluralS(len(paths)))
+			}
 			return nil
 		}
 	}
