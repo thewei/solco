@@ -1503,15 +1503,22 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
       className={subOpen ? "chat with-drawer" : "chat"}
       style={subOpen ? ({ "--drawer-w": `${drawerW}px` } as React.CSSProperties) : undefined}
       onContextMenu={onContextMenu}
+      onDragEnter={(event) => {
+        if (readOnly || voiceBusy || !canAttach || !hasFiles(event)) return;
+        event.preventDefault();
+        setDragging(true);
+      }}
       onDragOver={(event) => {
         if (readOnly || voiceBusy || !canAttach || !hasFiles(event)) return;
         event.preventDefault();
         setDragging(true);
       }}
       onDragLeave={(event) => {
-        if (event.currentTarget === event.target) setDragging(false);
+        const next = event.relatedTarget as Node | null;
+        if (!next || !event.currentTarget.contains(next)) setDragging(false);
       }}
       onDrop={(event) => {
+        setDragging(false);
         if (readOnly || voiceBusy || !canAttach || !hasFiles(event)) return;
         event.preventDefault();
         setDragging(false);
