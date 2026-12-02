@@ -77,22 +77,9 @@ func TestPersonalAgentAgainstTheRealCore(t *testing.T) {
 	}
 	post("/assistants", `{"requestId":"real-1","name":"Someone else"}`, http.StatusConflict)
 
-	var goal struct {
-		Goal personalagent.Goal `json:"goal"`
-	}
-	raw = post("/goals/draft", `{"requestId":"real-2","assistantId":"`+created.Assistant.ID+`","title":"Watch o/r#12","objective":"Tell me when it changes","commitments":[{"kind":"manual","exitCondition":"merged or closed"}]}`, 200)
-	save("goal-draft.json", raw)
-	if err := json.Unmarshal(raw, &goal); err != nil || goal.Goal.State != "draft" {
-		t.Fatalf("draft %v %s", err, raw)
-	}
-	post("/goals/"+goal.Goal.ID+"/pause", `{"requestId":"real-3","expectedRevision":`+itoa(goal.Goal.Revision)+`}`, http.StatusConflict) // a draft cannot be paused
-	raw = post("/goals/"+goal.Goal.ID+"/approve", `{"requestId":"real-4","expectedRevision":`+itoa(goal.Goal.Revision)+`}`, 200)
-	if err := json.Unmarshal(raw, &goal); err != nil || goal.Goal.State != "active" {
-		t.Fatalf("approve %v %s", err, raw)
-	}
-	post("/goals/"+goal.Goal.ID+"/pause", `{"requestId":"real-5","expectedRevision":1}`, http.StatusConflict) // stale
 	raw = post("/assistants/"+created.Assistant.ID+"/rename", `{"requestId":"real-6","name":"Grace","expectedRevision":`+itoa(created.Assistant.Revision)+`}`, 200)
 	save("assistant-renamed.json", raw)
+	post("/assistants/"+created.Assistant.ID+"/pause", `{"requestId":"real-5","expectedRevision":`+itoa(created.Assistant.Revision)+`}`, http.StatusConflict) // stale
 
 	save("overview.json", get("/overview"))
 	save("assistant.json", get("/assistants/"+created.Assistant.ID))
@@ -102,7 +89,7 @@ func TestPersonalAgentAgainstTheRealCore(t *testing.T) {
 	if err := json.Unmarshal(get("/assistants/"+created.Assistant.ID), &page); err != nil {
 		t.Fatal(err)
 	}
-	if page.Assistant.Name != "Grace" || len(page.Goals) != 1 || page.Goals[0].State != "active" || page.Tasks == nil || page.Approvals == nil {
+	if page.Assistant.Name != "Grace" || page.Goals == nil || page.Tasks == nil || page.Approvals == nil {
 		t.Fatalf("page %+v", page)
 	}
 	if resp := h.get("/api/v3/personal-agent/assistants/a_ffffffffffffffff", h.token, nil); resp.StatusCode != http.StatusNotFound {

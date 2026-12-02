@@ -19,7 +19,7 @@ import (
  * [INPUT]: 依赖 Options.PersonalAgent（桌面 Assistants 核心的 CLI 客户端缝，nativeui 提供；门关返回 ok=false）、internal/personalagent 的类型与稳定错误码、server.go 的 guard/writeJSON/writeError
  * [OUTPUT]: 对外提供 PersonalAgentFunc、PersonalAssistantDetail/PersonalTask，
  *           GET /api/v3/personal-agent/overview|assistants|assistants/{id}|goals|tasks/{id}|approvals|inbox，
- *           POST …/assistants（建）、…/assistants/{id}/rename|pause|resume、…/goals/draft、…/goals/{id}/approve|pause|resume|cancel、
+ *           POST …/assistants（建）、…/assistants/{id}/rename|pause|resume、
  *           …/approvals/{id}/decision、…/tasks/{id}/ack|retry|publish，bootstrap 的 capabilities.personalAgent/personalAgentManage/personalAgentApprove，
  *           Server.NotifyPersonalAgent（events 帧 `personal-agent.changed`，只带修订号与计数）
  * [POS]: 手机 Assistants 的 Host 面（2026-11-03 决策，B4）：权威是插件 daemon 的 SQLite 核心，Host 只校验请求形状并经桌面同一个 CLI 客户端转发，不缓存、不重算状态；
@@ -36,7 +36,6 @@ const (
 	maxPAText        = 8 << 10
 	maxPAMemoryText  = 16 << 10 // one memory file written from the phone (the core's own cap is 64 KiB)
 	maxPARequestID   = 128
-	maxPACommitments = 4
 	maxPATasksDetail = 30 // task details (with runs) one Assistant page reads
 	// Command receipts preserve a retry across a phone disconnect. A hung
 	// plugin CLI must nevertheless release Host goroutines and subprocesses.
@@ -491,62 +490,6 @@ func (s *Server) handlePAAssistantEnabled(enabled bool) deviceHandler {
 		s.paWrite(w, r, dev, op, func(ctx context.Context, c *personalagent.Client) (any, error) {
 			a, err := c.SetAssistantEnabled(ctx, req.RequestID, id, enabled, req.ExpectedRevision)
 			return map[string]any{"schema": 1, "assistant": a}, err
-		})
-	}
-}
-
-func (s *Server) handlePADraftGoal(w http.ResponseWriter, r *http.Request, dev Device) {
-	var req struct {
-		RequestID   string                          `json:"requestId"`
-		AssistantID string                          `json:"assistantId"`
-		Title       string                          `json:"title"`
-		Objective   string                          `json:"objective"`
-		Commitments []personalagent.CommitmentInput `json:"commitments"`
-	}
-	if !paBody(w, r, &req, func() string { return req.RequestID }) {
-		return
-	}
-	title := strings.TrimSpace(req.Title)
-	valid := paIDRe.MatchString(req.AssistantID) && title != "" && len(title) <= maxPAShort && paText(title, maxPAShort) &&
-		paText(req.Objective, maxPAText) && len(req.Commitments) <= maxPACommitments
-	for _, c := range req.Commitments {
-		valid = valid && c.Kind != "" && len(c.Kind) <= 40 && paText(c.Kind, 40) && paText(c.SuccessCriteria, maxPAShort) &&
-			paText(c.ExitCondition, maxPAShort) && paText(c.Spec, maxPAShort)
-	}
-	if !valid {
-		writeError(w, http.StatusBadRequest, "bad_request", "")
-		return
-	}
-	s.paWrite(w, r, dev, "goal.draft", func(ctx context.Context, c *personalagent.Client) (any, error) {
-		g, err := c.CreateGoal(ctx, req.RequestID, personalagent.CreateGoalInput{
-			AssistantID: req.AssistantID, Title: title, Objective: strings.TrimSpace(req.Objective), Commitments: req.Commitments,
-		})
-		return map[string]any{"schema": 1, "goal": g}, err
-	})
-}
-
-// handlePAGoalAction serves approve|pause|resume|cancel on one Goal. A Goal is
-// never completed from the phone: completion needs evidence a person reads.
-func (s *Server) handlePAGoalAction(action string) deviceHandler {
-	return func(w http.ResponseWriter, r *http.Request, dev Device) {
-		id, ok := paID(w, r.PathValue("id"))
-		if !ok {
-			return
-		}
-		var req struct {
-			RequestID        string `json:"requestId"`
-			ExpectedRevision int    `json:"expectedRevision"`
-		}
-		if !paBody(w, r, &req, func() string { return req.RequestID }) {
-			return
-		}
-		if req.ExpectedRevision < 1 {
-			writeError(w, http.StatusBadRequest, "bad_request", "")
-			return
-		}
-		s.paWrite(w, r, dev, "goal."+action, func(ctx context.Context, c *personalagent.Client) (any, error) {
-			g, err := c.GoalAction(ctx, req.RequestID, action, id, req.ExpectedRevision, "")
-			return map[string]any{"schema": 1, "goal": g}, err
 		})
 	}
 }

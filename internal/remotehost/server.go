@@ -671,10 +671,6 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST "+pa+"/assistants/{id}/coordinator/start", s.auth(s.handlePAStartCoordinator))
 	mux.Handle("POST "+pa+"/assistants/{id}/coordinator/stop", s.auth(s.handlePAStopCoordinator))
 	mux.Handle("GET "+pa+"/assistants/{id}/coordinator/chat", s.auth(s.handlePACoordinatorChat))
-	mux.Handle("POST "+pa+"/goals/draft", s.auth(s.handlePADraftGoal))
-	for _, action := range []string{"approve", "pause", "resume", "cancel"} {
-		mux.Handle("POST "+pa+"/goals/{id}/"+action, s.auth(s.handlePAGoalAction(action)))
-	}
 	mux.Handle("GET "+pa+"/assistants/{id}/instructions", s.auth(s.handlePAInstructions))
 	mux.Handle("POST "+pa+"/assistants/{id}/instructions", s.auth(s.handlePASetInstructions))
 	mux.Handle("POST "+pa+"/assistants/{id}/instructions/restore", s.auth(s.handlePARestoreInstructions))

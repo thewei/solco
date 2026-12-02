@@ -341,12 +341,6 @@ func TestPersonalAgentWritesForwardIdsAndRevisions(t *testing.T) {
 	if call := core.lastCall(); !strings.HasPrefix(call, "assistant task publish "+paTaskT) || !strings.Contains(call, `"expectedRevision":3`) {
 		t.Fatalf("publish call %q", call)
 	}
-	if got := post("/goals/"+paGoalG+"/approve", `{"requestId":"req-2","expectedRevision":2}`); got != 200 {
-		t.Fatalf("approve: %d", got)
-	}
-	if call := core.lastCall(); !strings.HasPrefix(call, "assistant goal approve "+paGoalG) {
-		t.Fatalf("goal approve call %q", call)
-	}
 	if got := post("/approvals/"+paApprovalP+"/decision", `{"requestId":"req-3","actionHash":"`+paHash+`","approve":true}`); got != 200 {
 		t.Fatalf("decision: %d", got)
 	}
@@ -355,9 +349,6 @@ func TestPersonalAgentWritesForwardIdsAndRevisions(t *testing.T) {
 	}
 	if got := post("/tasks/"+paTaskT+"/retry", `{"requestId":"req-4","expectedRevision":5}`); got != 200 {
 		t.Fatalf("retry: %d", got)
-	}
-	if got := post("/goals/draft", `{"requestId":"req-5","assistantId":"`+paAssistantA+`","title":"Watch PR 12","commitments":[{"kind":"manual","spec":"{}"}]}`); got != 200 {
-		t.Fatalf("draft: %d", got)
 	}
 }
 
@@ -370,11 +361,8 @@ func TestPersonalAgentRejectsMalformedRequestsBeforeTheCore(t *testing.T) {
 		{"/assistants/" + paAssistantA + "/rename", `{"requestId":"r","name":"Ada"}`}, // no expectedRevision
 		{"/assistants/" + paAssistantA + "/rename", `{"requestId":"r","name":"a\nb","expectedRevision":1}`},
 		{"/assistants/" + paAssistantA + "/pause", `{"requestId":"r"}`},
+		{"/assistants/" + paAssistantA + "/pause", `not json`},
 		{"/assistants/not-an-id/rename", `{"requestId":"r","name":"Ada","expectedRevision":1}`},
-		{"/goals/draft", `{"requestId":"r","assistantId":"nope","title":"x"}`},
-		{"/goals/draft", `{"requestId":"r","assistantId":"` + paAssistantA + `","title":"x","commitments":[{},{},{},{},{}]}`},
-		{"/goals/" + paGoalG + "/approve", `not json`},
-		{"/goals/" + paGoalG + "/cancel", `{"requestId":"r"}`},
 		{"/approvals/" + paApprovalP + "/decision", `{"requestId":"r","actionHash":"abc","approve":true}`},
 		{"/approvals/" + paApprovalP + "/decision", `{"requestId":"r","actionHash":"` + strings.Repeat("G", 64) + `"}`},
 		{"/tasks/" + paTaskT + "/ack", `{"requestId":"` + long + `","expectedRevision":1}`},
@@ -403,7 +391,7 @@ func TestPersonalAgentMapsTheCoresRefusals(t *testing.T) {
 	for code, want := range cases {
 		h, core := paHarness(t, true)
 		core.fail = &personalagent.Error{Code: code, Message: "the core's own words"}
-		status, body := h.send("POST", "/api/v3/personal-agent/goals/"+paGoalG+"/pause", h.token, `{"requestId":"r","expectedRevision":2}`)
+		status, body := h.send("POST", "/api/v3/personal-agent/assistants/"+paAssistantA+"/pause", h.token, `{"requestId":"r","expectedRevision":2}`)
 		if status != want {
 			t.Errorf("%s: status %d, want %d", code, status, want)
 		}
@@ -556,7 +544,7 @@ func TestPersonalAgentGolden(t *testing.T) {
 	golden(t, "personal-agent-decision.json", decided)
 	h2, core := paHarness(t, true)
 	core.fail = &personalagent.Error{Code: "stale_revision", Message: "revision is stale"}
-	_, stale := h2.send("POST", "/api/v3/personal-agent/goals/"+paGoalG+"/approve", h2.token, `{"requestId":"r","expectedRevision":1}`)
+	_, stale := h2.send("POST", "/api/v3/personal-agent/assistants/"+paAssistantA+"/pause", h2.token, `{"requestId":"r","expectedRevision":1}`)
 	golden(t, "error-personal-agent-stale.json", stale)
 	h3 := newHarness(t)
 	golden(t, "error-personal-agent-unavailable.json", bodyOf(t, h3.get("/api/v3/personal-agent/overview", h3.token, nil)))
