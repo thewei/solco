@@ -26,6 +26,7 @@ type RemoteMachines struct {
 	mu         sync.Mutex
 	states     map[string]herdr.MachineState
 	checkedAt  time.Time
+	failedAt   time.Time
 	refreshing bool
 	now        func() time.Time
 }
@@ -80,7 +81,10 @@ func machineStatus(m herdr.Machine, bridged bool, states map[string]herdr.Machin
 // refreshIfStale starts one background `machine status` when the cache is old; callers never wait.
 func (r *RemoteMachines) refreshIfStale() {
 	r.mu.Lock()
-	if r.refreshing || (r.states != nil && r.now().Sub(r.checkedAt) < machineStateTTL) {
+	now := r.now()
+	if r.refreshing ||
+		(r.states != nil && now.Sub(r.checkedAt) < machineStateTTL) ||
+		(!r.failedAt.IsZero() && now.Sub(r.failedAt) < machineStateTTL) {
 		r.mu.Unlock()
 		return
 	}
@@ -92,7 +96,9 @@ func (r *RemoteMachines) refreshIfStale() {
 		defer r.mu.Unlock()
 		r.refreshing = false
 		if err == nil {
-			r.states, r.checkedAt = states, r.now()
+			r.states, r.checkedAt, r.failedAt = states, r.now(), time.Time{}
+		} else {
+			r.failedAt = r.now()
 		}
 	}()
 }
@@ -112,7 +118,7 @@ func (r *RemoteMachines) Connect(ctx context.Context, id string) error {
 	err = r.manager.ConnectMachine(ctx, id)
 	if err == nil {
 		r.mu.Lock()
-		r.checkedAt = time.Time{} // the next List re-checks; the bridge already says connected
+		r.checkedAt, r.failedAt = time.Time{}, time.Time{} // the next List re-checks; the bridge already says connected
 		r.mu.Unlock()
 		return nil
 	}
