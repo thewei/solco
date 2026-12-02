@@ -2923,11 +2923,17 @@ html[data-host="phone"] .turn.assistant.pending {
   margin-bottom: 14px;
 }
 
-/* The outline rail keeps to the gutter the 16 px column leaves it. */
+/* The outline rail keeps a compact visual bar while widening the transparent touch hit area. */
 html[data-host="phone"] .toc {
-  left: 2px;
-  width: 12px;
-  overflow: hidden;
+  left: 0;
+  width: 28px;
+  padding: 4px 12px 4px 4px;
+  overflow: visible;
+}
+html[data-host="phone"] .toc .tick {
+  min-width: 24px;
+  min-height: 22px;
+  justify-content: flex-start;
 }
 html[data-host="phone"] .toc .tick.on i {
   width: 10px !important;
