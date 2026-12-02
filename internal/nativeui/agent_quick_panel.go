@@ -160,6 +160,12 @@ func (s *Shell) quickPanelEntryRow(c *ui.Context, entry StatusCenterEntry, dupPr
 			func() {
 				s.hideQuickPanel()
 				s.openChat(card)
+			},
+			func() {
+				s.hideQuickPanel()
+				s.rememberPaneSurface(card.PaneID, WorkspaceSurfaceTerminal)
+				s.openAgentCard(card)
+				s.showSurface(WorkspaceSurfaceTerminal)
 			})
 		// §17.2: the usage caption renders under the card when the cached
 		// History-meta projection has facts, lined up with the card's text.

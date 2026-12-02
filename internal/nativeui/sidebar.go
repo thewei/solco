@@ -693,7 +693,8 @@ func (s *Shell) agentCardItem(c *ui.Context, card agent.AgentCardModel, dupProje
 	// (2026-10-31 sub-agent views).
 	s.nestedSubagentRows(c, card, &s.nav.agents,
 		func(sub history.Subagent) { s.openSubagentDrawer(card, sub) },
-		func() { s.openChat(card) })
+		func() { s.openChat(card) },
+		nil)
 }
 
 // agentGroup is one group of cards in the sidebar Agents list (grouped by

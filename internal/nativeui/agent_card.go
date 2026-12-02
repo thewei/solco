@@ -376,7 +376,7 @@ func (s *Shell) earlierSubagents(card agent.AgentCardModel) int {
 // the list was cut, then the newest sub-agents. openSub runs on a sub-agent
 // row's click; openAll on the "earlier" row's (Chat's roster lists them all).
 // nav registers the rows with the sidebar's keyboard model (nil: none).
-func (s *Shell) nestedSubagentRows(c *ui.Context, card agent.AgentCardModel, nav *listNav, openSub func(history.Subagent), openAll func()) {
+func (s *Shell) nestedSubagentRows(c *ui.Context, card agent.AgentCardModel, nav *listNav, openSub func(history.Subagent), openAll func(), openSvc func()) {
 	subs := s.nestedSubagents(card)
 	if n := s.earlierSubagents(card); n > 0 {
 		t := c.Theme()
@@ -429,17 +429,22 @@ func (s *Shell) nestedSubagentRows(c *ui.Context, card agent.AgentCardModel, nav
 			}
 		}
 		if row.Clicked() {
-			s.rememberPaneSurface(card.PaneID, WorkspaceSurfaceTerminal)
-			s.openAgentCard(card)
+			if openSvc != nil {
+				openSvc()
+			} else {
+				s.rememberPaneSurface(card.PaneID, WorkspaceSurfaceTerminal)
+				s.openAgentCard(card)
+				s.showSurface(WorkspaceSurfaceTerminal)
+			}
 		}
 	}
 }
 
 // cardService is the service running in the card's pane (a dev server the
-// Agent started), shown nested like a sub-agent; none while the parent's
-// nested rows are folded or the pane has no listener.
+// Agent started), shown nested like a sub-agent whenever the pane has live
+// listening ports (not auto-hidden by the 10-minute subagent fold timer).
 func (s *Shell) cardService(card agent.AgentCardModel) (paneServiceActivity, bool) {
-	if card.PaneID == "" || s.subagentsFolded(card, time.Now()) {
+	if card.PaneID == "" {
 		return paneServiceActivity{}, false
 	}
 	act, ok := s.serviceIndex.Panes[card.PaneID]
