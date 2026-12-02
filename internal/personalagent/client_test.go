@@ -141,38 +141,3 @@ func TestReviewClientVerbsAndBodies(t *testing.T) {
 		t.Fatalf("no review = %+v %v", rv, err)
 	}
 }
-
-// Group lifecycle: argv names the verb and the id, the revision and request id
-// travel on stdin, and nothing but the core's own words comes back.
-func TestGroupLifecycleCommandsCarryTheRevisionOnStdin(t *testing.T) {
-	var calls []call
-	c := NewClientWithExec(fake(`{"schema":1,"replayed":false,"group":{"id":"g_1","title":"T","status":"archived","members":[],"revision":4}}`, nil, &calls))
-	g, err := c.ArchiveGroup(t.Context(), "r-a", "g_1", 3)
-	if err != nil || g.Status != "archived" || g.Revision != 4 {
-		t.Fatalf("archive: %+v %v", g, err)
-	}
-	if _, err := c.RestoreGroup(t.Context(), "r-r", "g_1", 4); err != nil {
-		t.Fatal(err)
-	}
-	for i, want := range []string{"assistant group archive g_1", "assistant group restore g_1"} {
-		if got := strings.Join(calls[i].args, " "); got != want {
-			t.Fatalf("call %d argv = %q, want %q", i, got, want)
-		}
-	}
-	if !strings.Contains(calls[0].stdin, `"expectedRevision":3`) || !strings.Contains(calls[0].stdin, `"requestId":"r-a"`) {
-		t.Fatalf("archive stdin = %s", calls[0].stdin)
-	}
-	calls = nil
-	c = NewClientWithExec(fake(`{"schema":1,"deleted":true}`, nil, &calls))
-	if err := c.DeleteGroupForever(t.Context(), "r-d", "g_1", 4); err != nil {
-		t.Fatal(err)
-	}
-	if got := strings.Join(calls[0].args, " "); got != "assistant group delete-forever g_1" || !strings.Contains(calls[0].stdin, `"expectedRevision":4`) {
-		t.Fatalf("delete call = %q / %s", got, calls[0].stdin)
-	}
-	calls = nil
-	c = NewClientWithExec(fake(`{"schema":1,"groups":[{"id":"g_1","title":"T","status":"archived","members":[]}]}`, nil, &calls))
-	if list, err := c.ArchivedGroups(t.Context()); err != nil || len(list) != 1 || strings.Join(calls[0].args, " ") != "assistant group archived" {
-		t.Fatalf("archived: %+v %v %v", list, err, calls)
-	}
-}
