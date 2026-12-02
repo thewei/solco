@@ -535,15 +535,38 @@ func (m *Manager) codexUntrusted() []string {
 	script := filepath.Base(m.scriptPath(ProviderCodex))
 	var untrusted []string
 	for _, event := range codexHookEvents {
+		eventUntrusted := false
 		for group, entry := range arrayOf(objectOf(root["hooks"])[event]) {
-			if !wiringContains([]any{entry}, script) {
+			obj, ok := entry.(map[string]any)
+			if !ok {
 				continue
 			}
-			key := fmt.Sprintf("%s:%s:%d:0", m.codexHooksPath(), snakeCase(event), group)
-			if !tomlTableHas(config, `[hooks.state."`+key+`"]`, "trusted_hash") {
-				untrusted = append(untrusted, event)
+			if enabled, ok := obj["enabled"].(bool); ok && !enabled {
+				continue
 			}
-			break
+			var hookIndices []int
+			if nested := arrayOf(obj["hooks"]); len(nested) > 0 {
+				for hi, h := range nested {
+					if wiringContains([]any{h}, script) {
+						hookIndices = append(hookIndices, hi)
+					}
+				}
+			} else if wiringContains([]any{entry}, script) {
+				hookIndices = append(hookIndices, 0)
+			}
+			for _, hi := range hookIndices {
+				key := fmt.Sprintf("%s:%s:%d:%d", m.codexHooksPath(), snakeCase(event), group, hi)
+				if !tomlTableHas(config, `[hooks.state."`+key+`"]`, "trusted_hash") {
+					eventUntrusted = true
+					break
+				}
+			}
+			if eventUntrusted {
+				break
+			}
+		}
+		if eventUntrusted {
+			untrusted = append(untrusted, event)
 		}
 	}
 	sort.Strings(untrusted)
@@ -653,6 +676,9 @@ func wiringContains(entries []any, scriptName string) bool {
 	for _, entry := range entries {
 		obj, ok := entry.(map[string]any)
 		if !ok {
+			continue
+		}
+		if enabled, ok := obj["enabled"].(bool); ok && !enabled {
 			continue
 		}
 		if command, ok := obj["command"].(string); ok && strings.Contains(command, scriptName) {
