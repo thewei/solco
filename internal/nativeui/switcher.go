@@ -240,7 +240,7 @@ func (s *Shell) handleSwitcherKeys(c *ui.Context) {
 	}
 	switch {
 	case c.Shortcut(0, ui.KeyEscape):
-		s.closeAgentSwitcher(true)
+		s.closeAgentSwitcher(false)
 	case c.Shortcut(0, ui.KeyEnter):
 		s.commitAgentSwitcher()
 	}
