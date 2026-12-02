@@ -11,8 +11,6 @@
 - `build-tailcat-mobile.sh`：手机端 Tailcat 隧道的唯一可复现构建——`android` 出 AAR（默认 arm64，`ANDROID_ABIS` 可加宽）、`ios` 出 XCFramework（设备+模拟器），落到 `../solco-mobile/modules/solco-tailcat-transport/{android/libs,ios/Frameworks}` 并写 `.sha256`；输入是嵌套 Go 模块 `mobilebridge/tailcatbridge`（gomobile 门面，不进根模块依赖）；产物从不手拷、不入库
 - `check-hostd-chat-stream-process.py`：真实编译并运行隔离 `solco-hostd` 辅助进程；私有 Herdr 服务/证书/设备凭据/TLS bootstrap，接收 Pi Socket 帧，终止释放 Socket；不注册用户 launchd
 - `check-herdr-omp-chat-stream.py`：SC-05 真实 Herdr 0.9.5 + OMP TUI 集成验收；短 /tmp HOME 独立 Herdr Socket + scratch Pane + 真 OMP + 127.0.0.1 假模型 + Solco Extension 独立安装到沙箱 HOME；一窗格连续两次 Herdr agent.prompt（16 帧含 read tool、6 text_delta、2 个 agent_end），校验原 TUI 显示、单 Agent/连续序号/同一转录路径；无需付费 API，不接触用户的 Herdr/OMP/App。
-- `install-omp-chat-stream.sh`：按需 --check/--install/--uninstall 独立 OMP 扩展；拒绝覆盖外来文件/符号链接，不触碰 Herdr 扩展
-- `install-omp-chat-stream.test.sh`：隔离 HOME 的安装/升级/幂等/外来文件拒绝/卸载回归
 - `publish-remote-helper.sh`：打包/发布远程桌面 Helper
 - `embed-remote-helper.sh`：构建时把远程桌面 Helper 嵌入 App
 - `embed-hostd.sh`：打包应用常驻 Host Helper
