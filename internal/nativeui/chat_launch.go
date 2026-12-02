@@ -19,7 +19,7 @@ import (
 
 // launchPatience bounds how long one StartSession transaction may hold the
 // launching Chat before the failure card offers the Terminal exit.
-const launchPatience = 45 * time.Second
+const launchPatience = 90 * time.Second
 
 // errTransactionNoPane marks a transaction that answered without a pane:
 // nothing verifiable was started.
