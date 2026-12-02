@@ -1,6 +1,7 @@
 package herdr
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -169,6 +170,12 @@ func coreCreateProject(socket string, params map[string]any) (string, string, er
 		}))
 		return nil
 	})
+	if err != nil {
+		var uncertain *DeliveryUncertainError
+		if !errors.As(err, &uncertain) {
+			_ = coreKill(socket, address)
+		}
+	}
 	return tabID, address, err
 }
 
@@ -239,6 +246,12 @@ func coreCreateTab(socket string, p Projection, params map[string]any) (string, 
 		space["tabs"] = append(spaceTabs(space), newCoreTab(tabID, "", address))
 		return nil
 	})
+	if err != nil {
+		var uncertain *DeliveryUncertainError
+		if !errors.As(err, &uncertain) {
+			_ = coreKill(socket, address)
+		}
+	}
 	return tabID, address, err
 }
 
@@ -269,6 +282,12 @@ func coreSplitPane(socket string, p Projection, params map[string]any) (string, 
 		}
 		return nil
 	})
+	if err != nil {
+		var uncertain *DeliveryUncertainError
+		if !errors.As(err, &uncertain) {
+			_ = coreKill(socket, address)
+		}
+	}
 	return target.TabID, address, err
 }
 
