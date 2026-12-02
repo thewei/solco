@@ -59,8 +59,6 @@ type personal struct {
 	disp          *personalagent.Dispatcher
 	cancel        context.CancelFunc
 	ctx           context.Context
-	beat          *personalagent.Beater
-	triggers      *personalagent.TriggerScheduler
 	sup           *personalagent.Supervisor
 	reports       *personalagent.ReportPump
 	routines      *personalagent.RoutineKeeper
@@ -133,8 +131,6 @@ func startPersonal(n *notify.Notifier) *personal {
 		Worktrees: &personalagent.Worktrees{Store: store, Root: personalagent.DefaultWorktreeRoot()},
 	}
 	p.rules = &personalagent.RuleScheduler{Store: store, Load: config.Load}
-	p.beat = &personalagent.Beater{Store: store}
-	p.triggers = &personalagent.TriggerScheduler{Store: store}
 	p.sup = &personalagent.Supervisor{Store: store}
 	// One durable reporting outbox into the existing original OMP pane,
 	// through Herdr's normal agent.prompt. Unlike Group/Worker delivery,
@@ -191,18 +187,6 @@ func startPersonal(n *notify.Notifier) *personal {
 func (p *personal) tick() {
 	if p == nil {
 		return
-	}
-	// Heartbeats are a few indexed reads and, at most, one task insert each.
-	if r, err := p.beat.Tick(); err != nil {
-		log.Printf("assistants: heartbeat: %v", err)
-	} else if r.Woke > 0 {
-		log.Printf("assistants: %d heartbeat wake(s) queued", r.Woke)
-	}
-	// Approved event triggers: each new matching event becomes one task.
-	if r, err := p.triggers.Tick(); err != nil {
-		log.Printf("assistants: triggers: %v", err)
-	} else if r.Fired > 0 {
-		log.Printf("assistants: %d trigger task(s) queued", r.Fired)
 	}
 	// The Goal supervisor: facts from the event log, milestones handed out and
 	// verified, completion earned — deterministic reads and a few inserts.

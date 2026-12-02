@@ -76,22 +76,6 @@ func TestBudgetLedgerRecordsASuggestLevelHold(t *testing.T) {
 	}
 }
 
-func TestBudgetLedgerTriggerSpendAndHold(t *testing.T) {
-	e := newTrigEnv(t)
-	_, ap := e.draft(t, "d1")
-	e.approve(t, ap)
-	setProactivity(t, e.s, e.a.ID, func(in *ProactivityInput) { in.DailyBudget = 1 })
-	e.fail(t, e.mon)
-	e.sch.Tick()
-	e.fail(t, e.mon)
-	e.sch.Tick()
-	e.sch.Tick()
-	sum, _ := e.s.BudgetSummary(e.a.ID, 20)
-	if sum.Spent["trigger"] != 1 || sum.SpentToday != 1 || heldCount(sum, "trigger", "budget") != 1 {
-		t.Fatalf("summary = %+v", sum)
-	}
-}
-
 func TestBudgetLedgerIsBoundedAndKeepsNoText(t *testing.T) {
 	clock := &tickClock{t: time.Unix(1_800_000_000, 0)}
 	s, _ := openTest(t, WithClock(clock.now))
@@ -110,42 +94,5 @@ func TestBudgetLedgerIsBoundedAndKeepsNoText(t *testing.T) {
 	_ = s.db.QueryRow(`SELECT COUNT(*) FROM budget_events`).Scan(&n)
 	if n != 1 {
 		t.Fatalf("rows after retention = %d", n)
-	}
-}
-
-func TestBudgetLedgerWakeSpendAndWakeBudgetHold(t *testing.T) {
-	now := time.Unix(1_800_000_000, 0)
-	s, _ := openTest(t, WithClock(func() time.Time { return now }))
-	a := mustAssistant(t, s, "a1", "Ada")
-	h := setBeat(t, s, a, HeartbeatInput{Cron: "*/10 * * * *", Checklist: "- look", WakeBudget: 1})
-	h = approveWake(t, s, h)
-	b := beater(s, &now)
-	_, _ = b.Tick() // baseline
-	for i := 0; i < 3; i++ {
-		now = now.Add(11 * time.Minute)
-		_, _ = b.Tick()
-		for _, tk := range taskTitles(t, s, a, "Heartbeat") {
-			if tk.State == TaskQueued {
-				_, run := claimAndRun(t, s, tk)
-				_ = s.FinishRun(run.ID, RunDone, "nothing to do")
-			}
-		}
-	}
-	sum, err := s.BudgetSummary(a.ID, 20)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if sum.Spent["wake"] != 1 || heldCount(sum, "wake", "wake_budget") != 1 || !sum.Wake.Approved || sum.Wake.Budget != 1 || sum.Wake.UsedToday != 1 {
-		t.Fatalf("summary = %+v", sum)
-	}
-	// Quiet hours hold a wake with their own reason.
-	setProactivity(t, s, a.ID, func(in *ProactivityInput) { in.Level = LevelSuggest })
-	now = now.Add(24 * time.Hour)
-	_, _ = b.Tick()
-	now = now.Add(11 * time.Minute)
-	_, _ = b.Tick()
-	sum, _ = s.BudgetSummary(a.ID, 20)
-	if heldCount(sum, "wake", "level") != 1 {
-		t.Fatalf("a Suggest-level hold is recorded: %+v", sum.Held)
 	}
 }

@@ -3,9 +3,9 @@
     "assistantId": "a_0000000000000001",
     "capability": "task.delegate",
     "effect": "allow",
-    "expiresAt": 1802592003000,
+    "expiresAt": 1802592002000,
     "id": "gr_00000000000000a1",
-    "issuedAt": 1800000003000,
+    "issuedAt": 1800000002000,
     "issuedBy": "owner",
     "maxPerDay": 5,
     "scope": {

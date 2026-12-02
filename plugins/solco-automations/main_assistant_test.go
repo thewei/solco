@@ -23,7 +23,6 @@ func TestAssistantMutationsWakeSchedulerButPollingDoesNot(t *testing.T) {
 		{"resume Routine", []string{"routine", "resume", "routine-name"}, true},
 		{"Owner approval", []string{"approval", "decide", "ap-1"}, true},
 		{"Goal plan", []string{"goal", "set-plan", "g-1"}, true},
-		{"Heartbeat wake", []string{"heartbeat", "request-wake", "a-1"}, true},
 		{"rule adoption", []string{"rule", "adopt"}, true},
 		{"Assistant list polling", []string{"list"}, false},
 		{"Assistant overview polling", []string{"overview"}, false},

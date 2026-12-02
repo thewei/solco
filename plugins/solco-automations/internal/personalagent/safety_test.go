@@ -50,12 +50,6 @@ func TestNoSandboxMeansNoSafetyPromise(t *testing.T) {
 			t.Fatalf("task %s is a command: %v", cmd, err)
 		}
 	}
-	// The approval card for a model wake says what the limits really are.
-	setBeat(t, s, mustAssistantByID(t, s, id["id"].(string)), HeartbeatInput{Cron: "*/10 * * * *", WakeBudget: 1})
-	card, _, err := s.RequestHeartbeatApproval("w", id["id"].(string))
-	if err != nil || !strings.Contains(card.Action, "not an enforced sandbox") {
-		t.Fatalf("card = %+v %v", card, err)
-	}
 }
 
 func mustAssistantByID(t *testing.T, s *Store, id string) Assistant {

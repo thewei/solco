@@ -89,8 +89,6 @@ func assistantNeedsDaemon(args []string) bool {
 		return op == "draft" || op == "resume" || op == "pause" || op == "cancel"
 	case "approval":
 		return op == "decide" || op == "request"
-	case "heartbeat":
-		return op == "set" || op == "request-wake"
 	case "rule":
 		return op == "adopt" || op == "rollback"
 	case "review":

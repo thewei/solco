@@ -584,7 +584,7 @@ func (s *Store) finishRun(runID, status, note string, res *WorkerResult) error {
 			if _, err := tx.Exec(`UPDATE tasks SET state=CASE WHEN kind=? THEN ? ELSE state END,
 				review_state=CASE WHEN kind=? THEN 'pending' ELSE review_state END,
 				needs_you=CASE WHEN kind=? OR (rule_id<>'' AND rule_id<>?) THEN 1 ELSE 0 END WHERE id=(SELECT task_id FROM runs WHERE id=?)`,
-				KindCoding, TaskReviewRequired, KindCoding, KindCoding, HeartbeatRule, runID); err != nil {
+				KindCoding, TaskReviewRequired, KindCoding, KindCoding, "heartbeat", runID); err != nil {
 				return err
 			}
 			return emitRunTask(tx, runID, "task.completed", now)

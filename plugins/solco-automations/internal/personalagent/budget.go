@@ -118,12 +118,6 @@ func (s *Store) BudgetSummary(assistantID string, limit int) (BudgetSummary, err
 		DailyBudget: pol.DailyBudget, SpentToday: pol.DispatchToday, Remaining: max(0, pol.DailyBudget-pol.DispatchToday),
 		Spent: map[string]int{}, Held: []BudgetHold{}, Recent: []BudgetEvent{}, Unmeasured: []string{"tokens", "cost"},
 	}
-	if h, err := s.GetHeartbeat(assistantID); err == nil {
-		sum.Wake = BudgetWakeInfo{Approved: h.WakeApproved, Budget: h.WakeBudget}
-		if h.WakesDay == now.UTC().Format("2006-01-02") {
-			sum.Wake.UsedToday = h.WakesToday
-		}
-	}
 	rows, err := s.db.Query(`SELECT kind,outcome,reason,COUNT(*) FROM budget_events WHERE assistant_id=? AND day=? GROUP BY kind,outcome,reason ORDER BY kind,reason`, assistantID, pol.day)
 	if err != nil {
 		return sum, wrapBusy(err)

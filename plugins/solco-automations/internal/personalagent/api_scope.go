@@ -50,8 +50,6 @@ var coordinatorScope = map[string]scopeRule{
 	"routine draft":  {own: "body"},
 	"routine list":   {own: "flag"},
 	"routine show":   {target: "routine"},
-	"trigger draft":  {own: "body"},
-	"trigger list":   {own: "flag"},
 	"memory read":    {own: "pos"},
 	"memory add":     {own: "pos"},
 	"memory write":   {own: "pos"}, // its own file only; USER.md (write-user) is the person's

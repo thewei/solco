@@ -224,19 +224,3 @@ func TestTraceFollowsGoalToTaskToRuns(t *testing.T) {
 		t.Fatalf("a goal id traces to itself: %v", g2)
 	}
 }
-
-func TestScopedCallerDraftsATriggerForItselfOnly(t *testing.T) {
-	api, ada, bob, bobTask, _ := scopedPair(t)
-	mon := mkTask(t, api.Store, "mon-0001", ada, "Monitor")
-	ok, err := call(t, api, fmt.Sprintf(`{"requestId":"trg-own-01","name":"diagnose","on":"task.failed","taskId":%q,"title":"Diagnose","brief":"why"}`, mon.ID), "assistant", "--as", ada, "trigger", "draft")
-	if err != nil || field(ok, "trigger", "state") != "draft" || field(ok, "approval", "state") != "pending" {
-		t.Fatalf("own draft: %v %v", ok, err)
-	}
-	_, err = call(t, api, fmt.Sprintf(`{"requestId":"trg-bob-01","assistantId":%q,"name":"x1","on":"task.failed","taskId":%q,"title":"t","brief":"b"}`, bob, bobTask), "assistant", "--as", ada, "trigger", "draft")
-	if codeOf(err) != "forbidden" {
-		t.Fatalf("a trigger for another Assistant: %q", codeOf(err))
-	}
-	if _, err := call(t, api, "", "assistant", "--as", ada, "trigger", "list", "--assistant", bob); codeOf(err) != "forbidden" {
-		t.Fatalf("listing another Assistant's triggers: %q", codeOf(err))
-	}
-}

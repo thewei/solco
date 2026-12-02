@@ -36,7 +36,6 @@ func lockDB(t *testing.T, path string) func() {
 func TestDatabaseLockIsBoundedAndLeavesNothingBehind(t *testing.T) {
 	s, path := openTest(t, WithBusyTimeout(50*time.Millisecond))
 	a := mustAssistant(t, s, "a1", "Ada")
-	setBeat(t, s, a, HeartbeatInput{Cron: "*/10 * * * *"})
 	release := lockDB(t, path)
 	start := time.Now()
 	_, _, err := s.CreateTask("t1", CreateTaskInput{AssistantID: a.ID, Title: "x", Brief: "y", Kind: KindResearch})
@@ -45,10 +44,6 @@ func TestDatabaseLockIsBoundedAndLeavesNothingBehind(t *testing.T) {
 	}
 	if time.Since(start) > 2*time.Second {
 		t.Fatalf("the wait was not bounded: %v", time.Since(start))
-	}
-	now := time.Unix(1_800_000_000, 0)
-	if _, err := (&Beater{Store: s, Now: func() time.Time { return now }}).Tick(); !errors.Is(err, ErrBusy) {
-		t.Fatalf("heartbeat under a lock: %v", err)
 	}
 	release()
 	if tasks, _ := s.ListTasks(a.ID); len(tasks) != 0 {
@@ -89,33 +84,6 @@ func TestEventWriteFailureRollsTheTransitionBack(t *testing.T) {
 	after, _ := s.Events(a.ID, 0, 100)
 	if len(after) != len(before)+1 || after[len(after)-1].Kind != "task.completed" {
 		t.Fatalf("events before=%d after=%d", len(before), len(after))
-	}
-}
-
-// A heartbeat whose task cannot be written spends no budget and does not
-// advance its clock: the next tick tries again.
-func TestHeartbeatWakeIsAllOrNothing(t *testing.T) {
-	s, _ := openTest(t)
-	a := mustAssistant(t, s, "a1", "Ada")
-	now := time.Unix(1_800_000_000, 0)
-	h := setBeat(t, s, a, HeartbeatInput{Cron: "*/10 * * * *", WakeBudget: 1})
-	approveWake(t, s, h)
-	b := beater(s, &now)
-	_, _ = b.Tick()
-	now = now.Add(11 * time.Minute)
-	if _, err := s.db.Exec(`CREATE TRIGGER no_tasks BEFORE INSERT ON tasks BEGIN SELECT RAISE(ABORT, 'boom'); END`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := b.Tick(); err == nil {
-		t.Fatal("expected the failed wake to surface")
-	}
-	got, _ := s.GetHeartbeat(a.ID)
-	if got.WakesToday != 0 || got.LastBeatAt == now.UnixMilli() {
-		t.Fatalf("a failed wake spent its budget or moved its clock: %+v", got)
-	}
-	_, _ = s.db.Exec(`DROP TRIGGER no_tasks`)
-	if r, err := b.Tick(); err != nil || r.Woke != 1 {
-		t.Fatalf("retry: %+v %v", r, err)
 	}
 }
 

@@ -246,17 +246,7 @@ func (p *ReportPump) tickOne(id string) (string, error) {
 		// new work after a verified reply. This also exposes Verified counts.
 		return p.reconcileReportReply(r)
 	}
-	isWake := r.State == ReportQueued && r.Kind == "wake"
-	if isWake {
-		// A wake that waited too long is dropped with a fact, even in quiet hours.
-		if r.WakeQueuedAt > 0 && s.nowMS()-r.WakeQueuedAt > WakeExpiry.Milliseconds() {
-			return p.expireWake(id, r, s.nowMS())
-		}
-		// Quiet Hours defer (the wake stays queued); Respond/Suggest hold it.
-		if policy.QuietNow || policy.Level != LevelFollowUp {
-			return "", nil
-		}
-	} else if policy.ReportEveryMin <= 0 || policy.QuietNow || policy.Level == LevelRespond {
+	if policy.ReportEveryMin <= 0 || policy.QuietNow || policy.Level == LevelRespond {
 		return "", nil
 	}
 	c, err := s.GetCoordinator(id)
@@ -324,23 +314,14 @@ func (p *ReportPump) tickOne(id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if r.Kind == "wake" {
-		if latestPolicy.QuietNow || latestPolicy.Level != LevelFollowUp {
-			return "", nil
-		}
-	} else if latestPolicy.ReportEveryMin <= 0 || latestPolicy.QuietNow || latestPolicy.Level == LevelRespond {
+	if latestPolicy.ReportEveryMin <= 0 || latestPolicy.QuietNow || latestPolicy.Level == LevelRespond {
 		return "", nil
 	}
 	marker, err := newReportMarker()
 	if err != nil {
 		return "", err
 	}
-	var prompt string
-	if r.Kind == "wake" {
-		prompt, err = s.coordinatorWakePrompt(id, r, marker)
-	} else {
-		prompt, err = s.coordinatorReportPrompt(id, r, marker)
-	}
+	prompt, err := s.coordinatorReportPrompt(id, r, marker)
 	if err != nil {
 		return "", err
 	}

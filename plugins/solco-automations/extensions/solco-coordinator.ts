@@ -36,14 +36,13 @@ export const actions = [
   "task.create", "task.list", "task.show", "task.graph", "task.why", "task.proof", "task.retry",
   "goal.create", "goal.list", "goal.show", "goal.plan", "goal.set-plan", "goal.pause", "goal.resume",
   "routine.draft", "routine.list", "routine.show",
-  "trigger.draft", "trigger.list",
   "memory.read", "memory.add", "memory.write",
   "checkpoint.get", "checkpoint.set",
   "recovery.show", "trace.show",
 ] as const;
 
 // Actions that change state need a stable requestId (a retry replays, never repeats).
-const mutating = new Set(["task.create", "task.retry", "goal.create", "goal.set-plan", "goal.pause", "goal.resume", "routine.draft", "trigger.draft", "checkpoint.set"]);
+const mutating = new Set(["task.create", "task.retry", "goal.create", "goal.set-plan", "goal.pause", "goal.resume", "routine.draft", "checkpoint.set"]);
 
 // The extension only shapes the call. Who the caller is, what it may touch and
 // whether a record is its own are decided by the Solco core (`assistant --as`),
@@ -66,7 +65,7 @@ export function route(action: string, assistantId: string, target = "", json = "
   if (action === "checkpoint.get" || action === "recovery.show") {
     return { args: [...as, entity, operation === "show" ? "show" : "get", assistantId], input: "" };
   }
-  if (action === "task.create" || action === "goal.create" || action === "routine.draft" || action === "trigger.draft" || action === "checkpoint.set") {
+  if (action === "task.create" || action === "goal.create" || action === "routine.draft" || action === "checkpoint.set") {
     payload.assistantId = assistantId;
     if (action === "task.create") {
       payload.agent = "omp";

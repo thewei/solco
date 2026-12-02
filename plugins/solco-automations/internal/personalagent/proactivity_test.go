@@ -226,32 +226,3 @@ func TestReportCadenceSpacesReminders(t *testing.T) {
 		t.Fatalf("second reminder after the cadence: %d", count())
 	}
 }
-
-// U5-2: the heartbeat's model wake is the system acting unasked, so the same
-// rules hold it; the news waits and nothing is lost.
-func TestHeartbeatWakeFollowsProactivity(t *testing.T) {
-	s, _ := openTest(t)
-	a := mustAssistant(t, s, "a1", "Ada")
-	now := time.Date(2027, 1, 15, 3, 0, 0, 0, time.UTC)
-	h := setBeat(t, s, a, HeartbeatInput{Cron: "*/10 * * * *", Checklist: "- look", WakeBudget: 5})
-	h = approveWake(t, s, h)
-	b := beater(s, &now)
-	_, _ = b.Tick()
-	setPolicy(t, s, a, func(in *ProactivityInput) { in.Level = LevelSuggest })
-	now = now.Add(11 * time.Minute)
-	if r, _ := b.Tick(); r.Beats != 1 || r.Woke != 0 {
-		t.Fatalf("suggest must not wake a model: %+v", r)
-	}
-	setPolicy(t, s, a, func(in *ProactivityInput) {
-		in.Level = LevelFollowUp
-		in.QuietStart, in.QuietEnd, in.TZ = "03:00", "08:00", "UTC"
-	})
-	now = now.Add(11 * time.Minute)
-	if r, _ := b.Tick(); r.Woke != 0 {
-		t.Fatalf("quiet hours must not wake a model: %+v", r)
-	}
-	now = now.Add(5 * time.Hour)
-	if r, _ := b.Tick(); r.Woke != 1 {
-		t.Fatalf("after quiet hours the wake resumes: %+v", r)
-	}
-}

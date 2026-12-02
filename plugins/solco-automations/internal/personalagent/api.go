@@ -287,8 +287,6 @@ func (a *API) handle(args []string, body []byte) (any, error) {
 		return a.memory(rest, body)
 	case "checkpoint":
 		return a.checkpoint(rest, body)
-	case "heartbeat":
-		return a.heartbeat(rest, body)
 	case "event":
 		return a.events(rest, body)
 	case "rule":
@@ -309,10 +307,6 @@ func (a *API) handle(args []string, body []byte) (any, error) {
 		return a.routine(rest, body)
 	case "proactivity":
 		return a.proactivity(rest, body)
-	case "trigger":
-		return a.trigger(rest, body)
-	case "hook":
-		return a.hook(rest, body)
 	case "grant":
 		return a.grant(rest, body)
 	case "owner":

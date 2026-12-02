@@ -231,7 +231,12 @@ func TestOverlapSkipAndQueueMatchTheOldScheduler(t *testing.T) {
 			}
 			first := ruleTasks(t, s, "hourly")[0]
 			// The run is still going at 10:00 and at 11:00.
-			_, run := claimAndRun(t, s, first)
+			run, _, err := s.ClaimTask(first.ID, "test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = s.MarkStarting(run.ID)
+			_ = s.RecordLaunch(run.ID, Session{HerdrSession: "default", WorkspaceID: "w1", PaneID: "p1"})
 			clk.t = at(10, 0).Add(5 * time.Second)
 			r, _ := rs.Tick()
 			if r.Fired != 0 {
