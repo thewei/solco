@@ -179,24 +179,26 @@ function AssistantRow({ turn, turnKey, expandedMap, startMs, root, canReview, on
 
   const changes = turn.changes ?? [];
   return (
-    <div className={`turn assistant${turn.live ? " live" : ""}${isLast ? " last" : ""}${tap.cls}`} onClick={tap.onClick}>
-      {body}
-      {showWorking ? (
-        <div className="run" role="status" aria-live="polite">
-          <WorkingLine sinceMs={boundary} />
-        </div>
-      ) : null}
-      {turn.failed ? (
-        <div className="stopped">
-          <Icon name="warn" />
-          Stopped
-        </div>
-      ) : null}
-      {!turn.live && changes.length > 0 ? (
-        <ChangesCard changes={changes} canReview={canReview} onReview={onReview} />
-      ) : null}
-      {turn.live ? null : <Foot turn={turn} source={turn.narration ?? ""} startMs={startMs} markdown />}
-    </div>
+    <LiveTurnContext.Provider value={Boolean(turn.live)}>
+      <div className={`turn assistant${turn.live ? " live" : ""}${isLast ? " last" : ""}${tap.cls}`} onClick={tap.onClick}>
+        {body}
+        {showWorking ? (
+          <div className="run" role="status" aria-live="polite">
+            <WorkingLine sinceMs={boundary} />
+          </div>
+        ) : null}
+        {turn.failed ? (
+          <div className="stopped">
+            <Icon name="warn" />
+            Stopped
+          </div>
+        ) : null}
+        {!turn.live && changes.length > 0 ? (
+          <ChangesCard changes={changes} canReview={canReview} onReview={onReview} />
+        ) : null}
+        {turn.live ? null : <Foot turn={turn} source={turn.narration ?? ""} startMs={startMs} markdown />}
+      </div>
+    </LiveTurnContext.Provider>
   );
 }
 
@@ -802,23 +804,43 @@ function errText(err: unknown): string {
   return (line ?? "This diagram could not be rendered").slice(0, 200);
 }
 
-// usePageTheme reads the page's resolved light/dark (App.tsx writes it onto
-// the html element from the bridge and the system) and updates when it flips,
-// so theme-painted content like a diagram redraws without a turn re-render.
-function usePageTheme(): string {
-  const read = () => document.documentElement.dataset.theme ?? "light";
+const LiveTurnContext = React.createContext(false);
+
+const pageThemeListeners = new Set<(theme: string) => void>();
+let pageThemeObserver: MutationObserver | null = null;
+function subscribePageTheme(listener: (theme: string) => void): () => void {
+  pageThemeListeners.add(listener);
+  if (!pageThemeObserver && typeof document !== "undefined") {
+    pageThemeObserver = new MutationObserver(() => {
+      const next = document.documentElement.dataset.theme ?? "light";
+      for (const fn of pageThemeListeners) fn(next);
+    });
+    pageThemeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  }
+  return () => {
+    pageThemeListeners.delete(listener);
+    if (pageThemeListeners.size === 0 && pageThemeObserver) {
+      pageThemeObserver.disconnect();
+      pageThemeObserver = null;
+    }
+  };
+}
+
+// usePageTheme shares a single MutationObserver across all code blocks.
+function usePageTheme(enabled: boolean): string {
+  const read = () => (typeof document !== "undefined" ? document.documentElement.dataset.theme ?? "light" : "light");
   const [theme, setTheme] = useState(read);
   useEffect(() => {
-    const root = document.documentElement;
-    const observer = new MutationObserver(() => setTheme(read()));
-    observer.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
-    return () => observer.disconnect();
-  }, []);
+    if (!enabled) return;
+    setTheme(read());
+    return subscribePageTheme(setTheme);
+  }, [enabled]);
   return theme;
 }
 
 function CodeBlock({ children, ...rest }: React.HTMLAttributes<HTMLPreElement>) {
   const ref = useRef<HTMLPreElement>(null);
+  const isLiveTurn = React.useContext(LiveTurnContext);
   const [copied, setCopied] = useState(false);
   const [lines, setLines] = useState(0);
   const [expanded, setExpanded] = useState(false);
@@ -830,19 +852,19 @@ function CodeBlock({ children, ...rest }: React.HTMLAttributes<HTMLPreElement>) 
   const child = React.Children.toArray(children)[0] as React.ReactElement<{ className?: string }> | undefined;
   const lang = /language-([\w+#-]+)/.exec(child?.props?.className ?? "")?.[1] ?? "";
   const [source, setSource] = useState("");
-  // Measured after each render: the highlighted children are the only copy of the text.
+  // Measured only when children change: avoids re-scanning textContent on unrelated renders.
   useLayoutEffect(() => {
     const text = ref.current?.textContent ?? "";
     setSource((prev) => (prev === text ? prev : text));
     const count = text === "" ? 0 : text.replace(/\n$/, "").split("\n").length;
     setLines((prev) => (prev === count ? prev : count));
-  });
+  }, [children]);
   const isSvg = (lang === "svg" || lang === "xml") && /^\s*(<\?xml[^>]*>\s*)?<svg[\s>]/i.test(source);
   const isMermaid = lang === "mermaid";
   // Mermaid re-renders once the source settles (a stream redraws the block
   // per chunk, so each attempt waits out a 350ms lull) and on theme flips;
   // a parse failure falls back to the source with one muted reason line.
-  const theme = usePageTheme();
+  const theme = usePageTheme(isMermaid);
   const [mmSvg, setMmSvg] = useState("");
   const [mmError, setMmError] = useState("");
   useEffect(() => setMmError(""), [source]);
@@ -861,7 +883,7 @@ function CodeBlock({ children, ...rest }: React.HTMLAttributes<HTMLPreElement>) 
         .catch((err: unknown) => {
           if (alive) {
             setMmSvg("");
-            setMmError(errText(err));
+            setMmError(isLiveTurn ? "" : errText(err));
           }
         });
     }, 350);
@@ -869,7 +891,7 @@ function CodeBlock({ children, ...rest }: React.HTMLAttributes<HTMLPreElement>) 
       alive = false;
       window.clearTimeout(timer);
     };
-  }, [isMermaid, view, source, theme]);
+  }, [isMermaid, view, source, theme, isLiveTurn]);
   const svgShow = isSvg && view === "preview" && !svgBroken;
   const mmShow = isMermaid && view === "preview" && mmSvg !== "";
   const preview = svgShow || mmShow;
