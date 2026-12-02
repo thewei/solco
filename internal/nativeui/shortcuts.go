@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/thewei/solco/internal/commandcenter"
+	"github.com/thewei/solco/internal/herdr"
 	"github.com/thewei/solco/internal/settings"
 )
 
@@ -301,7 +302,72 @@ func (s *Shell) handleSurfaceShortcuts(c *ui.Context) {
 			s.openTerminalFind()
 		} else if s.terminalFind.open && c.Shortcut(0, ui.KeyEscape) {
 			s.closeTerminalFind()
+		} else if pane := s.selectedPane(); pane != nil && !s.loading {
+			switch {
+			case c.Shortcut(ui.Cmd|ui.Shift, ui.KeyD):
+				s.splitPaneAction(pane.ID, "down")
+			case c.Shortcut(ui.Cmd, ui.KeyD):
+				s.splitPaneAction(pane.ID, "right")
+			case c.Shortcut(ui.Cmd|ui.Shift, ui.KeyEnter):
+				s.zoomPaneAction(pane.ID)
+			case c.Shortcut(ui.Cmd|ui.Alt, ui.KeyLeft):
+				s.focusNeighborPane(-1, 0)
+			case c.Shortcut(ui.Cmd|ui.Alt, ui.KeyRight):
+				s.focusNeighborPane(1, 0)
+			case c.Shortcut(ui.Cmd|ui.Alt, ui.KeyUp):
+				s.focusNeighborPane(0, -1)
+			case c.Shortcut(ui.Cmd|ui.Alt, ui.KeyDown):
+				s.focusNeighborPane(0, 1)
+			}
 		}
+	}
+}
+
+// focusNeighborPane moves selection to the closest pane in the requested
+// direction within the current tab's Herdr layout geometry.
+func (s *Shell) focusNeighborPane(dx, dy int) {
+	layout, ok := layoutForTab(s.projection, s.selectedTabID)
+	if !ok || len(layout.Panes) < 2 {
+		return
+	}
+	var cur *herdr.LayoutRect
+	for i := range layout.Panes {
+		if layout.Panes[i].PaneID == s.selectedPaneID {
+			r := layout.Panes[i].Rect
+			cur = &r
+			break
+		}
+	}
+	if cur == nil {
+		return
+	}
+	cx := int(cur.X) + int(cur.Width)/2
+	cy := int(cur.Y) + int(cur.Height)/2
+	bestID := ""
+	bestScore := 1 << 30
+	for _, lp := range layout.Panes {
+		if lp.PaneID == s.selectedPaneID {
+			continue
+		}
+		nx := int(lp.Rect.X) + int(lp.Rect.Width)/2
+		ny := int(lp.Rect.Y) + int(lp.Rect.Height)/2
+		vx, vy := nx-cx, ny-cy
+		primary := vx*dx + vy*dy
+		if primary <= 0 {
+			continue
+		}
+		cross := vx*dy - vy*dx
+		if cross < 0 {
+			cross = -cross
+		}
+		score := primary + cross*2
+		if score < bestScore {
+			bestScore = score
+			bestID = lp.PaneID
+		}
+	}
+	if bestID != "" {
+		s.selectPane(bestID)
 	}
 }
 

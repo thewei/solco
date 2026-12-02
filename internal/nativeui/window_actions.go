@@ -44,6 +44,10 @@ func (s *Shell) CloseTabFromMenu() {
 		if s.selectedTabID == "" || s.loading {
 			return
 		}
+		if s.router.Path() == routeWorkspace && s.selectedPaneID != "" && len(panesForTab(s.projection, s.selectedTabID)) > 1 {
+			s.closePaneAction(s.selectedPaneID)
+			return
+		}
 		s.openConfirm("close-tab", s.selectedTabID, "Close Tab?", "This closes the selected Herdr Tab and all Panes in it.")
 	})
 }
