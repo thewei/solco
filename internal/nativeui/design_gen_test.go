@@ -125,26 +125,4 @@ func TestNoInlineIconPathsOutsideTheGeneratedFiles(t *testing.T) {
 			t.Errorf("%s draws an inline icon: add the glyph to design/icons.json and regenerate", name)
 		}
 	}
-
-	// The Chat page: icons.tsx reads the generated table; the meter ring and the
-	// Stop square are drawn shapes, not icons.
-	drawn := map[string]bool{"context.tsx": true, "icons.tsx": true}
-	shape := regexp.MustCompile(`<(path|polygon|polyline|line|ellipse)\b`)
-	chat, err := filepath.Glob("../../frontend/src/*.tsx")
-	if err != nil {
-		t.Fatal(err)
-	}
-	more, _ := filepath.Glob("../../frontend/src/*/*.tsx")
-	for _, name := range append(chat, more...) {
-		if drawn[filepath.Base(name)] {
-			continue
-		}
-		src, err := os.ReadFile(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if shape.Match(src) {
-			t.Errorf("%s carries inline svg shapes: use <Icon name=…/> (design/icons.json)", name)
-		}
-	}
 }

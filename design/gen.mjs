@@ -270,8 +270,6 @@ function findSibling(envName, name, marker) {
 const outputs = [
   ['internal/nativeui/design_gen.go', gofmt(goDesign())],
   ['internal/nativeui/icons_gen.go', gofmt(goIcons())],
-  ['frontend/src/tokens.generated.css', css()],
-  ['frontend/src/icons.generated.ts', chatIcons()],
 ];
 const mobile = findSibling('SOLCO_MOBILE', 'solco-mobile', 'package.json');
 const git = findSibling('SOLCO_GIT', 'solco-git', 'mygo.config.ts');
