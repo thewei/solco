@@ -835,7 +835,12 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
     // sits at the top); ↓ walks back toward what was there (shell history).
     if ((event.key === "ArrowUp" || event.key === "ArrowDown") && !event.shiftKey && !event.metaKey && !event.altKey && !event.ctrlKey && !event.nativeEvent.isComposing) {
       const el = event.currentTarget;
-      const sent = (state?.turns ?? []).filter((turn) => turn.user && (turn.text ?? "").trim() !== "").map((turn) => (turn.text ?? "").trim()).reverse();
+      const sent = (state?.turns ?? [])
+        .filter((turn) => turn.user)
+        .map((turn) => userDisplay(turn.text ?? ""))
+        .filter((shown) => !shown.output && shown.text.trim() !== "")
+        .map((shown) => shown.text.trim())
+        .reverse();
       const recall = recallRef.current;
       if (event.key === "ArrowUp" && sent.length > 0 && (recall === null ? draft === "" : el.selectionStart === 0 && el.selectionEnd === 0)) {
         const next = recall === null ? 0 : Math.min(sent.length - 1, recall + 1);
