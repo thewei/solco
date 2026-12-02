@@ -279,10 +279,9 @@ func (s *Shell) swapPaneDrop(from, to, tabID string) {
 
 func (s *Shell) movePaneDrop(paneID string, dest herdr.PaneMoveDestination) {
 	instance := s.activeInstance
-	s.mutate(func() (herdr.Projection, error) {
+	s.mutateSelecting(func() (herdr.Projection, error) {
 		return s.runtime.MovePane(instance, paneID, dest, true)
 	})
-	s.selectPane(paneID)
 }
 
 func orderedProjects(p herdr.Projection) []herdr.Project {
