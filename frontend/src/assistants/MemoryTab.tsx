@@ -36,26 +36,28 @@ export function MemoryTab({ id, act }: { id: string; act: Act }) {
     setNotes(null);
     setFailed("");
     load();
-    const timer = window.setInterval(() => !document.hidden && load(), 5000);
+    const onFocus = () => load();
+    const onVisible = () => {
+      if (!document.hidden) load();
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       reqSeq.current++;
-      window.clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [load]);
   const run: Act = useCallback(async (call) => act(call).then((refusal) => (load(), refusal)), [act, load]);
   if (!notes) return <p className="as-meta">{failed || "Loading…"}</p>;
   return (
     <>
-      <section className="as-card">
-        <div className="as-row">
-          <strong>Memory</strong>
-          <span className="as-grow" />
-          <button type="button" className="as-link" onClick={() => run(() => assistants.openMemoryFolder(id))}>
-            Open folder
-          </button>
-        </div>
-        <p className="as-meta">Two notes this Assistant reads together. It writes down what it learns on its own — no approval needed. Edit them in your own editor; keep passwords out.</p>
-      </section>
+      <div className="as-row">
+        <span className="as-grow" />
+        <button type="button" className="as-link" onClick={() => run(() => assistants.openMemoryFolder(id))}>
+          Open folder
+        </button>
+      </div>
       <NoteView id={id} which="user" title="Your notes" hint="Written by you. The Assistant reads them and never changes them." file={notes.user} run={run} />
       <NoteView id={id} which="assistant" title="Assistant's notes" hint="Written by the Assistant as it learns; you can edit them too." file={notes.assistant} run={run} />
     </>
