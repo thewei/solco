@@ -176,15 +176,15 @@ func (s *Shell) runTerminalFind(direction string) {
 				s.terminalFind.cursor = m.Start
 				if surface := s.terminals[s.terminalFind.terminalID]; surface != nil && surface.scrollMax > 0 {
 					// Scrollback rows increase downward from top; bring matched row into view.
-					if int(surface.scrollMax) >= int(m.Start.Row) {
-						offset := int(surface.scrollMax) - int(m.Start.Row)
-						if offset < 0 {
-							offset = 0
-						}
-						if uint64(offset) != surface.scrollOffset {
-							surface.scrollOffset = uint64(offset)
-							s.dispatchPaneScroll(paneID, offset)
-						}
+					offset := int(surface.scrollMax) - int(m.Start.Row)
+					if offset < 0 {
+						offset = 0
+					} else if offset > int(surface.scrollMax) {
+						offset = int(surface.scrollMax)
+					}
+					if uint64(offset) != surface.scrollOffset {
+						surface.scrollOffset = uint64(offset)
+						s.dispatchPaneScroll(paneID, offset)
 					}
 				}
 			} else {
