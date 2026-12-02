@@ -93,10 +93,10 @@ func (s *Shell) pumpAgentMouse(paneID string) {
 	go func() {
 		err := s.runtime.SendPaneText(instance, paneID, text)
 		s.win.Update(func() {
+			d.inflight = false
 			if generation != s.generation.Load() {
 				return
 			}
-			d.inflight = false
 			if err != nil {
 				// Wheel gestures are high-frequency: record the transition
 				// once, never surface a modal per tick.
@@ -152,10 +152,10 @@ func (s *Shell) pumpPaneScroll(paneID string) {
 	go func() {
 		err := s.runtime.ScrollPane(instance, paneID, uint64(offset))
 		s.win.Update(func() {
+			d.inflight = false
 			if generation != s.generation.Load() {
 				return
 			}
-			d.inflight = false
 			if err != nil {
 				// The authoritative viewport is untouched; the next
 				// projection reconciles the mirror. Wheel gestures are
