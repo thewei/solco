@@ -363,7 +363,9 @@ type Shell struct {
 
 	// sidebarCollapsed hides the sidebar (2026-10-06 A6): session-only
 	// presentation state, toggled from the header's leading cluster.
-	sidebarCollapsed bool
+	sidebarCollapsed     bool
+	railsZoomed          bool
+	railsZoomPrevSidebar bool
 	// sidebarSlideW is the sidebar's animated width this frame: the title
 	// bar reads it to clear the traffic lights and the sidebar toggle once
 	// the sidebar stops covering them.
@@ -991,6 +993,7 @@ func (s *Shell) AttachWindow(win *mygo.Window) {
 // toggleSidebar flips the sidebar's collapsed state (2026-10-06 A6).
 func (s *Shell) toggleSidebar() {
 	s.sidebarCollapsed = !s.sidebarCollapsed
+	s.railsZoomed = false
 }
 
 // Navigate routes one menu-bar command to the router on the window's UI

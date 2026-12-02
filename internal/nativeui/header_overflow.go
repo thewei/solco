@@ -54,14 +54,30 @@ func (s *Shell) splitPaneAction(paneID, direction string) {
 func (s *Shell) zoomPaneAction(paneID string) {
 	if s.tabPaneCount(paneID) <= 1 {
 		slog.Info("pane action", "action", "zoom-rails", "pane_id", paneID)
-		s.sidebarCollapsed = !s.sidebarCollapsed
-		s.sidePanel.zoomed = s.sidebarCollapsed && s.sidePanel.open
+		if !s.railsZoomed {
+			s.railsZoomPrevSidebar = s.sidebarCollapsed
+			s.railsZoomed = true
+			s.sidebarCollapsed = true
+			s.sidePanel.zoomed = s.sidePanel.open
+		} else {
+			s.railsZoomed = false
+			s.sidebarCollapsed = s.railsZoomPrevSidebar
+			s.sidePanel.zoomed = false
+		}
 		return
 	}
 	slog.Info("pane action", "action", "zoom", "pane_id", paneID)
 	s.mutate(func() (herdr.Projection, error) {
 		return s.runtime.TogglePaneZoom(s.activeInstance, paneID)
 	})
+}
+
+func (s *Shell) paneIsZoomed(paneID string) bool {
+	if s.tabPaneCount(paneID) <= 1 {
+		return s.railsZoomed
+	}
+	layout, ok := s.selectedLayout()
+	return ok && paneID == s.selectedPaneID && layout.Zoomed
 }
 
 // tabPaneCount resolves how many Panes Herdr lays out beside paneID's own:
@@ -102,8 +118,8 @@ func (s *Shell) paneOverflowItems(m *ui.Menu, paneID, label string) {
 	if m.Item("Split Down").Chosen() {
 		s.splitPaneAction(paneID, "down")
 	}
-	zoomLabel := "Zoom / Unzoom"
-	if layout, ok := s.selectedLayout(); ok && paneID == s.selectedPaneID && layout.Zoomed {
+	zoomLabel := "Zoom"
+	if s.paneIsZoomed(paneID) {
 		zoomLabel = "Unzoom"
 	}
 	if m.Item(zoomLabel).Chosen() {

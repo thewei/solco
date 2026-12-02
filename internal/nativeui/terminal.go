@@ -802,7 +802,12 @@ func (s *Shell) paneCardHeader(c *ui.Context, k *gorexColors, surface *terminalS
 				s.selectPane(surface.paneID)
 				s.splitPaneAction(surface.paneID, "down")
 			}
-			if gorexIconButton(c, k, iconZoom, "Zoom / Unzoom", "Zoom / Unzoom", false, gorexPaneBtn, gorexPaneGlyph).Clicked() {
+			zoomed := s.paneIsZoomed(surface.paneID)
+			zoomLabel := "Zoom"
+			if zoomed {
+				zoomLabel = "Unzoom"
+			}
+			if gorexIconButton(c, k, iconZoom, zoomLabel, zoomLabel, zoomed, gorexPaneBtn, gorexPaneGlyph).Clicked() {
 				s.selectPane(surface.paneID)
 				s.zoomPaneAction(surface.paneID)
 			}
