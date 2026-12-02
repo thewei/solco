@@ -1343,7 +1343,12 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
         stickToBottom.current = false;
         list.scrollTo(target, false);
         window.getSelection()?.removeAllRanges();
-        requestAnimationFrame(() => requestAnimationFrame(() => find(true)));
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            find(true);
+            findRef.current?.focus();
+          }),
+        );
       }
     } else if (!list.virtual) {
       find(true);

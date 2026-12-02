@@ -89,5 +89,15 @@ export function useTurnList(
 
 /** The prose a turn shows, for find to search turns that are not rendered. */
 export function turnText(turn: ChatTurn): string {
-  return [turn.text, turn.narration, turn.thinking].filter(Boolean).join("\n");
+  const parts: (string | undefined)[] = [turn.text, turn.narration, turn.thinking, turn.noteBefore];
+  for (const step of turn.steps ?? []) {
+    if (step.text) parts.push(step.text);
+    if (step.toolName) parts.push(step.toolName);
+    if (step.toolInput) parts.push(step.toolInput);
+    if (step.toolOutput) parts.push(step.toolOutput);
+  }
+  for (const change of turn.changes ?? []) {
+    if (change.path) parts.push(change.path);
+  }
+  return parts.filter(Boolean).join("\n");
 }
