@@ -18,7 +18,7 @@ import (
 // Terminal/Chat pair in the window header and lives in both card headers.
 // The switch lands through showSurface, which records the pane-surface
 // memory.
-func (s *Shell) surfaceToggle(c *ui.Context, k *gorexColors, from WorkspaceSurfaceKind) {
+func (s *Shell) surfaceToggle(c *ui.Context, k *gorexColors, from WorkspaceSurfaceKind, paneID string) {
 	if from == WorkspaceSurfaceChat {
 		term := gorexIconButton(c, k, iconTerminal, "Terminal", "", false, gorexIconBtn, gorexIconGlyph)
 		tipped(c, term, "Switch to Terminal", tipKeys(chatSwitchBinding.keycaps()))
@@ -30,6 +30,9 @@ func (s *Shell) surfaceToggle(c *ui.Context, k *gorexColors, from WorkspaceSurfa
 	chat := gorexIconButton(c, k, iconChat, "Chat", "", false, gorexIconBtn, gorexIconGlyph)
 	tipped(c, chat, "Switch to Chat", tipKeys(chatSwitchBinding.keycaps()))
 	if chat.Clicked() {
+		if paneID != "" && paneID != s.selectedPaneID {
+			s.selectPane(paneID)
+		}
 		s.showViewChat()
 	}
 }
@@ -130,7 +133,7 @@ func (s *Shell) chatSurfaceHeader(c *ui.Context, k *gorexColors) {
 		}
 		ui.Spacer(c)
 		s.detailReturnButton(c, k, gorexIconBtn, gorexIconGlyph)
-		s.surfaceToggle(c, k, WorkspaceSurfaceChat)
+		s.surfaceToggle(c, k, WorkspaceSurfaceChat, s.chatPaneID)
 		if !launching {
 			if a := s.paneAgent(s.chatPaneID); a != nil && a.Status != "" {
 				statusIndicator(c, normalizeRuntimeStatus(a.Status))
