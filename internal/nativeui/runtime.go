@@ -415,7 +415,7 @@ func (s *Shell) applyProjection(projection herdr.Projection, restartWatcher bool
 			return
 		}
 		s.syncWorkspaceForSelection()
-	} else {
+	} else if s.terminalIdleTimer == nil {
 		s.closeAllTerminals()
 	}
 	s.selected = selectionSidebarKey(projection, s.selectedProjectID, s.selectedTabID, s.selectedPaneID)

@@ -10,6 +10,7 @@ package nativeui
 import (
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -140,10 +141,29 @@ func (s *Shell) syncRouteVisibility() {
 		s.usage.pageOpen = false // entering /usage reads once
 	}
 	if wasWorkspace && !nowWorkspace {
-		s.closeAllTerminals()
+		if s.win == nil {
+			s.closeAllTerminals()
+			return
+		}
+		if s.terminalIdleTimer != nil {
+			s.terminalIdleTimer.Stop()
+		}
+		instance := s.activeInstance
+		s.terminalIdleTimer = time.AfterFunc(30*time.Second, func() {
+			s.applyOnWindow(func() {
+				s.terminalIdleTimer = nil
+				if s.activeInstance == instance && s.router.Path() != routeWorkspace {
+					s.closeAllTerminals()
+				}
+			})
+		})
 		return
 	}
 	if !wasWorkspace && nowWorkspace && s.activeInstance != "" {
+		if s.terminalIdleTimer != nil {
+			s.terminalIdleTimer.Stop()
+			s.terminalIdleTimer = nil
+		}
 		// Restore the prior surface only when its context is still valid;
 		// otherwise land on Terminal (GWB-038).
 		s.syncWorkspaceForSelection()

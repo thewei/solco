@@ -184,7 +184,8 @@ type Shell struct {
 	gitMore              gitMoreState
 	gitNotice            gitNoticeState
 
-	terminals map[string]*terminalSurface
+	terminals         map[string]*terminalSurface
+	terminalIdleTimer *time.Timer
 	// takeBack marks terminals whose next attach must take over (the user
 	// pressed "Take Back" on a phone-held card); consumed by syncTerminals.
 	takeBack map[string]bool
