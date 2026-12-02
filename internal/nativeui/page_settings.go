@@ -75,6 +75,9 @@ func (s *Shell) settingsNav(c *ui.Context) {
 	}
 	for _, section := range settingsSections {
 		section := section
+		if section.path == "/settings/assistants-archive" && !s.assistantsAvailable() {
+			continue
+		}
 		selected := s.router.Path() == section.path
 		btn := navTileButton(c, section.icon, section.tone, section.label, selected)
 		if section.path == "/settings/about" && s.hasUpdate() {
