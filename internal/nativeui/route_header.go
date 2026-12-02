@@ -57,8 +57,6 @@ func (s *Shell) routeHeader() (routeHeaderSpec, bool) {
 		return routeHeaderSpec{title: "Assistants"}, true
 	case path == routeFeedback:
 		return routeHeaderSpec{title: "Feedback", tools: s.feedbackWebTool}, true
-	case strings.HasPrefix(path, "/inspector/"):
-		return s.inspectorRouteHeader(strings.TrimPrefix(path, "/inspector/")), true
 	case path == "/chat":
 		return routeHeaderSpec{title: "Chat"}, true
 	}
@@ -98,18 +96,6 @@ func (s *Shell) hostsRouteHeader() routeHeaderSpec {
 		spec.actions = func(m *ui.Menu) { s.hostEntryMenu(m, entry) }
 	}
 	return spec
-}
-
-// inspectorRouteHeader titles the Agent inspector with the agent it shows.
-func (s *Shell) inspectorRouteHeader(paneID string) routeHeaderSpec {
-	title := "Agent Inspector"
-	for _, card := range s.workbenchCards() {
-		if card.PaneID == paneID {
-			title = fallbackText(card.Title, title)
-			break
-		}
-	}
-	return routeHeaderSpec{title: title}
 }
 
 // settingsSectionFor resolves a /settings/... path to its navigation entry,

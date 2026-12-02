@@ -396,11 +396,6 @@ func TestRouteHeaderIdentity(t *testing.T) {
 		t.Fatalf("hosts header must name the config it indexes in its tooltip only: %+v", spec)
 	}
 
-	s.router.Replace("/inspector/p9")
-	if spec, _ = s.routeHeader(); spec.title != "Agent Inspector" {
-		t.Fatalf("inspector without a card keeps the generic title, got %q", spec.title)
-	}
-
 	// Session detail: back parent, session title, facts and its action menu.
 	s.router.Replace(routeHistory + "/pi:p2")
 	spec, _ = s.routeHeader()

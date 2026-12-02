@@ -531,9 +531,6 @@ type Shell struct {
 	interruptProbeTick  *time.Timer
 	interruptProbeCache map[string]interruptProbeEntry
 
-	// inspector owns the 0.8 read-only Agent inspector state.
-	inspector inspectorState
-
 	// diagnostics state (0.9 P16/P17)
 	diagLogLevelFilter string
 	diagSearchQuery    string
