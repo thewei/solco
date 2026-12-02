@@ -148,10 +148,23 @@ func (s *Shell) reconcileWorkbench() {
 		live[key] = true
 	}
 	s.workbench.markers.Retain(live)
+	for key := range s.workbench.previous {
+		if !live[key] {
+			delete(s.workbench.previous, key)
+		}
+	}
 	for key := range s.workbench.recentWorking {
 		if !live[key] {
 			delete(s.workbench.recentWorking, key)
+		}
+	}
+	for key := range s.workbench.lastActive {
+		if !live[key] {
 			delete(s.workbench.lastActive, key)
+		}
+	}
+	for key := range s.workbench.workingSince {
+		if !live[key] {
 			delete(s.workbench.workingSince, key)
 		}
 	}
