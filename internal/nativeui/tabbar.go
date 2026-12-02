@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/thewei/solco/internal/herdr"
 )
 
 /**
@@ -241,8 +242,7 @@ func (s *Shell) tabBarRow(c *ui.Context) bool {
 		if plan.needsMenu() {
 			s.allTabsControl(c, k, tabs)
 		}
-		s.newTabControl(c, k, *project)
-		ui.Box(c).Grow(1).MinWidth(0).PassThrough()
+		s.newTabDropZone(c, k, *project)
 	})
 	return true
 }
@@ -290,26 +290,38 @@ func (s *Shell) tabChip(c *ui.Context, k *gorexColors, tab titlebarTab, reveal b
 	// and the gap holds the insertion bar. The side is read from the chip's
 	// own box, which the gap moves, so the gap cannot flip the side it opened on.
 	var dragged treeNodeDrag
+	var paneMergeOver bool
 	gapBefore, gapAfter := float32(0), float32(0)
 	// A drop frame no longer reports the drag as over: the side of the last
 	// hovering frame is the answer.
 	insertBefore := s.tabDrop.id == tab.ID && s.tabDrop.before
 	if drag != nil {
-		if value, over := ui.DragOver[treeNodeDrag](slot); over && value.Kind == "tab" && drag.Accept(value) {
-			dragged = value
-			// The pointer against where the chip rests, not where the open
-			// gap pushed it: a gap before the chip slides the chip away from
-			// the pointer, and judging by the moved chip would make a drag
-			// to the right need an ever longer reach to land after it.
-			insertBefore = s.tabSideAt(slot, tab.ID)
-			s.tabDrop = tabDropSide{tab.ID, insertBefore}
-			if insertBefore {
-				gapBefore = tabChipGap
-			} else {
-				gapAfter = tabChipGap
+		if value, over := ui.DragOver[treeNodeDrag](slot); over && drag.Accept(value) {
+			switch value.Kind {
+			case "tab":
+				dragged = value
+				// The pointer against where the chip rests, not where the open
+				// gap pushed it: a gap before the chip slides the chip away from
+				// the pointer, and judging by the moved chip would make a drag
+				// to the right need an ever longer reach to land after it.
+				insertBefore = s.tabSideAt(slot, tab.ID)
+				s.tabDrop = tabDropSide{tab.ID, insertBefore}
+				if insertBefore {
+					gapBefore = tabChipGap
+				} else {
+					gapAfter = tabChipGap
+				}
+			case "pane":
+				paneMergeOver = true
+				s.armTabSpringLoad(tab.ID)
 			}
-		} else if s.tabDrop.id == tab.ID {
-			s.tabDrop = tabDropSide{} // the pointer left this chip
+		} else {
+			if s.tabDrop.id == tab.ID {
+				s.tabDrop = tabDropSide{} // the pointer left this chip
+			}
+			if s.tabSpringTab == tab.ID {
+				s.clearTabSpringLoad()
+			}
 		}
 	}
 	slot.Children(func() {
@@ -348,19 +360,28 @@ func (s *Shell) tabChip(c *ui.Context, k *gorexColors, tab titlebarTab, reveal b
 		if reveal {
 			b.ScrollIntoView()
 		}
+		if paneMergeOver {
+			b.Border(1.5, t.Accent).Background(t.Accent.Alpha(0.14))
+		}
 		if drag != nil {
 			b.Drag(drag.Value).Cursor(ui.CursorGrab)
 			if b.Dragging() {
 				b.Opacity(0.38).Cursor(ui.CursorGrabbing)
 			}
-			if value, dropped := ui.Drop[treeNodeDrag](slot); dropped && value.Kind == "tab" && drag.Accept(value) {
-				if s.tabDrop.id != tab.ID {
-					// Released with no hovering frame on this chip (a jump
-					// straight onto it): read the side from the release point.
-					insertBefore = s.tabSideAt(slot, tab.ID)
+			if value, dropped := ui.Drop[treeNodeDrag](slot); dropped && drag.Accept(value) {
+				switch value.Kind {
+				case "tab":
+					if s.tabDrop.id != tab.ID {
+						// Released with no hovering frame on this chip (a jump
+						// straight onto it): read the side from the release point.
+						insertBefore = s.tabSideAt(slot, tab.ID)
+					}
+					drag.Drop(value, insertBefore)
+					s.tabDrop = tabDropSide{}
+				case "pane":
+					s.clearTabSpringLoad()
+					drag.Drop(value, false)
 				}
-				drag.Drop(value, insertBefore)
-				s.tabDrop = tabDropSide{}
 			}
 		}
 		b.Children(func() {
@@ -418,6 +439,85 @@ func (s *Shell) tabSideAt(slot ui.Element, id string) bool {
 		return slot.Bounds().X+x < chip.X-s.tabGapBefore[id]+chip.W/2
 	}
 	return x < slot.Bounds().W/2
+}
+
+// tabSpringLoadDelay matches macOS Spring-loaded Folders: hovering a dragged
+// Pane over another Tab chip for 500ms switches to that Tab so the user can
+// drop directly onto a specific pane inside it.
+const tabSpringLoadDelay = 500 * time.Millisecond
+
+func (s *Shell) armTabSpringLoad(tabID string) {
+	if tabID == "" || tabID == s.selectedTabID || s.tabSpringTab == tabID {
+		return
+	}
+	s.clearTabSpringLoad()
+	s.tabSpringTab = tabID
+	s.tabSpringTimer = time.AfterFunc(tabSpringLoadDelay, func() {
+		s.applyOnWindow(func() {
+			if s.tabSpringTab != tabID {
+				return
+			}
+			s.clearTabSpringLoad()
+			s.selectTab(tabID)
+		})
+	})
+}
+
+func (s *Shell) clearTabSpringLoad() {
+	if s.tabSpringTimer != nil {
+		s.tabSpringTimer.Stop()
+		s.tabSpringTimer = nil
+	}
+	s.tabSpringTab = ""
+}
+
+func (s *Shell) canDropPaneToNewTab(from treeNodeDrag, projectID string) bool {
+	return !s.loading && s.activeInstance != "" && projectID != "" &&
+		from.Instance == s.activeInstance &&
+		from.Kind == "pane" &&
+		paneBelongsToTab(s.projection, from.ID, from.ParentID) &&
+		!tabZoomed(s.projection, from.ParentID)
+}
+
+// newTabDropZone hosts the + button and trailing empty bar space, accepting a
+// dragged Pane to split it out into a brand-new Tab in the current Workspace.
+func (s *Shell) newTabDropZone(c *ui.Context, k *gorexColors, project herdr.Project) {
+	t := c.Theme()
+	zone := ui.Row(c.Key("tabbar-new-tab-drop")).Grow(1).MinWidth(0).Height(Controls().RegularHeight).
+		Gap(Spacing().XS).AlignItems(ui.Center)
+	var paneOver bool
+	if dragged, over := ui.DragOver[treeNodeDrag](zone); over && s.canDropPaneToNewTab(dragged, project.ID) {
+		paneOver = true
+	}
+	if dragged, dropped := ui.Drop[treeNodeDrag](zone); dropped && s.canDropPaneToNewTab(dragged, project.ID) {
+		s.clearTabSpringLoad()
+		dest := treeNodeDrag{Instance: s.activeInstance, Kind: "project", ID: project.ID}
+		if s.onReorder != nil {
+			s.onReorder(dragged, dest, false)
+		} else {
+			s.movePaneDrop(dragged.ID, herdr.PaneMoveDestination{
+				Type:        "new_tab",
+				WorkspaceID: project.ID,
+			})
+		}
+	}
+	zone.Children(func() {
+		if paneOver {
+			ui.Row(c.Key("new-tab-drop-pill")).Height(Controls().RegularHeight - 2).
+				Padding(0, Spacing().M).Gap(Spacing().XS).Radius(Radius().Row).
+				AlignItems(ui.Center).Background(t.Accent.Alpha(0.14)).
+				Border(1.5, t.Accent).PassThrough().
+				Transition(ui.ElementTransition{Size: true, Colors: true, Duration: 140 * time.Millisecond}).
+				Children(func() {
+					ui.Icon(c, iconPlus).FontSize(12).TextColor(t.Accent).PassThrough()
+					ui.Text(c, "New Tab").FontSize(Typography().BodySmall).FontWeight(WeightSemibold).
+						TextColor(t.Accent).SingleLine().PassThrough()
+				})
+		} else {
+			s.newTabControl(c, k, project)
+		}
+		ui.Box(c).Grow(1).MinWidth(0).PassThrough()
+	})
 }
 
 // tabDropSide remembers which half of a chip the dragged Tab hovers.

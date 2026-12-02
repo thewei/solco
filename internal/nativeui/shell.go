@@ -518,6 +518,8 @@ type Shell struct {
 	tabRects          map[string]ui.Rect                       // each Tab chip's box last frame (tabbar.go)
 	tabGapBefore      map[string]float32                       // the open width before each chip last frame
 	tabDrop           tabDropSide                              // the chip a dragged Tab hovers and the half of it
+	tabSpringTab      string                                   // target Tab chip hovered by a dragged Pane (500ms spring-load)
+	tabSpringTimer    *time.Timer                              // fires selectTab after 500ms pane hover on another Tab chip
 	tabBarWidth       float32                                  // the bar's width last frame: sizes this frame's chips
 	allTabs           struct {                                 // the bar\'s All Tabs menu
 		open   bool
