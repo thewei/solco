@@ -256,18 +256,8 @@ func (s *Shell) deleteBranch(name string) {
 		"Git refuses if it has unmerged commits.")
 }
 
-// confirmMergeBranch only offers a non-rewriting, fast-forward-only merge.
-// A divergent target cannot create a surprise merge commit through this path.
-func (s *Shell) confirmMergeBranch(target string) {
-	if s.git == nil || s.git.root == "" || target == "" || target == s.currentBranchName() {
-		return
-	}
-	s.openConfirm("git-merge-ff", target, "Fast-Forward Merge “"+target+"”?",
-		"Moves the current branch forward to "+target+". Refused if the branches have diverged or the working tree is dirty.")
-}
-
-// openMergeDialog lets one branch-menu action explain both strategies
-// before the user reaches a transaction confirmation.
+// openMergeDialog lets one branch-menu action pick and execute the merge
+// strategy directly without a redundant second confirmation modal.
 func (s *Shell) openMergeDialog(target string) {
 	if s.git == nil || s.git.root == "" || target == "" || target == s.currentBranchName() || s.git.opBusy {
 		return
@@ -278,23 +268,34 @@ func (s *Shell) openMergeDialog(target string) {
 	s.mergeDialogOpen = true
 }
 
-// confirmMergeNoFFBranch is separate from the original safe FF-only path.
-// This operation may leave conflicts; Local Changes exposes resolution.
-func (s *Shell) confirmMergeNoFFBranch(target string) {
-	if s.git == nil || s.git.root == "" || target == "" || target == s.currentBranchName() {
-		return
-	}
-	s.openConfirm("git-merge-no-ff", target, "Create Merge Commit With “"+target+"”?",
-		"Merges "+target+" into the current branch. If files conflict, resolve them in Local Changes, then continue or abort.")
-}
-
-// confirmMergeSquash folds a branch into the working tree as staged changes.
-func (s *Shell) confirmMergeSquash(target string) {
+// executeMerge runs the chosen merge strategy directly from the Merge modal.
+func (s *Shell) executeMerge(target string, strategy int) {
 	if s.git == nil || s.git.root == "" || target == "" || target == s.currentBranchName() || s.git.opBusy {
 		return
 	}
-	s.openConfirm("git-merge-squash", target, "Squash “"+target+"” Into the Working Tree?",
-		"All of its changes arrive as staged changes and no commit is made — review them, then Commit. Needs a clean working tree. If files conflict, the merge is cancelled and nothing changes.")
+	switch strategy {
+	case 1:
+		s.runGitOp("Merge Commit", func(ctx context.Context, root string) (string, error) {
+			if err := s.git.runner.MergeNoFastForward(ctx, root, target); err != nil {
+				return "", err
+			}
+			return "Merged branch " + target, nil
+		})
+	case 2:
+		s.runGitOp("Squash Merge", func(ctx context.Context, root string) (string, error) {
+			if err := s.git.runner.MergeSquash(ctx, root, target); err != nil {
+				return "", err
+			}
+			return "Squashed " + target + " into the working tree — review and Commit", nil
+		})
+	default:
+		s.runGitOp("Fast-forward Merge", func(ctx context.Context, root string) (string, error) {
+			if err := s.git.runner.MergeFastForward(ctx, root, target); err != nil {
+				return "", err
+			}
+			return "Fast-forwarded current branch to " + target, nil
+		})
+	}
 }
 
 func (s *Shell) continueSequencer() {
@@ -378,27 +379,6 @@ func (s *Shell) runGitConfirm(kind, target string) {
 				return "", err
 			}
 			return "Deleted branch " + target, nil
-		})
-	case "git-merge-ff":
-		s.runGitOp("Fast-forward Merge", func(ctx context.Context, root string) (string, error) {
-			if err := s.git.runner.MergeFastForward(ctx, root, target); err != nil {
-				return "", err
-			}
-			return "Fast-forwarded current branch to " + target, nil
-		})
-	case "git-merge-no-ff":
-		s.runGitOp("Merge Commit", func(ctx context.Context, root string) (string, error) {
-			if err := s.git.runner.MergeNoFastForward(ctx, root, target); err != nil {
-				return "", err
-			}
-			return "Merged branch " + target, nil
-		})
-	case "git-merge-squash":
-		s.runGitOp("Squash Merge", func(ctx context.Context, root string) (string, error) {
-			if err := s.git.runner.MergeSquash(ctx, root, target); err != nil {
-				return "", err
-			}
-			return "Squashed " + target + " into the working tree — review and Commit", nil
 		})
 	case "git-sequencer-abort":
 		s.runGitOp("Abort "+target, func(ctx context.Context, root string) (string, error) {

@@ -52,7 +52,7 @@ func modalTitle(c *ui.Context, title string) ui.Element {
 // "Remove" or "Discard" instead of a bare "Confirm".
 var gitConfirmActions = map[string]string{
 	"git-discard": "Discard", "git-delete-untracked": "Delete", "git-discard-mixed": "Discard & Delete", "git-delete-branch": "Delete",
-	"git-merge-ff": "Merge", "git-merge-no-ff": "Merge", "git-merge-squash": "Squash", "git-sequencer-abort": "Abort",
+	"git-sequencer-abort": "Abort",
 }
 
 // confirmActionText is the confirm button's label for a confirm kind.
@@ -81,28 +81,24 @@ func (s *Shell) dialogs(c *ui.Context) {
 				tipped(c, ui.Text(c, s.mergeTarget).FontSize(Typography().Body).FontWeight(WeightSemibold).SingleLine(), s.mergeTarget)
 				segmentedControl(c, &s.mergeStrategy, "Fast-forward only", "Create merge commit", "Squash").FillWidth()
 				hint := "Moves the branch forward if it has not diverged. No merge commit."
+				actionLabel := "Fast-forward Merge"
 				switch s.mergeStrategy {
 				case 1:
 					hint = "Creates a merge commit. You may need to resolve conflicts."
+					actionLabel = "Create Merge Commit"
 				case 2:
 					hint = "Brings every change in as staged changes without a merge commit; you commit them yourself."
+					actionLabel = "Squash Merge"
 				}
 				ui.Text(c, hint).FontSize(Typography().Caption).TextColor(c.Theme().TextMuted)
 				ui.Row(c).FillWidth().Gap(Spacing().M).Justify(ui.End).Children(func() {
-					if regularButton(c, "Cancel Merge").Clicked() {
+					if regularButton(c, "Cancel").Clicked() {
 						s.mergeDialogOpen = false
 					}
-					if regularPrimaryButton(c, "Review Merge").Clicked() {
+					if regularPrimaryButton(c, actionLabel).Clicked() {
 						target, strategy := s.mergeTarget, s.mergeStrategy
 						s.mergeDialogOpen = false
-						switch strategy {
-						case 1:
-							s.confirmMergeNoFFBranch(target)
-						case 2:
-							s.confirmMergeSquash(target)
-						default:
-							s.confirmMergeBranch(target)
-						}
+						s.executeMerge(target, strategy)
 					}
 				})
 			})

@@ -216,27 +216,27 @@ func TestGitBranchMergeAsksBeforeMutation(t *testing.T) {
 	// its handler closes the branch pull-down before showing the strategy modal.
 	s.openMergeDialog("topic")
 	if !s.mergeDialogOpen || s.confirmOpen {
-		t.Fatal("branch merge must open the strategy dialog before confirmation")
+		t.Fatal("branch merge must open the strategy dialog directly")
 	}
 	tester.Frame()
 	if !tester.HasText("Fast-forward only") || !tester.HasText("Create merge commit") {
 		t.Fatalf("merge dialog missing strategy choices: %q", tester.Texts())
 	}
-	if err := tester.Click("Review Merge"); err != nil {
+	if err := tester.Click("Fast-forward Merge"); err != nil {
 		t.Fatal(err)
 	}
-	if !s.confirmOpen || s.confirmKind != "git-merge-ff" || s.confirmTarget != "topic" {
-		t.Fatalf("FF merge must reach its own confirmation: %q/%q", s.confirmKind, s.confirmTarget)
+	if s.mergeDialogOpen || s.confirmOpen {
+		t.Fatalf("FF merge must execute directly without a second confirmation: mergeOpen=%v confirmOpen=%v", s.mergeDialogOpen, s.confirmOpen)
 	}
-	s.confirmOpen = false
+	s.git.opBusy = false
 	s.openMergeDialog("topic")
 	s.mergeStrategy = 1
 	tester.Frame()
-	if err := tester.Click("Review Merge"); err != nil {
+	if err := tester.Click("Create Merge Commit"); err != nil {
 		t.Fatal(err)
 	}
-	if !s.confirmOpen || s.confirmKind != "git-merge-no-ff" || s.confirmTarget != "topic" {
-		t.Fatalf("merge-commit strategy must request distinct confirmation: %q/%q", s.confirmKind, s.confirmTarget)
+	if s.mergeDialogOpen || s.confirmOpen {
+		t.Fatalf("merge-commit strategy must execute directly without a second confirmation: mergeOpen=%v confirmOpen=%v", s.mergeDialogOpen, s.confirmOpen)
 	}
 }
 

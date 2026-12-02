@@ -54,17 +54,11 @@ func TestCommitOptionsResetWithTheSurface(t *testing.T) {
 func TestGitConfirmButtonsNameTheirAction(t *testing.T) {
 	for kind, want := range map[string]string{
 		"git-discard": "Discard", "git-delete-untracked": "Delete", "git-delete-branch": "Delete",
-		"git-merge-squash": "Squash", "git-sequencer-abort": "Abort",
+		"git-sequencer-abort":   "Abort",
 		"history-trash-forever": "Confirm", "": "Confirm",
 	} {
 		if got := confirmActionText(kind); got != want {
 			t.Errorf("confirmActionText(%q) = %q, want %q", kind, got, want)
-		}
-	}
-	// Every git confirm still opened in this package has its own verb.
-	for _, kind := range []string{"git-merge-ff", "git-merge-no-ff"} {
-		if confirmActionText(kind) == "Confirm" {
-			t.Errorf("%s has no action label", kind)
 		}
 	}
 }
