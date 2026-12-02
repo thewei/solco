@@ -317,6 +317,7 @@ func (s *Shell) stopLiveTail() {
 	s.chatLivePath = ""
 	s.chatLiveProvider = ""
 	s.chatStream = nil
+	s.stopChatDeltaTimer()
 	s.clearChatSubagents()
 	s.chatLiveCommitted = 0
 	s.chatLiveDecoder = nil

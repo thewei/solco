@@ -969,6 +969,7 @@ func (s *Shell) publishChatBridge() {
 	if s.win == nil {
 		return
 	}
+	s.stopChatDeltaTimer()
 	s.chatPublishMu.Lock()
 	elapsed := time.Since(s.chatPublishAt)
 	if elapsed >= chatPublishInterval {

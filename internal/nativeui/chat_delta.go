@@ -74,10 +74,17 @@ func (s *Shell) publishChatStreamDelta() {
 	})
 }
 
+func (s *Shell) stopChatDeltaTimer() {
+	if s.chatDeltaTimer != nil {
+		s.chatDeltaTimer.Stop()
+		s.chatDeltaTimer = nil
+	}
+}
+
 // emitChatDelta falls back to a full snapshot when the prior delivered
 // projection cannot be patched safely (first bind, rolling window, metadata).
 func (s *Shell) emitChatDelta() {
-	if s.win == nil || (s.chatLiveProvider != history.AgentOMP && s.chatLiveProvider != history.AgentPi) || s.chatStream == nil {
+	if s.win == nil || s.chatReadOnly || (s.chatLiveProvider != history.AgentOMP && s.chatLiveProvider != history.AgentPi) || s.chatStream == nil {
 		return
 	}
 	state := s.chatBridgeState()
