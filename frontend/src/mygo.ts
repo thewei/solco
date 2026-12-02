@@ -1928,10 +1928,6 @@ export const assistants = {
   saveRuntime(requestID: string, id: string, agent: string, model: string, effort: string, revision: number, idleSleepMin: number): Promise<void> {
     return call("assistants.SaveRuntime", requestID, id, agent, model, effort, revision, idleSleepMin);
   },
-  /** Select records the Assistant the page is on (the sidebar row follows). */
-  select(id: string): Promise<void> {
-    return call("assistants.Select", id);
-  },
   /** SelectGroup records the Group the page is on (the sidebar row follows). */
   selectGroup(id: string): Promise<void> {
     return call("assistants.SelectGroup", id);

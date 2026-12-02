@@ -610,7 +610,7 @@ func TestAssistantsGroupsLiveUnderThePrimaryNotTheSidebar(t *testing.T) {
 	if view.Detail == nil || view.Selected == "" {
 		t.Fatalf("expected an Assistant snapshot: %+v", view)
 	}
-	b.Select("a_2")
+	s.assistants.selected = "a_2"
 	s.applyAssistantsOverview(personalagent.Overview{Assistants: view.Assistants}, nil)
 }
 

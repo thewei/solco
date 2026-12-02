@@ -582,13 +582,6 @@ func (s *Shell) bindAssistantCoordinator(out CoordinatorChat, co personalagent.C
 	return out
 }
 
-// Select records the Assistant the page is on (the sidebar row follows).
-func (b *AssistantsBridge) Select(id string) {
-	b.shell.applyOnWindow(func() {
-		b.shell.assistants.selected = id
-	})
-}
-
 // CreateAssistant adds an Assistant and selects it.
 func (b *AssistantsBridge) CreateAssistant(ctx context.Context, requestID, name, description string) (string, error) {
 	c, err := b.client()
@@ -601,7 +594,9 @@ func (b *AssistantsBridge) CreateAssistant(ctx context.Context, requestID, name,
 	if err != nil {
 		return "", err
 	}
-	b.Select(a.ID)
+	b.shell.applyOnWindow(func() {
+		b.shell.assistants.selected = a.ID
+	})
 	b.shell.applyOnWindow(func() { b.shell.refreshAssistants(true) })
 	return a.ID, nil
 }

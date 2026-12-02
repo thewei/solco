@@ -112,10 +112,7 @@ func (s *Shell) settingsLayout(c *ui.Context, r *ui.Route) {
 			case r.Match("/voice"):
 				r.Title("Settings · Voice")
 				settingsPage(c, func() { s.settingsVoice(c) })
-			case r.Match("/providers"), r.Match("/assistants-archive"):
-				if s.router.Path() == "/settings/assistants-archive" {
-					s.router.Replace("/settings/providers")
-				}
+			case r.Match("/providers"):
 				r.Title("Settings · Agents")
 				settingsPage(c, func() { s.settingsProviders(c) })
 			case r.Match("/git"):

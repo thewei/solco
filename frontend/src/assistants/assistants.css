@@ -2,8 +2,7 @@
    Chat (theme.css); only the state hues are local. Presentation only. */
 
 .as,
-.as-boot,
-.as-empty {
+.as-boot {
   height: 100%;
 }
 
@@ -24,6 +23,7 @@
 }
 
 .as-empty {
+  height: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
