@@ -932,15 +932,15 @@ func (s *Shell) syncTerminals(projection herdr.Projection) error {
 			})
 		}
 		options.OnExit = func(int) {
-			if conn == nil {
-				return
+			var takenOver, heldElsewhere bool
+			if conn != nil {
+				// The farewell line and the exit race: give the reader a moment to deliver it.
+				for i := 0; i < 20 && !conn.takenOver.Load(); i++ {
+					time.Sleep(25 * time.Millisecond)
+				}
+				takenOver = conn.takenOver.Load()
+				heldElsewhere = conn.heldElsewhere.Load()
 			}
-			// The farewell line and the exit race: give the reader a moment to deliver it.
-			for i := 0; i < 20 && !conn.takenOver.Load(); i++ {
-				time.Sleep(25 * time.Millisecond)
-			}
-			takenOver := conn.takenOver.Load()
-			heldElsewhere := conn.heldElsewhere.Load()
 			s.applyOnWindow(func() {
 				if s.activeInstance != instance || s.terminals[key] != surface {
 					return
