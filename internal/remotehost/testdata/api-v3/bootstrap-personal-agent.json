@@ -5,7 +5,6 @@
     "personalAgent": true,
     "personalAgentActivityNotices": true,
     "personalAgentApprove": true,
-    "personalAgentAutonomy": true,
     "personalAgentGroupArchive": true,
     "personalAgentGroups": true,
     "personalAgentManage": true,

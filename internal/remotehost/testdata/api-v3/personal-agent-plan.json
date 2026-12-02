@@ -1,18 +1,18 @@
 {
   "facts": [
     {
-      "seq": 4,
-      "id": "f_0000000000000016",
+      "seq": 3,
+      "id": "f_0000000000000010",
       "assistantId": "a_0000000000000001",
       "goalId": "g_0000000000000002",
-      "taskId": "t_0000000000000015",
+      "taskId": "t_0000000000000009",
       "kind": "delegated",
       "text": "Delegated: Collect numbers",
       "createdAt": 1800000000000
     },
     {
       "seq": 2,
-      "id": "f_0000000000000017",
+      "id": "f_0000000000000011",
       "assistantId": "a_0000000000000001",
       "goalId": "g_0000000000000002",
       "kind": "planned",
@@ -21,7 +21,7 @@
     },
     {
       "seq": 1,
-      "id": "f_0000000000000018",
+      "id": "f_0000000000000012",
       "assistantId": "a_0000000000000001",
       "goalId": "g_0000000000000002",
       "kind": "accepted",
@@ -42,9 +42,9 @@
           "title": "Collect numbers",
           "brief": "Find the Q3 numbers."
         },
-        "taskId": "t_0000000000000015",
+        "taskId": "t_0000000000000009",
         "state": "working",
-        "evidence": "task \"Collect numbers\" is queued (t_0000000000000015)"
+        "evidence": "task \"Collect numbers\" is queued (t_0000000000000009)"
       },
       {
         "id": "m2",

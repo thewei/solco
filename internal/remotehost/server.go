@@ -715,12 +715,6 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET "+pa+"/assistants/{id}/report", s.auth(s.handlePAReport))
 	mux.Handle("POST "+pa+"/assistants/{id}/report/resolve", s.auth(s.handlePAReportResolve))
 	mux.Handle("GET "+pa+"/assistants/{id}/routines", s.auth(s.handlePARoutines))
-	mux.Handle("GET "+pa+"/assistants/{id}/autonomy", s.auth(s.handlePAAutonomy))
-	mux.Handle("POST "+pa+"/assistants/{id}/hooks/keys", s.auth(s.handlePACreateHookKey))
-	mux.Handle("POST "+pa+"/assistants/{id}/hooks/keys/{keyId}/revoke", s.auth(s.handlePARevokeHookKey))
-	for _, action := range []string{"pause", "resume", "cancel"} {
-		mux.Handle("POST "+pa+"/assistants/{id}/triggers/{triggerId}/"+action, s.auth(s.handlePATriggerAction(action)))
-	}
 	mux.Handle("GET "+pa+"/assistants/{id}/memory", s.auth(s.handlePAMemory))
 	mux.Handle("POST "+pa+"/assistants/{id}/memory/write", s.auth(s.handlePAMemoryWrite))
 	mux.Handle("GET "+pa+"/assistants/{id}/proactivity", s.auth(s.handlePAProactivity))
@@ -977,7 +971,6 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request, _ Devic
 			capabilities["personalAgentPersona"] = true
 			capabilities["personalAgentPlans"] = true
 			capabilities["personalAgentRoutines"] = true
-			capabilities["personalAgentAutonomy"] = true
 			capabilities["personalAgentMemory"] = true
 			capabilities["personalAgentProactivity"] = true
 			capabilities["personalAgentActivityNotices"] = true

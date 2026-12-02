@@ -17,7 +17,7 @@
       "paused": false,
       "rationale": "A recurring check the user asked for in chat.",
       "prompt": "Check the repository for risky changes.",
-      "approvalId": "p_0000000000000019",
+      "approvalId": "p_0000000000000013",
       "approvalState": "pending",
       "reason": "Waiting for your approval. A draft never runs before you approve it."
     }
