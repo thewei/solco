@@ -180,8 +180,9 @@ export function QuestionDock(props: QuestionDockProps) {
   useEffect(() => {
     if (typing || answering || !shortcutsActive) return;
     const onKey = (event: KeyboardEvent) => {
+      if (event.isComposing) return;
       const target = event.target as HTMLElement | null;
-      if (target && /^(input|textarea)$/i.test(target.tagName)) return;
+      if (target && (/^(input|textarea)$/i.test(target.tagName) || target.isContentEditable)) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       const index = Number(event.key) - 1;
       if (Number.isInteger(index) && index >= 0 && index < options.length) {
@@ -272,7 +273,7 @@ export function QuestionDock(props: QuestionDockProps) {
           {multi ? (
             <div className="answer-row multi-row">
               <span className="answer-hint">{ticked.length === 0 ? "Tick any that apply" : `${ticked.length} selected`}</span>
-              <button type="button" className="answer-send" disabled={props.answering} onClick={submitMany}>
+              <button type="button" className="answer-send" disabled={props.answering || ticked.length === 0} onClick={submitMany}>
                 {props.answering ? "Sending…" : "Submit"}
               </button>
             </div>
