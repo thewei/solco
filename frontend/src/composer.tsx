@@ -85,10 +85,15 @@ export function slashMatches(catalog: ChatCatalog | null, draft: string): SlashM
  * the model search). It listens in the capture phase and stops the key, so
  * the composer never also sends on that Enter.
  */
-function useMenuKeys(count: number, onTake: (index: number) => void, onClose: () => void) {
+function useMenuKeys(
+  count: number,
+  onTake: (index: number) => void,
+  onClose: () => void,
+  panelRef?: React.RefObject<HTMLElement | null>,
+) {
   const [pick, setPick] = useState(0);
-  const live = useRef({ count, onTake, onClose, pick });
-  live.current = { count, onTake, onClose, pick };
+  const live = useRef({ count, onTake, onClose, pick, panelRef });
+  live.current = { count, onTake, onClose, pick, panelRef };
   useEffect(() => {
     if (pick >= count) setPick(0);
   }, [count, pick]);
@@ -110,8 +115,21 @@ function useMenuKeys(count: number, onTake: (index: number) => void, onClose: ()
         close();
       }
     };
+    const onPointerDown = (event: PointerEvent) => {
+      const box = live.current.panelRef?.current;
+      if (!box) return;
+      const target = event.target as Node | null;
+      if (target && (box.contains(target) || (target instanceof Element && target.closest(".cbtn, .mchip")))) {
+        return;
+      }
+      live.current.onClose();
+    };
     window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
+    window.addEventListener("pointerdown", onPointerDown, true);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("pointerdown", onPointerDown, true);
+    };
   }, []);
   return [pick, setPick] as const;
 }
@@ -176,9 +194,10 @@ export function PlusPanel(props: {
   }
   const commandCount = props.catalog?.commands.length ?? 0;
   items.push({ icon: "command", name: "Commands", detail: commandCount > 0 ? `${commandCount} available` : "", run: () => props.onOpenList("/") });
-  const [pick, setPick] = useMenuKeys(items.length, (index) => items[index]?.run(), props.onClose);
+  const box = useRef<HTMLDivElement>(null);
+  const [pick, setPick] = useMenuKeys(items.length, (index) => items[index]?.run(), props.onClose, box);
   return (
-    <div className="completions rich" role="menu" aria-label="Add to message">
+    <div ref={box} className="completions rich" role="menu" aria-label="Add to message">
       {items.map((item, index) => (
         <button
           key={item.name}
@@ -249,8 +268,8 @@ export function ModelPanel(props: {
       if (model) props.onSwitch(model);
     }
   };
-  const [pick, setPick] = useMenuKeys(rows, take, props.onClose);
   const box = useRef<HTMLDivElement>(null);
+  const [pick, setPick] = useMenuKeys(rows, take, props.onClose, box);
   useEffect(() => {
     box.current?.querySelector(".pick")?.scrollIntoView({ block: "nearest" });
   }, [pick]);
