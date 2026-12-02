@@ -115,10 +115,6 @@ func (s *Shell) pinnedItemsView(c *ui.Context) {
 			s.selectPane(paneID)
 		}
 		row.ContextMenu(func(m *ui.Menu) {
-			if m.Item("Unpin").Chosen() {
-				s.togglePanePin(paneID)
-			}
-			m.Separator()
 			s.paneOverflowItems(m, paneID, label)
 		})
 	}
