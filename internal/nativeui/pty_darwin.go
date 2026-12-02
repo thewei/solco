@@ -65,6 +65,7 @@ func startPtyProcess(master *os.File, slavePath, path string, args, env []string
 	}
 	slaveFile := os.NewFile(uintptr(slave), slavePath)
 	attr := &os.ProcAttr{
+		Env:   env,
 		Files: []*os.File{slaveFile, slaveFile, slaveFile},
 		Sys: &syscall.SysProcAttr{
 			Setsid:  true, // new session, making the slave its ctty
