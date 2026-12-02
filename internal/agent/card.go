@@ -42,6 +42,10 @@ type AgentCardModel struct {
 	// Subagents are the agents this one spawned (Claude Code only, read from
 	// its session files); the sidebar nests them under the card.
 	Subagents []history.Subagent
+	// StatusDetail and StatusMessage carry compact OSC 7501 rich status facts
+	// (e.g. "Permission", "Question", "72%" and the full message for tooltips).
+	StatusDetail  string
+	StatusMessage string
 }
 
 // AgentCardInputs are the authoritative facts one card is projected from.

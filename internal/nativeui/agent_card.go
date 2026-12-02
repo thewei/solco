@@ -1,10 +1,12 @@
 package nativeui
 
 import (
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/thewei/solco/internal/agent"
+	"github.com/thewei/solco/internal/agentstatus"
 	"github.com/thewei/solco/internal/history"
 )
 
@@ -117,6 +119,14 @@ func (s *Shell) agentCardRow(c *ui.Context, card agent.AgentCardModel, selected 
 			// The row ends with when the Agent last worked and its state
 			// slot (2026-10-30): spinner, dot and ring are one indicator
 			// (status_indicator.go), never at the icon any more.
+			if card.StatusDetail != "" {
+				tag := ui.Text(c, card.StatusDetail).FontSize(Typography().Micro).TextColor(t.TextMuted).SingleLine().Shrink(0)
+				if card.StatusMessage != "" {
+					tipped(c, tag, card.StatusMessage)
+				} else {
+					tag.PassThrough()
+				}
+			}
 			if ago := agentAgo(card.LastActive, time.Now()); ago != "" {
 				ui.Text(c, ago).FontSize(Typography().Micro).TextColor(t.TextMuted).SingleLine().Shrink(0).PassThrough()
 			}
@@ -127,6 +137,27 @@ func (s *Shell) agentCardRow(c *ui.Context, card agent.AgentCardModel, selected 
 		})
 	})
 	return row
+}
+
+// formatStatusReportDetail extracts a short badge label and hover message
+// from an OSC 7501 Program Status Protocol report.
+func formatStatusReportDetail(rep agentstatus.Report) (string, string) {
+	msg := strings.TrimSpace(rep.Msg)
+	if msg == "" {
+		msg = strings.TrimSpace(rep.Title)
+	}
+	if rep.Progress != nil && *rep.Progress >= 0 && *rep.Progress <= 100 {
+		return itoa(*rep.Progress) + "%", msg
+	}
+	switch strings.ToLower(strings.TrimSpace(string(rep.Kind))) {
+	case "permission":
+		return "Permission", msg
+	case "question":
+		return "Question", msg
+	case "auth":
+		return "Auth", msg
+	}
+	return "", msg
 }
 
 // agentReviewAction renders the shared "Mark Reviewed" check button at the trailing

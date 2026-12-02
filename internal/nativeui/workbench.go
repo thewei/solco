@@ -141,6 +141,11 @@ func (s *Shell) reconcileWorkbench() {
 		card.LastActive = s.workbench.lastActive[key]
 		card.WorkingSince = s.workbench.workingSince[key]
 		card.Subagents = s.agentSubagents[key]
+		if s.statusStore != nil && runtimeAgent.PaneID != "" {
+			if rep, ok := s.statusStore.DisplayTerminal(runtimeAgent.PaneID); ok {
+				card.StatusDetail, card.StatusMessage = formatStatusReportDetail(rep)
+			}
+		}
 		if mod := s.agentSessionMod[key]; mod.After(card.LastActive) {
 			card.LastActive = mod
 		}
