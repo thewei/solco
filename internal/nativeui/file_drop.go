@@ -92,7 +92,7 @@ func quoteSingle(s string) string {
 // (window CSS pixels) and pastes there (GWB-009 exact-hit-target rule).
 // Fails closed if no visible terminal is under the pointer (P1-10).
 func (s *Shell) HandleFileDropAt(x, y int, paths []string) error {
-	if s.surface.current() != WorkspaceSurfaceTerminal {
+	if (s.router != nil && s.router.Path() != routeWorkspace) || s.surface.current() != WorkspaceSurfaceTerminal {
 		s.status = "File drop ignored: Terminal is not the visible surface"
 		return errors.New("terminal is not the visible surface")
 	}
