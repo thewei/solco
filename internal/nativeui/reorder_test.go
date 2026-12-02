@@ -112,6 +112,45 @@ func TestResolvePaneCardDropAction(t *testing.T) {
 	}
 }
 
+func TestPaneDropGhostRectAndNewTabDropGuard(t *testing.T) {
+	// 5-zone ghost preview rectangles stay inside the card body below gorexHeaderH.
+	const w, h float32 = 400, 300
+	xL, yL, wL, hL := paneDropGhostRect(paneCardDropSplitLeft, w, h)
+	xR, _, wR, _ := paneDropGhostRect(paneCardDropSplitRight, w, h)
+	if xL >= xR || wL <= 0 || wR <= 0 || yL < float32(gorexHeaderH) || hL <= 0 {
+		t.Fatalf("invalid left/right ghost rects: left=(%v,%v,%v,%v) right=(%v,%v)", xL, yL, wL, hL, xR, wR)
+	}
+	_, yT, _, hT := paneDropGhostRect(paneCardDropSplitTop, w, h)
+	_, yB, _, hB := paneDropGhostRect(paneCardDropSplitBottom, w, h)
+	if yT >= yB || hT <= 0 || hB <= 0 {
+		t.Fatalf("invalid top/bottom ghost rects: top=(%v,%v) bottom=(%v,%v)", yT, hT, yB, hB)
+	}
+
+	// canDropPaneToNewTab accepts live panes in unzoomed tabs and rejects tabs/zoomed/foreign instances.
+	s := NewShell()
+	s.loading = false
+	s.activeInstance = "local-1"
+	s.projection = herdr.Projection{
+		Projects: []herdr.Project{{ID: "w1"}},
+		Tabs:     []herdr.Tab{{ID: "t1", ProjectID: "w1"}},
+		Panes:    []herdr.Pane{{ID: "p1", TabID: "t1", ProjectID: "w1"}},
+		Layouts:  []herdr.Layout{{TabID: "t1", Panes: []herdr.LayoutPane{{PaneID: "p1"}}}},
+	}
+	if !s.canDropPaneToNewTab(treeNodeDrag{"local-1", "pane", "t1", "p1"}, "w1") {
+		t.Fatal("valid pane drop to new tab must be accepted")
+	}
+	if s.canDropPaneToNewTab(treeNodeDrag{"local-1", "tab", "w1", "t1"}, "w1") {
+		t.Fatal("tab drag must not trigger new-tab pane drop")
+	}
+	if s.canDropPaneToNewTab(treeNodeDrag{"other", "pane", "t1", "p1"}, "w1") {
+		t.Fatal("foreign instance pane must be rejected")
+	}
+	s.projection.Layouts[0].Zoomed = true
+	if s.canDropPaneToNewTab(treeNodeDrag{"local-1", "pane", "t1", "p1"}, "w1") {
+		t.Fatal("zoomed tab pane must be rejected")
+	}
+}
+
 // TestSplitGrowTargetLiveLayout exercises the divider targeting against the
 // pane.resize semantics probed on the live daemon (2026-10-12): the RPC
 // moves a pane's nearest boundary in `direction`, so a divider drag must

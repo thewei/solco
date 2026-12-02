@@ -1027,6 +1027,7 @@ func (s *Shell) Close() {
 	// Persist the session while the state is still intact: this is the menu
 	// Quit path (the close button hides the window without closing it).
 	s.SaveSession()
+	s.clearTabSpringLoad()
 	s.sidePanelStopTick()
 	s.cancelQuickAICommit()
 	s.cancelCommitAISuggestion()

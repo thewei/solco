@@ -79,6 +79,7 @@ func (s *Shell) selectTab(tabID string) {
 
 // applyTabSelection is selectTab without the history push.
 func (s *Shell) applyTabSelection(tabID string) {
+	s.clearTabSpringLoad()
 	defer s.syncWorkspaceForSelection()
 	tab := tabByID(s.projection, tabID)
 	if tab == nil {
