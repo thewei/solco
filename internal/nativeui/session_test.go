@@ -49,7 +49,7 @@ func TestSessionCaptureRestoreRoundTrip(t *testing.T) {
 	first.agentsOpen = false
 	first.servicesOpen = false
 	first.pinsOpen = false
-	first.tasksOpen = false
+	first.assistantsOpen = false
 	first.scriptPanes = map[string]string{"main/pane-1": "dev.up"}
 	first.expandedProjects["proj-a"] = true
 	first.expandedProjects["proj-b"] = false // cleared entries are not captured
@@ -70,7 +70,7 @@ func TestSessionCaptureRestoreRoundTrip(t *testing.T) {
 	if second.selectedProjectID != "proj-1" || second.selectedTabID != "tab-1" || second.selectedPaneID != "pane-1" {
 		t.Fatalf("selection hints = %q/%q/%q", second.selectedProjectID, second.selectedTabID, second.selectedPaneID)
 	}
-	if second.projectsOpen || second.agentsOpen || second.servicesOpen || second.pinsOpen || second.tasksOpen {
+	if second.projectsOpen || second.agentsOpen || second.servicesOpen || second.pinsOpen || second.assistantsOpen {
 		t.Fatal("sidebar section visibility not restored")
 	}
 	if second.scriptPanes["main/pane-1"] != "dev.up" {
@@ -89,7 +89,7 @@ func TestRestoreSessionKeepsFirstLaunchDefaults(t *testing.T) {
 	if s.visibleRoute != routeWorkspace || s.router.Path() != routeWorkspace {
 		t.Fatalf("fresh shell route = %q/%q, want workspace", s.visibleRoute, s.router.Path())
 	}
-	if !s.projectsOpen || !s.agentsOpen || !s.servicesOpen || !s.pinsOpen || !s.tasksOpen {
+	if !s.projectsOpen || !s.agentsOpen || !s.servicesOpen || !s.pinsOpen || !s.assistantsOpen {
 		t.Fatal("fresh shell sidebar sections must stay at their first-launch defaults")
 	}
 	if s.sidePanel.open {

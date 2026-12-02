@@ -369,12 +369,6 @@ func TestAbortedAgentEndRetiresToInterruptedAndUpdatesChatSummary(t *testing.T) 
 	if card, ok := s.agentCardForPane("p1"); !ok || card.Working() {
 		t.Fatalf("card should not be working after aborted agent_end: ok=%v card=%+v", ok, card)
 	}
-	if got := s.chatDispositionSummary(); got != "Interrupted" {
-		t.Fatalf("chatDispositionSummary = %q, want Interrupted", got)
-	}
-	if got := s.chatDispositionTone(); got != ToneWarning {
-		t.Fatalf("chatDispositionTone = %v, want ToneWarning", got)
-	}
 	if got := s.chatDispositionNow(); got != conversation.DispositionSentNow {
 		t.Fatalf("chatDispositionNow = %v, want DispositionSentNow", got)
 	}

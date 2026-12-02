@@ -74,7 +74,7 @@ type Shell struct {
 	agentsOpen           bool
 	servicesOpen         bool
 	pinsOpen             bool
-	tasksOpen            bool
+	assistantsOpen       bool
 	// foldedAgents holds the sidebar Agents folds the user made: a Workspace
 	// group ("group:<project id>") and a parent's sub-agent rows
 	// ("sub:<terminal id>"). Absent = open; persisted with the session.
@@ -619,7 +619,6 @@ type Shell struct {
 	// paneSurfaceMemo remembers the surface each pane was last used on, so
 	// a sidebar Agent click lands where the user left it (N19 #4).
 	paneSurfaceMemo   map[string]WorkspaceSurfaceKind
-	chatDraft         string
 	chatOutcome       string
 	chatLastRequestID string
 	// homeDraft is the workspace home prompt; submitting opens the real
@@ -756,7 +755,7 @@ func NewShell(opts ...ShellOption) *Shell {
 		agentsOpen:       true,
 		servicesOpen:     true,
 		pinsOpen:         true,
-		tasksOpen:        true,
+		assistantsOpen:   true,
 		foldedAgents:     make(map[string]bool),
 		expandedProjects: make(map[string]bool),
 		expandedTabs:     make(map[string]bool),

@@ -88,7 +88,6 @@ func (s *Shell) settingsNav(c *ui.Context) {
 // settingsPage is the one layout owner for Settings. The title bar names the
 // open section, so the page is the scroll viewport and each section renders
 // only controls.
-const settingsContentMaxWidth float32 = 760
 
 func settingsPage(c *ui.Context, body func()) {
 	ui.Column(c).Grow(1).MinWidth(0).Children(func() {

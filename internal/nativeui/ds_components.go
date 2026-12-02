@@ -17,7 +17,7 @@ import (
 // one-sided gap. The caps live here, once.
 const (
 	// formColumnWidth bounds Settings pages, inspectors and the commit form.
-	formColumnWidth = settingsContentMaxWidth
+	formColumnWidth float32 = 760
 	// listColumnWidth bounds list pages (Sessions): rows need more room than
 	// a form to carry their metrics column.
 	listColumnWidth float32 = 1040

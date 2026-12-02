@@ -409,7 +409,7 @@ type SessionSettings struct {
 	PinsOpen         bool     `json:"pins_open"`
 	ExpandedProjects []string `json:"expanded_projects,omitempty"`
 	ExpandedTabs     []string `json:"expanded_tabs,omitempty"`
-	TasksClosed      bool     `json:"tasks_closed,omitempty"`  // sidebar Projects fold, inverted: old sessions stay open
+	TasksClosed      bool     `json:"tasks_closed,omitempty"`  // sidebar Assistants fold, inverted: old sessions stay open
 	FoldedAgents     []string `json:"folded_agents,omitempty"` // sidebar Agents groups ("group:<workspace>") and parents' sub-agent lists ("sub:<terminal>") the user folded
 	// SidebarWidth is the dragged left-sidebar width (0 = the default).
 	SidebarWidth int `json:"sidebar_width,omitempty"`

@@ -43,7 +43,7 @@ func (s *Shell) assistantsSection(c *ui.Context) {
 				s.showAssistant("")
 			}
 		},
-	}, &s.tasksOpen, func() {
+	}, &s.assistantsOpen, func() {
 		for _, row := range rows {
 			row := row
 			onPage := s.router.Path() == routeAssistants && s.assistants.selected == row.ID

@@ -474,9 +474,6 @@ func TestCursorAskQuestionSurfacesWhenAgentDone(t *testing.T) {
 	if got := s.chatDispositionNow(); got != conversation.DispositionNeedsTerminal {
 		t.Fatalf("disposition = %q, want needs-terminal", got)
 	}
-	if summary := s.chatDispositionSummary(); summary != "Waiting for your answer" {
-		t.Fatalf("summary = %q, want Waiting for your answer", summary)
-	}
 	snap := s.BuildStatusCenterSnapshot()
 	if snap.Interactions != 1 || snap.NeedsAttention != 1 {
 		t.Fatalf("status center = %+v, want 1 interaction / 1 attention", snap)

@@ -38,8 +38,3 @@ func (s *Shell) confirmSwitchBranch(name string) {
 	s.openConfirm("git-switch-branch", name, "Switch Branch With Local Changes?",
 		"Your uncommitted changes come along to "+name+". Git refuses if they conflict.")
 }
-
-// confirmCreateBranch validates the name then creates.
-func (s *Shell) confirmCreateBranch(name string) {
-	s.createBranch(name)
-}

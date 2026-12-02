@@ -217,7 +217,6 @@ func (s *Shell) enqueueChatFollowUp(text string) {
 		s.publishChatBridge()
 		return
 	}
-	s.chatDraft = ""
 	s.chatOutcome = ""
 	s.publishChatBridge()
 }
@@ -314,7 +313,6 @@ func (s *Shell) chatAfterPrompt(requestID, text string, disposition conversation
 		s.chatOutcome = "Prompt failed: " + err.Error()
 		return
 	}
-	s.chatDraft = ""
 	s.chatOutcome = ""
 	s.chatLastRequestID = requestID
 	// Pending submission echo (0.6 §12): a temporary local User row bound to
@@ -533,49 +531,6 @@ func (s *Shell) chatLoadOlder() {
 			s.publishChatBridge()
 		})
 	})
-}
-
-// chatDispositionSummary summarizes the current composer disposition.
-func (s *Shell) chatDispositionSummary() string {
-	switch s.chatDispositionNow() {
-	case conversation.DispositionSentNow:
-		if a := s.paneAgent(s.chatPaneID); a != nil && agent.ParseOperationalState(a.Status) == agent.OpInterrupted {
-			return "Interrupted"
-		}
-		return "Ready"
-	case conversation.DispositionQueuedAfterTurn:
-		return "Working — prompt will queue"
-	case conversation.DispositionNeedsTerminal:
-		if len(s.interactionBroker.PendingForPane(s.chatPaneID)) > 0 {
-			return "Waiting for your answer"
-		}
-		return "Blocked — use the terminal"
-	default:
-		return "Unknown state"
-	}
-}
-
-func (s *Shell) chatDispositionTone() StatusTone {
-	d := s.chatDispositionNow()
-	if d == conversation.DispositionSentNow {
-		if a := s.paneAgent(s.chatPaneID); a != nil && agent.ParseOperationalState(a.Status) == agent.OpInterrupted {
-			return ToneWarning
-		}
-	}
-	return dispositionTone(d)
-}
-
-func dispositionTone(disposition conversation.PromptDisposition) StatusTone {
-	switch disposition {
-	case conversation.DispositionSentNow:
-		return ToneSuccess
-	case conversation.DispositionQueuedAfterTurn:
-		return ToneWorking
-	case conversation.DispositionNeedsTerminal:
-		return ToneAttention
-	default:
-		return ToneMuted
-	}
 }
 
 // chatTurnPartOpen reads the per-turn disclosure state (F94): the shared

@@ -57,7 +57,7 @@ var gitConfirmActions = map[string]string{
 
 // confirmActionText is the confirm button's label for a confirm kind.
 func confirmActionText(kind string) string {
-	if kind == "assistant-delete" || kind == "group-delete" {
+	if kind == "assistant-delete" {
 		return "Delete Forever"
 	}
 	if kind == "revoke-phone" {
@@ -193,7 +193,7 @@ func (s *Shell) submitTextDialog(kind, target, value string) {
 			s.pendingToast = "Repository changed. Reopen the dialog to continue."
 			return
 		}
-		s.confirmCreateBranch(value)
+		s.createBranch(value)
 	}
 }
 
