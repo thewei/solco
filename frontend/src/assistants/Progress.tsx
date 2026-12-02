@@ -1,13 +1,5 @@
 import type { OverviewRow } from "../mygo";
 
-export function ago(ms: number): string {
-  const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
-  if (s < 90) return "just now";
-  if (s < 5400) return `${Math.round(s / 60)} min ago`;
-  if (s < 129600) return `${Math.round(s / 3600)} h ago`;
-  return `${Math.round(s / 86400)} d ago`;
-}
-
 /**
  * Live multi-task counters from the plugin's authoritative Overview. A
  * Coordinator and Group Agent are not worker tasks in this projection.

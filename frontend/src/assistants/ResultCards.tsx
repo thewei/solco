@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { assistants, type AssistantsResult } from "../mygo";
-import { ago } from "./Progress";
+import { formatAgo } from "../time";
 
 /**
  * Settled work as cards above the composer. Each card is the system's own
@@ -44,7 +44,7 @@ export function ResultCards({
           <div className="as-result-text">
             <strong>{r.title}</strong>
             <span className="as-meta">
-              {LABEL[r.state] ?? r.state} · {ago(r.at)}
+              {LABEL[r.state] ?? r.state} · {formatAgo(r.at)}
             </span>
           </div>
           {r.paneId ? (

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEven
 import { App, type LocalCommand, type OfflineChat } from "../App";
 import { useModalDialog } from "../dialog";
 import { Icon } from "../icons";
+import { formatAgo } from "../time";
 import {
   assistants,
   chat,
@@ -1033,7 +1034,7 @@ function Routines({ routines, act }: { routines: Routine[]; act: Act }) {
           </p>
           {r.reason ? <p className="as-meta">{r.reason}</p> : null}
           {r.state === "active" && r.next && !r.paused ? <p className="as-meta">Next run {when(r.next)}</p> : null}
-          {r.lastState ? <p className="as-meta">Last run {r.lastState} · {ago(r.lastAt ?? 0)}</p> : null}
+          {r.lastState ? <p className="as-meta">Last run {r.lastState} · {formatAgo(r.lastAt ?? 0)}</p> : null}
           {r.missing ? <p className="as-meta">Its automation is gone from the Automations list.</p> : null}
           <div className="as-row">
             {r.state === "active" ? (
@@ -1051,13 +1052,6 @@ function Routines({ routines, act }: { routines: Routine[]; act: Act }) {
       ))}
     </>
   );
-}
-
-function ago(ms: number): string {
-  const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
-  if (s < 90) return "just now";
-  if (s < 5400) return `${Math.round(s / 60)} min ago`;
-  return `${Math.round(s / 3600)} h ago`;
 }
 
 /** A sheet: a title, fields, Cancel + submit. Esc and the backdrop close it. */

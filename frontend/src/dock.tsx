@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import type { ChatBridgeInteraction, ChatBridgeLink, ChatPlan, ChatPlanItem, SubagentCard } from "./mygo";
 import { Icon } from "./icons";
 import { StateSlot } from "./subagents";
+import { formatAgo } from "./time";
 
 /**
  * The docks above the composer, shaped by designs/chat-view (states, 2026-10-30):
@@ -389,7 +390,7 @@ export function SessionState(props: {
             <button key={link.key} type="button" onClick={() => props.onLink?.(link.key)}>
               <span className="l-title">{link.title}</span>
               <span className="l-meta">
-                {ago(link.updatedMs)} · {link.messages} msg
+                {formatAgo(link.updatedMs, "compact")} · {link.messages} msg
               </span>
             </button>
           ))}
@@ -402,12 +403,4 @@ export function SessionState(props: {
       ) : null}
     </div>
   );
-}
-
-function ago(ms: number): string {
-  const secs = Math.max(0, Math.round((Date.now() - ms) / 1000));
-  if (secs < 90) return "just now";
-  const mins = Math.round(secs / 60);
-  if (mins < 90) return `${mins}m ago`;
-  return `${Math.round(mins / 60)}h ago`;
 }
