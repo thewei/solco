@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	"github.com/thewei/solco/internal/app"
 )
 
 /**
@@ -166,12 +167,18 @@ func pathWithinAnyBase(target string, bases []string) bool {
 // system's own editing menu). It returns once the menu closes.
 func (b *ChatBridge) ShowContextMenu(ctx context.Context, in ChatMenuInput) error {
 	var bases []string
+	var forkKindID string
+	var forkKindLabel string
 	b.shell.callOnWindow(func() {
 		if b.shell.chatReadOnly {
 			return
 		}
 		if a := b.shell.paneAgent(b.shell.chatPaneID); a != nil {
 			bases = append(bases, a.CWD)
+			if p := agentProvider(a); p != "" {
+				forkKindID = string(p)
+				forkKindLabel = p.DisplayName()
+			}
 		}
 		if b.shell.git != nil {
 			bases = append(bases, b.shell.git.root)
@@ -209,6 +216,22 @@ func (b *ChatBridge) ShowContextMenu(ctx context.Context, in ChatMenuInput) erro
 			continue
 		}
 		items = append(items, &mygo.MenuItem{Label: row.Label, Click: actions[row.ID]})
+	}
+	if forkKindID != "" {
+		kindID, kindLabel := forkKindID, forkKindLabel
+		items = append(items,
+			mygo.Separator(),
+			&mygo.MenuItem{
+				Label: "Fork in New Tab",
+				Click: func(*mygo.MenuItem, *mygo.Window) {
+					b.shell.applyOnWindow(func() {
+						if project := b.shell.selectedProject(); project != nil && !b.shell.loading {
+							b.shell.startNewTab(*project, app.SessionKind{ID: kindID, Label: kindLabel})
+						}
+					})
+				},
+			},
+		)
 	}
 	mygo.NewMenu(items).Popup(win)
 	return nil

@@ -223,6 +223,13 @@ func (s *Shell) agentHealth(c *ui.Context, id history.AgentID) (string, func()) 
 	}
 	if row.hook != nil {
 		hook := row.hook
+		if hook.State == agenthooks.StateNeedsApproval && id == history.AgentCodex {
+			return hookNote(hook), func() {
+				if regularButton(c, "Open Codex").Label("Open Codex to run /hooks").Clicked() {
+					s.openCodexForHookApproval()
+				}
+			}
+		}
 		return hookNote(hook), s.repairAction(c, row, facetStatusHook)
 	}
 	if row.integration != nil {
@@ -322,6 +329,23 @@ func (s *Shell) facetControls(c *ui.Context, row providerRow, facet providerFace
 
 // hookNote is the short line under an agent's status hook: what the hook
 // gives the user, not how it is wired.
+// openCodexForHookApproval focuses an existing Codex pane in Terminal view
+// (or starts a new Codex tab in the selected project) so the user can run /hooks.
+func (s *Shell) openCodexForHookApproval() {
+	for _, card := range s.workbenchCards() {
+		if card.Provider == history.AgentCodex && card.PaneID != "" {
+			s.rememberPaneSurface(card.PaneID, WorkspaceSurfaceTerminal)
+			s.openAgentCard(card)
+			s.showSurface(WorkspaceSurfaceTerminal)
+			return
+		}
+	}
+	if project := s.selectedProject(); project != nil && !s.loading {
+		s.router.Push(routeWorkspace)
+		s.startNewTab(*project, app.SessionKind{ID: string(history.AgentCodex), Label: history.AgentCodex.DisplayName()})
+	}
+}
+
 func hookNote(hook *agenthooks.Diagnosis) string {
 	switch hook.State {
 	case agenthooks.StateOK:
