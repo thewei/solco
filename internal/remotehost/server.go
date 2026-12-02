@@ -195,7 +195,6 @@ type Server struct {
 	trees          map[string]*treeState
 	seen           map[string]map[string]time.Time // instance → agent terminal → when this Host first saw it (tree_seen.go)
 	working        map[string]map[string]time.Time // instance → agent terminal → when its current working run started (tree_seen.go)
-	peeks          peekCache
 	history        historyCache
 	paneWatch      time.Duration                    // how often an open terminal re-checks its pane size; 0 = defaultPaneWatch (tests shorten it)
 	controlStop    time.Duration                    // how long a released takeover controller may take to exit; 0 = defaultControlStop
@@ -608,7 +607,6 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET "+apiPrefix+"/bootstrap", s.auth(s.handleBootstrap))
 	mux.Handle("GET "+apiPrefix+"/tree", s.auth(s.handleTree))
 	mux.Handle("GET "+apiPrefix+"/events", s.auth(s.handleEvents))
-	mux.Handle("GET "+apiPrefix+"/panes/{paneID}/peek", s.auth(s.handlePeek))
 	mux.Handle("GET "+apiPrefix+"/panes/{paneID}/chat", s.auth(s.handleChat))
 	mux.Handle("GET "+apiPrefix+"/panes/{paneID}/chat/catalog", s.auth(s.handleChatCatalog))
 	mux.Handle("GET "+apiPrefix+"/panes/{paneID}/chat/files", s.auth(s.handleChatFiles))

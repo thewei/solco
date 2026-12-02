@@ -135,6 +135,16 @@ func paText(v string, limit int) bool {
 	return len(v) <= limit && utf8.ValidString(v) && !strings.ContainsRune(v, 0)
 }
 
+func truncateUTF8(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	for maxBytes > 0 && !utf8.RuneStart(s[maxBytes]) {
+		maxBytes--
+	}
+	return s[:maxBytes]
+}
+
 // paDecode decodes one bounded JSON body.
 func paDecode(w http.ResponseWriter, r *http.Request, into any) bool {
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxPABody)).Decode(into); err != nil {
