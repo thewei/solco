@@ -93,13 +93,20 @@ func (s *Shell) reconcileBlockedInteractions() {
 	// A card whose agent has moved on (answered in the terminal, finished,
 	// gone) must retire: only the OSC 7501 path cancelled before, so agents
 	// reporting through Herdr hooks left a stale question behind.
+	cancelledChat := false
 	for _, pending := range s.interactionBroker.Pending() {
 		if pending.Picker || pending.IsParked() {
 			continue // retired by watchPicker / the transcript, not by the agent's status
 		}
 		if agent := s.paneAgent(pending.AgentPaneID); agent == nil || agent.Status != "blocked" {
 			s.interactionBroker.CancelForPane(pending.AgentPaneID)
+			if pending.AgentPaneID == s.chatPaneID {
+				cancelledChat = true
+			}
 		}
+	}
+	if cancelledChat {
+		s.publishChatBridge()
 	}
 	for index := range s.projection.Agents {
 		agent := &s.projection.Agents[index]
