@@ -219,7 +219,8 @@ func canReleaseAgent(runtimeAgent herdr.Agent) bool {
 // MyGo when the platform supports it. Markers stay the in-app source of
 // truth even when OS delivery is unavailable (0.5 §15).
 func (s *Shell) notifyAgentTransition(runtimeAgent herdr.Agent, transition agent.AgentTransition) {
-	notification := agent.NotificationFor(transition, s.agentTitleFrom(runtimeAgent))
+	title := agent.AgentTitle(s.agentTitleFrom(runtimeAgent), runtimeAgent.Name, agentProvider(&runtimeAgent))
+	notification := agent.NotificationFor(transition, title)
 	if notification == nil {
 		return
 	}
@@ -233,7 +234,7 @@ func (s *Shell) notifyAgentTransition(runtimeAgent herdr.Agent, transition agent
 	s.islandNotify(islandAlert{
 		ID:    agentNotificationID(s.activeInstance, runtimeAgent.TerminalID),
 		Kind:  kind,
-		Title: s.agentTitleFrom(runtimeAgent),
+		Title: title,
 		Body:  notification.Body,
 	})
 	// Headless builds (unit tests) have no window and no app loop: MyGo's
