@@ -206,22 +206,32 @@ func (s *Shell) startNewTab(project herdr.Project, kind app.SessionKind) {
 			}
 		}
 		s.applyOnWindow(func() {
+			ownsHold := s.pendingLaunch != nil && s.pendingLaunch.RequestID == requestID
 			if err != nil {
 				slog.Warn("new tab agent failed", "instance", instance, "agent", kind.ID, "error", err)
 				s.pendingToast = "Could not start " + kind.Label + ": " + err.Error()
-				s.failLaunch(kind.Label, err)
+				if ownsHold {
+					s.failLaunch(kind.Label, err)
+				}
 				return
 			}
 			if s.activeInstance != instance {
-				s.finishLaunch()
+				if ownsHold {
+					s.finishLaunch()
+				}
 				return
 			}
 			if result.PaneID == "" {
-				s.failLaunch(kind.Label, errTransactionNoPane)
+				if ownsHold {
+					s.failLaunch(kind.Label, errTransactionNoPane)
+				}
 				return
 			}
 			if projection != nil {
 				s.applyProjection(*projection, false)
+			}
+			if !ownsHold {
+				return
 			}
 			if s.settings.General.AgentChatFirst() {
 				// Terminal keeps its own landing; an Agent pane lands by launch
