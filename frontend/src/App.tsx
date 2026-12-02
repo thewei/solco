@@ -313,6 +313,7 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
   // one was scrolled to. Registered before sticky-bottom so the first commit
   // of a newly selected conversation always lands at the bottom.
   useLayoutEffect(() => {
+    jumpingRef.current = false;
     stickToBottom.current = true;
     lastTailKeyRef.current = null;
     setShowJump(false);
@@ -353,8 +354,10 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
   // settles, only the true bottom takes the tail again.
   const upAt = useRef(0);
   const touchY = useRef(0);
+  const jumpingRef = useRef(false);
   const letGo = () => {
     upAt.current = performance.now();
+    jumpingRef.current = false;
     stickToBottom.current = false;
   };
   const onLogWheel = (event: React.WheelEvent) => {
@@ -378,20 +381,24 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
     const slack = performance.now() - upAt.current < 700 ? 2 : 48;
     const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < slack;
     setScrolled(log.scrollTop > 1);
-    stickToBottom.current = atBottom;
     if (atBottom) {
+      jumpingRef.current = false;
+      stickToBottom.current = true;
       setShowJump(false);
       setUnread(0);
+    } else if (!jumpingRef.current) {
+      stickToBottom.current = false;
     }
   };
 
   const jumpToLatest = () => {
     const log = logRef.current;
     if (!log) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    jumpingRef.current = !reduced;
     stickToBottom.current = true;
     setShowJump(false);
     setUnread(0);
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     log.scrollTo({ top: log.scrollHeight, behavior: reduced ? "auto" : "smooth" });
   };
 
