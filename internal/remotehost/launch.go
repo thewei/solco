@@ -109,13 +109,6 @@ func (s *Server) handleLaunch(w http.ResponseWriter, r *http.Request, dev Device
 		writeError(w, http.StatusBadRequest, "bad_request", "")
 		return
 	}
-	// Typing a command into a new shell is terminal input: it needs that scope on top of Manage.
-	if req.Kind == LaunchTerminal && strings.TrimSpace(req.Prompt) != "" {
-		if _, status := s.authorize(r, ScopeTerminalInput); status != 0 {
-			writeError(w, status, map[int]string{401: "unauthorized", 403: "forbidden"}[status], "")
-			return
-		}
-	}
 	instance, ok := s.resolveAnyInstance(w, r)
 	if !ok {
 		return

@@ -111,10 +111,6 @@ func (s *Server) handleTerminal(w http.ResponseWriter, r *http.Request, dev Devi
 			writeError(w, http.StatusBadRequest, "control_unsupported", "")
 			return
 		}
-		if scopesFor(dev)&ScopeTerminalInput == 0 {
-			writeError(w, http.StatusForbidden, "forbidden", "")
-			return
-		}
 		control = cb
 	}
 	tree, err := s.currentTree(instance)
@@ -388,10 +384,6 @@ func (s *Server) readClient(ctx context.Context, cancel context.CancelFunc, conn
 
 func (s *Server) handleInput(ctx context.Context, conn *termConn, dev Device, instance, paneID string, msg clientMessage) {
 	fail := func(code string) { _ = conn.writeJSON(ctx, map[string]string{"t": "input.error", "code": code}) }
-	if scopesFor(dev)&ScopeTerminalInput == 0 {
-		fail("forbidden")
-		return
-	}
 	if len(msg.Text) > maxInputText || len(msg.Keys) > maxInputKeys || (msg.Text == "" && len(msg.Keys) == 0) {
 		fail("bad_input")
 		return
