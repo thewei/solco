@@ -108,7 +108,7 @@ const (
 // unknown phase produces no synthetic transition, identical phases no
 // transition at all.
 func ClassifyTransition(previous, next AgentRuntimePhase) AgentTransition {
-	if previous == PhaseUnknown {
+	if previous == "" || previous == PhaseUnknown {
 		return TransitionFirstObservation
 	}
 	if previous == next {

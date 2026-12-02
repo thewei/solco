@@ -94,7 +94,10 @@ func (s *Shell) reconcileWorkbench() {
 		}
 		key := agent.AgentKey{InstanceID: s.activeInstance, TerminalID: runtimeAgent.TerminalID}
 		phase := agent.ParseRuntimePhase(runtimeAgent.Status, false)
-		previous := s.workbench.previous[key]
+		previous, seen := s.workbench.previous[key]
+		if !seen {
+			previous = agent.PhaseUnknown
+		}
 		transition := agent.ClassifyTransition(previous, phase)
 		s.workbench.previous[key] = phase
 		if phase == agent.PhaseWorking {
