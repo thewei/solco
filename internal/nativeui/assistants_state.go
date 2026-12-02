@@ -159,7 +159,7 @@ func (s *Shell) applyAssistantsOverview(overview personalagent.Overview, err err
 const (
 	defaultPrimaryRequestID = "default-primary"
 	defaultPrimaryName      = "Solco"
-	defaultPrimaryBrief     = "Your main assistant: it plans the work and can create, rename, archive and hand tasks to your other assistants."
+	defaultPrimaryBrief     = "Your personal coordinator: plans goals, tracks tasks and delegates work to focused workers."
 )
 
 // createDefaultPrimary makes the default Primary on an empty core, once per gate

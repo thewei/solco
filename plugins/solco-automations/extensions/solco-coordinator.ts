@@ -40,8 +40,6 @@ export const actions = [
   "memory.read", "memory.add", "memory.write",
   "checkpoint.get", "checkpoint.set",
   "recovery.show", "trace.show",
-  // Primary Assistant only: the core answers `forbidden` to every other Coordinator.
-  "manage.list", "manage.create", "manage.rename", "manage.archive", "manage.restore", "manage.delegate", "manage.tasks", "manage.group",
 ] as const;
 
 // Actions that change state need a stable requestId (a retry replays, never repeats).
@@ -58,18 +56,6 @@ export function route(action: string, assistantId: string, target = "", json = "
     throw new Error("Payload must be a JSON object.");
   }
   const as = ["assistant", "--as", assistantId];
-  if (entity === "manage") {
-    // The target Assistant travels as `target` (or payload.id); who may call this is the core's call.
-    if (operation !== "list" && operation !== "create" && operation !== "group") {
-      const id = payload.id ?? target;
-      if (typeof id !== "string" || !/^[A-Za-z0-9_-]{2,120}$/.test(id)) throw new Error("A valid Assistant ID is required.");
-      payload.id = id;
-    }
-    if (operation !== "list" && operation !== "tasks" && (typeof payload.requestId !== "string" || !/^[A-Za-z0-9_-]{8,120}$/.test(payload.requestId))) {
-      throw new Error("Mutations need a stable unique requestId (8–120 characters; reuse it on retries).");
-    }
-    return { args: [...as, "manage", operation], input: operation === "list" ? "" : JSON.stringify(payload) };
-  }
   if (entity === "memory") {
     // Two Markdown files: the person's USER.md and the Assistant's ASSISTANT.md. The core
     // only lets this caller read both and write its own; nothing here widens that.
@@ -122,10 +108,10 @@ export default function (pi: ExtensionAPI) {
   pi.registerTool({
     name: "solco_assistant",
     label: "Solco Assistant",
-    description: "Manage only this Assistant's durable Solco tasks, goal plans, routine and event-trigger drafts, its own memory and its own checkpoint (read it first and save it last on every autonomous wake turn). Memory is two Markdown files merged on read — the person's USER.md and your own ASSISTANT.md: memory.read returns both with the rev of each; memory.add (payload note: one short line) saves what you learn at once, no approval; memory.write (payload text, expectedRev from memory.read) replaces your ASSISTANT.md when you tidy it, after folding in what the person wrote in USER.md. You can never write USER.md or a credential. task.why explains why a task is not moving; task.proof lists the evidence behind a finished task (result with its source, sources, diff, checks) and what is missing; goal.pause / goal.resume and task.retry act on one named record; recovery.show restates the recorded state after a restart or context compaction (read it before acting, instead of trusting memory); trace.show follows a task or goal id back to its goal, milestone, runs and records. task.create refuses an unfinished duplicate (pass allowDuplicate true only when you truly need another). A routine or trigger draft (trigger.draft: on task.failed/blocked/uncertain/completed + a taskId or titleContains filter, then the one task to start) creates an approval card and NEVER runs before its owner approves. Delegate browsing and research to workers through task.create. No system cron, launchd or async subagents. Only the Primary Assistant may use manage.*: manage.list (every Assistant with its state), manage.create (payload name, description), manage.rename (target id, payload name), manage.archive / manage.restore (target id; the Primary itself can never be archived), manage.delegate (target = another Assistant's id; payload kind, title, brief — it becomes that Assistant's own task, a coding one stays a draft) manage.tasks (target id: read that Assistant's tasks) and manage.group (payload title, members: at least two Assistant ids, the Primary may be one — it opens a Group chat of the person's with them in it). Every other Coordinator is refused.",
+    description: "Manage only this Assistant's durable Solco tasks, goal plans, routine and event-trigger drafts, its own memory and its own checkpoint. Memory is two Markdown files merged on read — the person's USER.md and your own ASSISTANT.md: memory.read returns both with the rev of each; memory.add (payload note: one short line) saves what you learn at once, no approval; memory.write (payload text, expectedRev from memory.read) replaces your ASSISTANT.md when you tidy it, after folding in what the person wrote in USER.md. You can never write USER.md or a credential. task.why explains why a task is not moving; task.proof lists the evidence behind a finished task (result with its source, sources, diff, checks) and what is missing; goal.pause / goal.resume and task.retry act on one named record; recovery.show restates the recorded state after a restart or context compaction (read it before acting, instead of trusting memory); trace.show follows a task or goal id back to its goal, milestone, runs and records. task.create refuses an unfinished duplicate (pass allowDuplicate true only when you truly need another). A routine or trigger draft creates an approval card and NEVER runs before its owner approves. Delegate browsing and research to workers through task.create. No system cron, launchd or async subagents.",
     parameters: z.object({
       action: z.enum(actions).describe("Solco operation."),
-      target: z.string().optional().describe("A goal/task/routine ID for show, why, proof, retry, plan, set-plan, pause or resume; an Assistant ID for manage.rename|archive|restore|delegate|tasks."),
+      target: z.string().optional().describe("A goal/task/routine ID for show, why, proof, retry, plan, set-plan, pause or resume."),
       payload: z.string().optional().describe("JSON object for mutations, with a stable requestId, task brief, schedule or goal plan. assistantId and agent are always taken from the owning Assistant."),
     }),
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {

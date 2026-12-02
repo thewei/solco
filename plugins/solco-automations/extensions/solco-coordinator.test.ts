@@ -63,23 +63,10 @@ test("memory is two files: read both, add one line, rewrite only its own", () =>
   }
 });
 
-test("manage.* is shaped for the core, which alone decides who may use it", () => {
-  expect(route("manage.list", owner)).toEqual({ args: ["assistant", "--as", owner, "manage", "list"], input: "" });
-  const create = route("manage.create", owner, "", JSON.stringify({ requestId: req, name: "Researcher", description: "Reads papers" }));
-  expect(create.args).toEqual(["assistant", "--as", owner, "manage", "create"]);
-  expect(JSON.parse(create.input)).toMatchObject({ name: "Researcher" });
-  const archive = route("manage.archive", owner, "a_abcdef1234", JSON.stringify({ requestId: req }));
-  expect(JSON.parse(archive.input)).toEqual({ requestId: req, id: "a_abcdef1234" });
-  const delegate = route("manage.delegate", owner, "a_abcdef1234", JSON.stringify({ requestId: req, kind: "research", title: "t", brief: "b" }));
-  expect(JSON.parse(delegate.input)).toMatchObject({ id: "a_abcdef1234", kind: "research" });
-  expect(route("manage.tasks", owner, "a_abcdef1234").args).toEqual(["assistant", "--as", owner, "manage", "tasks"]);
-  const group = route("manage.group", owner, "", JSON.stringify({ requestId: req, title: "Trip", members: ["a_abcdef1234", "a_abcdef5678"] }));
-  expect(group.args).toEqual(["assistant", "--as", owner, "manage", "group"]);
-  expect(() => route("manage.group", owner, "", JSON.stringify({ title: "Trip" }))).toThrow(/requestId/);
-  expect(() => route("manage.archive", owner, "", JSON.stringify({ requestId: req }))).toThrow(/Assistant ID/);
-  expect(() => route("manage.archive", owner, "../x", JSON.stringify({ requestId: req }))).toThrow(/Assistant ID/);
-  expect(() => route("manage.rename", owner, "a_abcdef1234", JSON.stringify({ name: "x" }))).toThrow(/requestId/);
-  expect(() => route("manage.delete", owner, "a_abcdef1234")).toThrow(/Unsupported/);
+test("manage.* actions are removed — all coordinators are equal peers", () => {
+  for (const gone of ["manage.list", "manage.create", "manage.rename", "manage.archive", "manage.restore", "manage.delegate", "manage.tasks", "manage.group"]) {
+    expect(() => route(gone, owner)).toThrow(/Unsupported/);
+  }
 });
 
 test("coordinator cannot use tools to launch a system timer or an untracked worker", () => {

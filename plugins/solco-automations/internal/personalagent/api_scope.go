@@ -61,15 +61,13 @@ var coordinatorScope = map[string]scopeRule{
 }
 
 // CoordinatorActions lists the allowed commands ("task show", …) for tests that
-// keep the extension and the core in step. It includes the Primary-only
-// `manage …` commands (api_manage.go): the extension exposes them to every
-// Coordinator and the core answers `forbidden` to all but the Primary.
+// keep the extension and the core in step.
 func CoordinatorActions() []string {
-	out := make([]string, 0, len(coordinatorScope)+len(primaryScope))
+	out := make([]string, 0, len(coordinatorScope))
 	for k := range coordinatorScope {
 		out = append(out, k)
 	}
-	return append(out, ManageActions()...)
+	return out
 }
 
 func forbidden(format string, a ...any) error { return coded("forbidden", format, a...) }
@@ -88,9 +86,6 @@ func (a *API) scoped(who string, args []string, body []byte) (any, error) {
 	}
 	group, sub, rest := args[1], args[2], args[3:]
 	rule, allowed := coordinatorScope[group+" "+sub]
-	if !allowed && primaryScope[group+" "+sub] {
-		return a.managed(who, sub, body)
-	}
 	if !allowed {
 		return nil, forbidden("%s %s is a person's action, not a Coordinator's", group, sub)
 	}

@@ -5,11 +5,10 @@ import (
 	"fmt"
 )
 
-// The Primary Assistant (2026-11-07). One Assistant is the person's front door:
-// it is created first, is always listed first, can be neither archived nor
-// deleted, and — alone — may manage the others through its solco_assistant
-// broker (`manage.*`, api_manage.go). The marker is one `meta` row, so there is
-// no second table to drift; every reader goes through these helpers.
+// The default Coordinator (Primary) marker. The first Assistant created (Solco)
+// is always listed first and cannot be archived or deleted; every Assistant is
+// an equal, independent Coordinator created and managed by the person in the UI.
+// The marker is one `meta` row, so there is no second table to drift.
 
 const metaPrimary = "primary_assistant"
 
