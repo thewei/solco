@@ -152,7 +152,7 @@ func TurnChanges(steps []conversation.TimelineStep, root string, snap *gitworkbe
 	var out []ChatChange
 	seen := map[string]bool{}
 	for _, step := range steps {
-		if step.Kind != conversation.StepTool || step.Tool == nil || !editToolName.MatchString(step.Tool.Name) {
+		if step.Kind != conversation.StepTool || step.Tool == nil || step.Tool.IsError || !editToolName.MatchString(step.Tool.Name) {
 			continue
 		}
 		for _, path := range editedPaths(step.Tool) {
