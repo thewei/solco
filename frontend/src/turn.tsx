@@ -666,6 +666,12 @@ function UserBubble({ text, className }: { text: string; className: string }) {
       setFold(lines > 10 ? { limit: line * 8 + pad, lines } : null);
     };
     measure();
+    if (text.length <= 160 && !text.includes("\n")) return;
+    if (typeof ResizeObserver !== "undefined") {
+      const ro = new ResizeObserver(measure);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
   }, [text]);
