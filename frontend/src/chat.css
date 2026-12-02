@@ -251,9 +251,11 @@
   opacity: 1;
 }
 
-/* No hover on the phone: a folded footer takes no stray taps. */
-html[data-host="phone"] .turn:not(.open):not(.last) .foot {
-  pointer-events: none;
+/* No hover on touch screens: a folded footer takes no stray taps. */
+@media (hover: none) {
+  .turn:not(.open):not(.last) .foot {
+    pointer-events: none;
+  }
 }
 
 .foot .t {
@@ -769,78 +771,80 @@ html[data-host="phone"] .turn:not(.open):not(.last) .foot {
   color: var(--i3);
 }
 
-/* Phone: at rest (not focused, nothing open, a one-line draft) the composer is one
-   row — Add, the field, the model chip, Send, as drawn in designs/mobile-t3-redesign;
-   focusing it unfolds the second row of tools. Sizes follow the phone block at the end. */
-html[data-host="phone"] .cmp.rest:not(:focus-within) {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 5px 5px 8px;
-}
-html[data-host="phone"] .cmp.rest:not(:focus-within) textarea {
-  flex: 1;
-  min-width: 0;
-  height: 44px !important;
-  padding: 10px 0;
-  overflow: hidden;
-  /* A draft longer than the field stays on one line (clipped) instead of wrapping
-     into a half-cut second line. */
-  white-space: pre;
-}
-html[data-host="phone"] .cmp.rest:not(:focus-within) .cbar {
-  display: contents;
-}
-html[data-host="phone"] .cmp.rest:not(:focus-within) .cbar > :not(.send):not(.add):not(.modelchip) {
-  display: none;
-}
-html[data-host="phone"] .cmp.rest:not(:focus-within) .cbar > .add {
-  order: -1;
-}
-/* Typing with the keyboard up: a folded Tasks tray or queue card steps aside. */
-html[data-host="phone"] .composer .col:has(.cmp:focus-within) > .tasks:has(.thead[aria-expanded="false"]),
-html[data-host="phone"] .composer .col:has(.cmp:focus-within) > .queueCard:not(:has(.qcList)) {
-  display: none;
-}
-/* A question owns the room: the folded Tasks tray waits behind it. */
-html[data-host="phone"] .composer .col:has(> .ask) > .tasks:has(.thead[aria-expanded="false"]) {
-  display: none;
-}
-/* No keyboard on the phone: the option numbers are noise. */
-html[data-host="phone"] .ask .opt kbd {
-  display: none;
-}
-/* One line each: the Changes card's title and the run fold's summary. */
-html[data-host="phone"] .chead .ttl {
-  flex: 1 1 0;
-  min-width: 0;
-}
-html[data-host="phone"] .chead .ttl > :not(.tt) {
-  flex: none;
-  white-space: nowrap;
-}
-html[data-host="phone"] .chead .ttl .tt {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-html[data-host="phone"] .chead .ttl .o,
-html[data-host="phone"] .chead .ttl .tw {
-  display: none;
-}
-html[data-host="phone"] .runbtn {
-  max-width: 100%;
-}
-html[data-host="phone"] .runbtn > span:not([class]) {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* The ring below 70% asks for nothing; it stays a desktop-only gauge. */
-html[data-host="phone"] .ctx.quiet {
-  display: none;
+/* Touch: at rest (not focused, nothing open, a one-line draft) the composer is one
+   row — Add, the field, the model chip, Send; focusing it unfolds the second row of
+   tools. Sizes follow the @media (pointer: coarse) density block at the end. */
+@media (pointer: coarse) {
+  .cmp.rest:not(:focus-within) {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 5px 5px 8px;
+  }
+  .cmp.rest:not(:focus-within) textarea {
+    flex: 1;
+    min-width: 0;
+    height: 44px !important;
+    padding: 10px 0;
+    overflow: hidden;
+    /* A draft longer than the field stays on one line (clipped) instead of wrapping
+       into a half-cut second line. */
+    white-space: pre;
+  }
+  .cmp.rest:not(:focus-within) .cbar {
+    display: contents;
+  }
+  .cmp.rest:not(:focus-within) .cbar > :not(.send):not(.add):not(.modelchip) {
+    display: none;
+  }
+  .cmp.rest:not(:focus-within) .cbar > .add {
+    order: -1;
+  }
+  /* Typing with the keyboard up: a folded Tasks tray or queue card steps aside. */
+  .composer .col:has(.cmp:focus-within) > .tasks:has(.thead[aria-expanded="false"]),
+  .composer .col:has(.cmp:focus-within) > .queueCard:not(:has(.qcList)) {
+    display: none;
+  }
+  /* A question owns the room: the folded Tasks tray waits behind it. */
+  .composer .col:has(> .ask) > .tasks:has(.thead[aria-expanded="false"]) {
+    display: none;
+  }
+  /* No hardware keyboard on touch screens: the option numbers are noise. */
+  .ask .opt kbd {
+    display: none;
+  }
+  /* One line each: the Changes card's title and the run fold's summary. */
+  .chead .ttl {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .chead .ttl > :not(.tt) {
+    flex: none;
+    white-space: nowrap;
+  }
+  .chead .ttl .tt {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .chead .ttl .o,
+  .chead .ttl .tw {
+    display: none;
+  }
+  .runbtn {
+    max-width: 100%;
+  }
+  .runbtn > span:not([class]) {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* The ring below 70% asks for nothing; it stays a pointer-tier gauge. */
+  .ctx.quiet {
+    display: none;
+  }
 }
 
 .chip {
@@ -916,21 +920,23 @@ html[data-host="phone"] .ctx.quiet {
   }
 }
 
-/* A fixed 320px card anchored to the ring spills off a narrow screen: on the phone it spans the
+/* A fixed 320px card anchored to the ring spills off a narrow screen: on touch screens it spans the
    composer's own width instead (the composer, not the ring, is the positioning box). */
-html[data-host="phone"] .ctx {
-  position: static;
-}
-html[data-host="phone"] .cmp {
-  position: relative;
-}
-html[data-host="phone"] .ctxcard {
-  left: 0;
-  right: 0;
-  width: auto;
-  bottom: calc(100% + 8px);
-  max-height: 60vh;
-  overflow-y: auto;
+@media (pointer: coarse) {
+  .ctx {
+    position: static;
+  }
+  .cmp {
+    position: relative;
+  }
+  .ctxcard {
+    left: 0;
+    right: 0;
+    width: auto;
+    bottom: calc(100% + 8px);
+    max-height: 60vh;
+    overflow-y: auto;
+  }
 }
 
 .ctx-h {
@@ -1326,20 +1332,22 @@ html[data-host="phone"] .ctxcard {
 }
 
 /* A finger needs more than a 10x20 grip and 20px buttons. */
-html[data-host="phone"] .queueCard .qcItem {
-  padding: 4px 6px;
-}
-html[data-host="phone"] .queueCard .qcHandle {
-  width: 22px;
-  height: 30px;
-  background-size: 6px 6px;
-}
-html[data-host="phone"] .queueCard .qcX {
-  width: 30px;
-  height: 30px;
-}
-html[data-host="phone"] .queueCard .qcEdit {
-  font-size: 14px;
+@media (pointer: coarse) {
+  .queueCard .qcItem {
+    padding: 4px 6px;
+  }
+  .queueCard .qcHandle {
+    width: 22px;
+    height: 30px;
+    background-size: 6px 6px;
+  }
+  .queueCard .qcX {
+    width: 30px;
+    height: 30px;
+  }
+  .queueCard .qcEdit {
+    font-size: 14px;
+  }
 }
 
 .queueCard .qcItem.alert .qcX {
@@ -1475,19 +1483,19 @@ html[data-host="phone"] .queueCard .qcEdit {
   background: var(--tint);
 }
 
-/* The phone has no room for icon, pill, sentence and button in one row: the
-   sentence took a squeezed middle column and broke into ragged lines. Stack
-   instead — label row, full-width sentence, trailing button sized for a
-   finger now that it sits alone. */
-html[data-host="phone"] .ask.blocked .ah {
-  flex-wrap: wrap;
-}
-html[data-host="phone"] .ask.blocked .prompt.inline {
-  flex-basis: 100%;
-}
-html[data-host="phone"] .ask.blocked .goterm {
-  margin-left: auto;
-  padding: 6px 14px;
+/* Touch screens have no room for icon, pill, sentence and button in one row: stack
+   instead — label row, full-width sentence, trailing button sized for a finger. */
+@media (pointer: coarse) {
+  .ask.blocked .ah {
+    flex-wrap: wrap;
+  }
+  .ask.blocked .prompt.inline {
+    flex-basis: 100%;
+  }
+  .ask.blocked .goterm {
+    margin-left: auto;
+    padding: 6px 14px;
+  }
 }
 
 .ask .options {
@@ -1646,9 +1654,11 @@ html[data-host="phone"] .ask.blocked .goterm {
   margin-left: auto;
 }
 
-/* Esc and Enter hints name keys the phone does not have. */
-html[data-host="phone"] .ask .answer-hint {
-  display: none;
+/* Esc and Enter hints name keys touch devices do not have. */
+@media (pointer: coarse) {
+  .ask .answer-hint {
+    display: none;
+  }
 }
 
 .ask .answer-send + .answer-hint,
@@ -2744,404 +2754,407 @@ body.resizing-drawer {
 }
 
 /* ======================================================================
-   Phone density — 2026-11-07 redesign (designs/mobile-t3-redesign, chat states).
+   Touch density — unified @media (pointer: coarse) tier.
    The shared page keeps one set of colours, radii and the DM Sans face; only the
-   phone's reading size and touch targets differ, keyed on <html data-host="phone">
-   as every phone rule above (mobile.tsx). The desktop keeps its 13 px density.
+   touch tier's reading size and 44 px targets differ. The desktop pointer tier
+   keeps its 13 px density. Host-only rules (skeleton loading, draft hero) stay
+   below on html[data-host="phone"].
    ====================================================================== */
 
-html[data-host="phone"] .chat-log {
-  padding: 16px 0 12px;
-}
-html[data-host="phone"] .col {
-  padding: 0 16px;
-}
-html[data-host="phone"] .older {
-  min-height: 38px;
-  padding: 8px 18px;
-  font-size: 13px;
-  margin-bottom: 22px;
-}
-html[data-host="phone"] .composer {
-  padding: 0 0 12px;
-}
-html[data-host="phone"] .composer .col {
-  padding: 0 12px;
-}
+@media (pointer: coarse) {
+  .chat-log {
+    padding: 16px 0 12px;
+  }
+  .col {
+    padding: 0 16px;
+  }
+  .older {
+    min-height: 38px;
+    padding: 8px 18px;
+    font-size: 13px;
+    margin-bottom: 22px;
+  }
+  .composer {
+    padding: 0 0 12px;
+  }
+  .composer .col {
+    padding: 0 12px;
+  }
 
-/* Messages: 16/24 reading text, the user's own words in a 24 px bubble. */
-html[data-host="phone"] .turn.user {
-  margin: 0 0 14px;
-}
-html[data-host="phone"] .turn.user .bubble {
-  max-width: 86%;
-  padding: 12px 16px;
-  border-radius: var(--r-bubble);
-  background: var(--user);
-  font-size: 16px;
-  line-height: 24px;
-}
-html[data-host="phone"] .turn.assistant {
-  margin: 0 0 14px;
-}
-/* The time and Copy sit under every message of the user's, as drawn; the agent's
-   footer is not drawn until a tap opens it (the turn's own text toggles it). */
-html[data-host="phone"] .turn.user .foot {
-  opacity: 1;
-  pointer-events: auto;
-  height: 28px;
-  margin-top: 0;
-  font-size: 13px;
-  line-height: 17px;
-}
-html[data-host="phone"] .turn.assistant:not(.open) .foot {
-  display: none;
-}
-html[data-host="phone"] .foot .t {
-  padding-right: 6px;
-}
-html[data-host="phone"] .foot .ib {
-  min-width: 32px;
-  height: 32px;
-}
-html[data-host="phone"] .foot .ib .ic {
-  width: 16px;
-  height: 16px;
-}
+  /* Messages: 16/24 reading text, the user's own words in a 24 px bubble. */
+  .turn.user {
+    margin: 0 0 14px;
+  }
+  .turn.user .bubble {
+    max-width: 86%;
+    padding: 12px 16px;
+    border-radius: var(--r-bubble);
+    background: var(--user);
+    font-size: 16px;
+    line-height: 24px;
+  }
+  .turn.assistant {
+    margin: 0 0 14px;
+  }
+  /* The time and Copy sit under every message of the user's, as drawn; the agent's
+     footer is not drawn until a tap opens it (the turn's own text toggles it). */
+  .turn.user .foot {
+    opacity: 1;
+    pointer-events: auto;
+    height: 28px;
+    margin-top: 0;
+    font-size: 13px;
+    line-height: 17px;
+  }
+  .turn.assistant:not(.open) .foot {
+    display: none;
+  }
+  .foot .t {
+    padding-right: 6px;
+  }
+  .foot .ib {
+    min-width: 32px;
+    height: 32px;
+  }
+  .foot .ib .ic {
+    width: 16px;
+    height: 16px;
+  }
 
-html[data-host="phone"] .prose {
-  font-size: 16px;
-  line-height: 24px;
-}
-html[data-host="phone"] .turn > .prose {
-  margin-bottom: 14px;
-}
-html[data-host="phone"] .turn > .prose:last-child {
-  margin-bottom: 0;
-}
-html[data-host="phone"] .prose p {
-  margin: 0 0 8px;
-}
-html[data-host="phone"] .prose ul,
-html[data-host="phone"] .prose ol {
-  margin: 0 0 8px;
-  padding-left: 20px;
-}
-html[data-host="phone"] .prose li {
-  margin: 2px 0;
-}
-html[data-host="phone"] .prose > :last-child {
-  margin-bottom: 0;
-}
-html[data-host="phone"] .prose :not(pre) > code,
-html[data-host="phone"] .mention {
-  font-size: 13px;
-  line-height: 18px;
-  background: var(--grouped);
-  padding: 1px 5px;
-}
-html[data-host="phone"] .prose td code {
-  background: none;
-  padding: 0;
-}
+  .prose {
+    font-size: 16px;
+    line-height: 24px;
+  }
+  .turn > .prose {
+    margin-bottom: 14px;
+  }
+  .turn > .prose:last-child {
+    margin-bottom: 0;
+  }
+  .prose p {
+    margin: 0 0 8px;
+  }
+  .prose ul,
+  .prose ol {
+    margin: 0 0 8px;
+    padding-left: 20px;
+  }
+  .prose li {
+    margin: 2px 0;
+  }
+  .prose > :last-child {
+    margin-bottom: 0;
+  }
+  .prose :not(pre) > code,
+  .mention {
+    font-size: 13px;
+    line-height: 18px;
+    background: var(--grouped);
+    padding: 1px 5px;
+  }
+  .prose td code {
+    background: none;
+    padding: 0;
+  }
 
-/* Fenced code: 12/19 monospace in a 12 px card. */
-html[data-host="phone"] .codeb {
-  margin: 8px 0;
-  border-radius: 12px;
-  background: var(--code-bg);
-  border-color: var(--border-subtle);
-}
-html[data-host="phone"] .prose > .codeb:last-child {
-  margin-bottom: 0;
-}
-html[data-host="phone"] .codeb .ch {
-  padding: 0 0 0 12px;
-  min-height: 30px;
-}
-html[data-host="phone"] .codeb pre {
-  padding: 0 12px 10px;
-  font-size: 12px;
-  line-height: 19px;
-}
-html[data-host="phone"] .codeb .cp {
-  min-width: 36px;
-  height: 30px;
-}
+  /* Fenced code: 12/19 monospace in a 12 px card. */
+  .codeb {
+    margin: 8px 0;
+    border-radius: 12px;
+    background: var(--code-bg);
+    border-color: var(--border-subtle);
+  }
+  .prose > .codeb:last-child {
+    margin-bottom: 0;
+  }
+  .codeb .ch {
+    padding: 0 0 0 12px;
+    min-height: 30px;
+  }
+  .codeb pre {
+    padding: 0 12px 10px;
+    font-size: 12px;
+    line-height: 19px;
+  }
+  .codeb .cp {
+    min-width: 36px;
+    height: 30px;
+  }
 
-/* The run summary and the Working line: one 44 px row each, the chevron at the far end.
-   The negative margins keep the rows as tight as the text while the hit area is 44. */
-html[data-host="phone"] .run {
-  margin: 0 0 14px;
-}
-html[data-host="phone"] .runbtn {
-  display: flex;
-  width: 100%;
-  min-height: 44px;
-  margin: -10.5px 0;
-  padding: 0;
-  font-size: 14px;
-  line-height: 19px;
-}
-html[data-host="phone"] .runbtn,
-html[data-host="phone"] .runbtn .v,
-html[data-host="phone"] .runbtn .o,
-html[data-host="phone"] .foot {
-  color: var(--text-muted);
-}
-html[data-host="phone"] .runbtn > span:not([class]) {
-  flex: 1;
-}
-html[data-host="phone"] .runbtn .chev .ic {
-  width: 16px;
-  height: 16px;
-}
-html[data-host="phone"] .workline {
-  display: flex;
-  width: 100%;
-  min-height: 44px;
-  margin: -10.5px 0;
-  align-items: center;
-  gap: 6px;
-  font-size: 14px;
-  line-height: 19px;
-}
-html[data-host="phone"] .shim.working {
-  font-size: 14px;
-}
-html[data-host="phone"] .workline .dots {
-  display: none;
-}
-html[data-host="phone"] .workline .elapsed {
-  font-size: 14px;
-  color: var(--text-muted);
-}
-html[data-host="phone"] .workline .elapsed::before {
-  content: "· ";
-}
-html[data-host="phone"] .turn.assistant.pending {
-  margin-bottom: 14px;
-}
+  /* The run summary and the Working line: one 44 px row each, the chevron at the far end.
+     The negative margins keep the rows as tight as the text while the hit area is 44. */
+  .run {
+    margin: 0 0 14px;
+  }
+  .runbtn {
+    display: flex;
+    width: 100%;
+    min-height: 44px;
+    margin: -10.5px 0;
+    padding: 0;
+    font-size: 14px;
+    line-height: 19px;
+  }
+  .runbtn,
+  .runbtn .v,
+  .runbtn .o,
+  .foot {
+    color: var(--text-muted);
+  }
+  .runbtn > span:not([class]) {
+    flex: 1;
+  }
+  .runbtn .chev .ic {
+    width: 16px;
+    height: 16px;
+  }
+  .workline {
+    display: flex;
+    width: 100%;
+    min-height: 44px;
+    margin: -10.5px 0;
+    align-items: center;
+    gap: 6px;
+    font-size: 14px;
+    line-height: 19px;
+  }
+  .shim.working {
+    font-size: 14px;
+  }
+  .workline .dots {
+    display: none;
+  }
+  .workline .elapsed {
+    font-size: 14px;
+    color: var(--text-muted);
+  }
+  .workline .elapsed::before {
+    content: "· ";
+  }
+  .turn.assistant.pending {
+    margin-bottom: 14px;
+  }
 
-/* The outline rail keeps a compact visual bar while widening the transparent touch hit area. */
-html[data-host="phone"] .toc {
-  left: 0;
-  width: 28px;
-  padding: 4px 12px 4px 4px;
-  overflow: visible;
-}
-html[data-host="phone"] .toc .tick {
-  min-width: 24px;
-  min-height: 22px;
-  justify-content: flex-start;
-}
-html[data-host="phone"] .toc .tick.on i {
-  width: 10px !important;
-}
+  /* The outline rail keeps a compact visual bar while widening the transparent touch hit area. */
+  .toc {
+    left: 0;
+    width: 28px;
+    padding: 4px 12px 4px 4px;
+    overflow: visible;
+  }
+  .toc .tick {
+    min-width: 24px;
+    min-height: 22px;
+    justify-content: flex-start;
+  }
+  .toc .tick.on i {
+    width: 10px !important;
+  }
 
-/* Docks above the composer: 24 px grouped cards, 44 px controls. */
-html[data-host="phone"] .ask,
-html[data-host="phone"] .tasks,
-html[data-host="phone"] .queueCard {
-  border: 0;
-  border-radius: var(--r-card);
-  background: var(--grouped);
-}
-html[data-host="phone"] .ask {
-  padding: 14px 16px;
-}
-html[data-host="phone"] .ask .ah {
-  font-size: 13px;
-}
-html[data-host="phone"] .ask .pill {
-  font-size: 12px;
-  padding: 2px 10px;
-}
-html[data-host="phone"] .ask .prompt {
-  margin: 0 0 12px;
-  font-size: 16px;
-  line-height: 23px;
-}
-html[data-host="phone"] .ask .options {
-  gap: 8px;
-}
-html[data-host="phone"] .ask .opt {
-  align-items: center;
-  min-height: 44px;
-  padding: 10px 14px;
-  border: 1px solid var(--hair);
-  border-radius: 20px;
-  background: var(--panel);
-  font-size: 14px;
-  line-height: 19px;
-}
-html[data-host="phone"] .ask .opt .odesc {
-  font-size: 13px;
-  line-height: 17px;
-}
-html[data-host="phone"] .ask .opt .ic {
-  margin-top: 0;
-}
-html[data-host="phone"] .ask .opt .box {
-  width: 20px;
-  height: 20px;
-  margin-top: 0;
-  border-radius: 6px;
-}
-html[data-host="phone"] .ask .opt.on .box {
-  background: var(--accent);
-  border-color: var(--accent);
-}
-/* An approval is a short row of buttons; its first answer is the default one. */
-html[data-host="phone"] .ask.permission .options {
-  flex-direction: row;
-  flex-wrap: wrap;
-}
-html[data-host="phone"] .ask.permission .opt {
-  width: auto;
-  justify-content: center;
-  padding: 0 18px;
-  font-weight: 500;
-}
-html[data-host="phone"] .ask.permission .opt:first-child {
-  background: var(--accent);
-  border-color: transparent;
-  color: var(--accent-contrast);
-}
-html[data-host="phone"] .ask .answer-row button,
-html[data-host="phone"] .ask .goterm,
-html[data-host="phone"] .sess-state .goterm {
-  min-height: 44px;
-  padding: 0 18px;
-  border-radius: 20px;
-  font-size: 14px;
-}
-html[data-host="phone"] .ask .goterm,
-html[data-host="phone"] .sess-state .goterm {
-  border: 0;
-  background: var(--accent-soft);
-  color: var(--link);
-  font-weight: 500;
-}
-html[data-host="phone"] .ask .answer-send {
-  background: var(--accent);
-  color: var(--accent-contrast);
-}
-html[data-host="phone"] .tasks .thead,
-html[data-host="phone"] .queueCard .qcRow,
-html[data-host="phone"] .queueCard .qcHeadBtn {
-  min-height: 44px;
-  padding-left: 16px;
-  padding-right: 16px;
-  font-size: 14px;
-}
+  /* Docks above the composer: 24 px grouped cards, 44 px controls. */
+  .ask,
+  .tasks,
+  .queueCard {
+    border: 0;
+    border-radius: var(--r-card);
+    background: var(--grouped);
+  }
+  .ask {
+    padding: 14px 16px;
+  }
+  .ask .ah {
+    font-size: 13px;
+  }
+  .ask .pill {
+    font-size: 12px;
+    padding: 2px 10px;
+  }
+  .ask .prompt {
+    margin: 0 0 12px;
+    font-size: 16px;
+    line-height: 23px;
+  }
+  .ask .options {
+    gap: 8px;
+  }
+  .ask .opt {
+    align-items: center;
+    min-height: 44px;
+    padding: 10px 14px;
+    border: 1px solid var(--hair);
+    border-radius: 20px;
+    background: var(--panel);
+    font-size: 14px;
+    line-height: 19px;
+  }
+  .ask .opt .odesc {
+    font-size: 13px;
+    line-height: 17px;
+  }
+  .ask .opt .ic {
+    margin-top: 0;
+  }
+  .ask .opt .box {
+    width: 20px;
+    height: 20px;
+    margin-top: 0;
+    border-radius: 6px;
+  }
+  .ask .opt.on .box {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+  /* An approval is a short row of buttons; its first answer is the default one. */
+  .ask.permission .options {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+  .ask.permission .opt {
+    width: auto;
+    justify-content: center;
+    padding: 0 18px;
+    font-weight: 500;
+  }
+  .ask.permission .opt:first-child {
+    background: var(--accent);
+    border-color: transparent;
+    color: var(--accent-contrast);
+  }
+  .ask .answer-row button,
+  .ask .goterm,
+  .sess-state .goterm {
+    min-height: 44px;
+    padding: 0 18px;
+    border-radius: 20px;
+    font-size: 14px;
+  }
+  .ask .goterm,
+  .sess-state .goterm {
+    border: 0;
+    background: var(--accent-soft);
+    color: var(--link);
+    font-weight: 500;
+  }
+  .ask .answer-send {
+    background: var(--accent);
+    color: var(--accent-contrast);
+  }
+  .tasks .thead,
+  .queueCard .qcRow,
+  .queueCard .qcHeadBtn {
+    min-height: 44px;
+    padding-left: 16px;
+    padding-right: 16px;
+    font-size: 14px;
+  }
 
-/* Panels over the composer (slash, @, Add, model). */
-html[data-host="phone"] .completions {
-  left: 12px;
-  right: 12px;
-  border: 0;
-  border-radius: 20px;
-  background: var(--menu);
-  box-shadow: var(--float-shadow);
-}
-html[data-host="phone"] .completions button {
-  min-height: 44px;
-  padding: 0 14px;
-  border-radius: 14px;
-  font-size: 14px;
-}
-/* No arrow keys on a touch screen: the keyboard rail would only read as "selected". */
-html[data-host="phone"] .completions button.pick {
-  box-shadow: none;
-}
+  /* Panels over the composer (slash, @, Add, model). */
+  .completions {
+    left: 12px;
+    right: 12px;
+    border: 0;
+    border-radius: 20px;
+    background: var(--menu);
+    box-shadow: var(--float-shadow);
+  }
+  .completions button {
+    min-height: 44px;
+    padding: 0 14px;
+    border-radius: 14px;
+    font-size: 14px;
+  }
+  /* No arrow keys on a touch screen: the keyboard rail would only read as "selected". */
+  .completions button.pick {
+    box-shadow: none;
+  }
 
-/* The composer: a 28 px capsule, at least 56 px high, every control 44. */
-html[data-host="phone"] .cmp {
-  min-height: 56px;
-  background: var(--grouped);
-  border-color: var(--hair);
-  padding: 8px 8px 6px 16px;
-}
-html[data-host="phone"] .cmp:focus-within {
-  border-color: var(--accent);
-}
-html[data-host="phone"] .cmp textarea {
-  min-height: 24px;
-  font-size: 16px;
-  line-height: 24px;
-}
-html[data-host="phone"] .cmp textarea::placeholder {
-  color: var(--i3);
-}
-html[data-host="phone"] .cbar {
-  margin-top: 4px;
-}
-html[data-host="phone"] .cbar .ib,
-html[data-host="phone"] .cbar .ringbtn {
-  min-width: 44px;
-  height: 44px;
-  border-radius: 50%;
-}
-html[data-host="phone"] .cbar .ib .ic {
-  width: 22px;
-  height: 22px;
-}
-html[data-host="phone"] .cbar .ib.add {
-  color: var(--i1);
-}
-html[data-host="phone"] .cbar .ib.add .ic {
-  width: 24px;
-  height: 24px;
-}
-html[data-host="phone"] .cbar .modelchip,
-html[data-host="phone"] .cbar .chip {
-  height: 44px;
-  max-width: 152px;
-  padding: 0 6px;
-  border-radius: 22px;
-  font-size: 12px;
-  line-height: 44px;
-}
-html[data-host="phone"] .cbar .intr {
-  min-height: 44px;
-  padding: 0 14px;
-  font-size: 13px;
-}
-html[data-host="phone"] .send {
-  width: 44px;
-  height: 44px;
-  background: var(--accent);
-  color: var(--accent-contrast);
-}
-html[data-host="phone"] .send:disabled {
-  opacity: 1;
-  background: var(--accent-dim);
-}
+  /* The composer: a 28 px capsule, at least 56 px high, every control 44. */
+  .cmp {
+    min-height: 56px;
+    background: var(--grouped);
+    border-color: var(--hair);
+    padding: 8px 8px 6px 16px;
+  }
+  .cmp:focus-within {
+    border-color: var(--accent);
+  }
+  .cmp textarea {
+    min-height: 24px;
+    font-size: 16px;
+    line-height: 24px;
+  }
+  .cmp textarea::placeholder {
+    color: var(--i3);
+  }
+  .cbar {
+    margin-top: 4px;
+  }
+  .cbar .ib,
+  .cbar .ringbtn {
+    min-width: 44px;
+    height: 44px;
+    border-radius: 50%;
+  }
+  .cbar .ib .ic {
+    width: 22px;
+    height: 22px;
+  }
+  .cbar .ib.add {
+    color: var(--i1);
+  }
+  .cbar .ib.add .ic {
+    width: 24px;
+    height: 24px;
+  }
+  .cbar .modelchip,
+  .cbar .chip {
+    height: 44px;
+    max-width: 152px;
+    padding: 0 6px;
+    border-radius: 22px;
+    font-size: 12px;
+    line-height: 44px;
+  }
+  .cbar .intr {
+    min-height: 44px;
+    padding: 0 14px;
+    font-size: 13px;
+  }
+  .send {
+    width: 44px;
+    height: 44px;
+    background: var(--accent);
+    color: var(--accent-contrast);
+  }
+  .send:disabled {
+    opacity: 1;
+    background: var(--accent-dim);
+  }
 
-/* Jump to latest: the changes pill's floating surface at a 44 px touch size, parked at
-   the right edge so it never sits on the centred pill; the composer and its docks
-   paint over it instead of the other way round. */
-html[data-host="phone"] .jump {
-  left: auto;
-  right: 16px;
-  bottom: 12px;
-  transform: none;
-  min-width: 44px;
-  height: 44px;
-  padding: 0 12px;
-  border: 0;
-  background: var(--menu);
-  box-shadow: var(--float-shadow);
-  font-size: 13px;
-}
-html[data-host="phone"] .jump svg {
-  width: 18px;
-  height: 18px;
-}
-html[data-host="phone"] .composer {
-  position: relative;
-  z-index: 3;
+  /* Jump to latest: the changes pill's floating surface at a 44 px touch size, parked at
+     the right edge so it never sits on the centred pill; the composer and its docks
+     paint over it instead of the other way round. */
+  .jump {
+    left: auto;
+    right: 16px;
+    bottom: 12px;
+    transform: none;
+    min-width: 44px;
+    height: 44px;
+    padding: 0 12px;
+    border: 0;
+    background: var(--menu);
+    box-shadow: var(--float-shadow);
+    font-size: 13px;
+  }
+  .jump svg {
+    width: 18px;
+    height: 18px;
+  }
+  .composer {
+    position: relative;
+    z-index: 3;
+  }
 }
 
 /* Loading: placeholder rows in place of the spinner line (the line stays for screen readers). */
