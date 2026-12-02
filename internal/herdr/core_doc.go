@@ -77,7 +77,7 @@ func editCoreDocument(socket string, edit func(*coreDocHandle) error) error {
 		if bytes.Equal(before, after) {
 			return nil
 		}
-		err = coreCall(socket, "doc.set", map[string]any{"name": coreDocName, "value": h.value, "version": h.version}, nil)
+		err = coreCallMutating(socket, "doc.set", map[string]any{"name": coreDocName, "value": h.value, "version": h.version}, nil)
 		if err == nil {
 			return nil
 		}
