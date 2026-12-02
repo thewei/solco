@@ -598,9 +598,6 @@ type Shell struct {
 	// Only a snapshot actually emitted or returned to the page may serve as
 	// a delta base. Keep its immutable projection to verify the prefix.
 	chatLastPublishedState *ChatBridgeState
-	// hooksStop releases the hook spool tailer (our herdr plugin's event
-	// forwarder); nil when not started (headless sessions).
-	hooksStop func()
 	// hookServer is our in-app Unix domain socket server receiving direct
 	// hook reports from agent integrations.
 	hookServer *apphook.Server
@@ -1030,10 +1027,6 @@ func (s *Shell) Close() {
 	s.cancelQuickAICommit()
 	s.cancelCommitAISuggestion()
 	s.stopFeedbackWatch()
-	if s.hooksStop != nil {
-		s.hooksStop()
-		s.hooksStop = nil
-	}
 	if s.hookServer != nil {
 		_ = s.hookServer.Close()
 		s.hookServer = nil

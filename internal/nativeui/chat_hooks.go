@@ -2,7 +2,6 @@ package nativeui
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -15,27 +14,24 @@ import (
 	"github.com/thewei/solco/internal/chatstream"
 	"github.com/thewei/solco/internal/conversation"
 	"github.com/thewei/solco/internal/herdr"
-	"github.com/thewei/solco/internal/herdrhooks"
 	"github.com/thewei/solco/internal/history"
 )
 
 /**
- * [INPUT]: 依赖 apphook（进程内 IPC Hook Server）、herdrhooks spool（可选兼容向后尾部）、runtime.ReadPane（pane.read 可见文本）、InteractionBroker
+ * [INPUT]: 依赖 apphook（进程内 IPC Hook Server）、runtime.ReadPane（pane.read 可见文本）、InteractionBroker
  * [OUTPUT]: 提供 Shell hook 层：直接 Hook 状态/会话更新与 OMP Chat 事件分流、resolveHookPaneID（防御 Codex app-server 等常驻 daemon 环境变量泄漏导致的跨 pane 串话）、blocked 触发的交互检测 → 结构化 PendingInteraction、非 blocked 的 pane 级取消、实时投影重推
- * [POS]: Solco 自有 Unix Socket Hook 优先级高于 Herdr spool fallback；两个来源显式分支再汇入 agentstatus 唯一状态仲裁器，Herdr 仍掌管 runtime
+ * [POS]: Solco 自有 Unix Socket Hook 汇入 agentstatus 唯一状态仲裁器，Herdr 仍掌管 runtime
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 
-// AttachHookServer starts direct hook ingestion and its legacy spool fallback.
+// AttachHookServer starts direct hook ingestion over the in-app Unix socket.
 // A resident Host may still be surrendering the primary socket when the GUI
-// starts; we retry *only* the direct listener after the Host lease is claimed.
+// starts; we retry the direct listener after the Host lease is claimed.
 func (s *Shell) AttachHookServer() {
 	s.ensureAppHookServer()
-	s.AttachHookSpool()
 }
 
 // ensureAppHookServer is safe to call after a resident Host yields its lease.
-// Never attach the legacy spool twice: its lifecycle is independent.
 func (s *Shell) ensureAppHookServer() {
 	if s.hookServer == nil {
 		server := apphook.NewServer(apphook.DefaultSocketPath(), apphook.Handler{
@@ -64,26 +60,6 @@ func (s *Shell) ensureAppHookServer() {
 			s.hookServer = server
 		}
 	}
-}
-
-// AttachHookSpool starts the hook spool tailer (production only: the spool
-// exists when the Solco herdr plugin is linked). Hook events reconcile
-// the interaction lifecycle and republish the chat projection. The tailer
-// reads only NEW lines; agents already blocked at attach get a detection
-// pass here (restart mid-prompt) — the authoritative pass runs once the
-// first projection lands (applyProjection), because at attach time the
-// bootstrap has not fetched any agents yet.
-func (s *Shell) AttachHookSpool() {
-	stop, err := herdrhooks.Start(herdrhooks.DefaultSpoolPath(), func(event herdrhooks.Event) {
-		s.applyOnWindow(func() { s.handleHookEvent(event) })
-	})
-	if err != nil {
-		slog.Warn("hook spool attach failed", "error", err)
-		return
-	}
-	slog.Info("hook spool tailer attached", "spool", herdrhooks.DefaultSpoolPath())
-	s.hooksStop = stop
-	s.applyOnWindow(func() { s.reconcileBlockedInteractions() })
 }
 
 // reconcileBlockedInteractions runs one detection pass over every agent the
@@ -440,27 +416,6 @@ func (s *Shell) handleAppHookSession(evt apphook.SessionEvent) {
 		time.AfterFunc(8*time.Second, func() { s.applyOnWindow(s.startHistoryScan) })
 	}
 	s.publishChatBridge()
-}
-
-// handleHookEvent is the legacy spool tailer's dispatch (UI lane).
-func (s *Shell) handleHookEvent(event herdrhooks.Event) {
-	if event.Name != "pane.agent_status_changed" {
-		return
-	}
-	var envelope herdrhooks.Envelope
-	if err := json.Unmarshal(event.Payload, &envelope); err != nil || len(envelope.Data) == 0 {
-		slog.Warn("hook event undecodable", "event", event.Name)
-		return
-	}
-	var payload herdrhooks.StatusPayload
-	if err := json.Unmarshal(envelope.Data, &payload); err != nil || payload.PaneID == "" {
-		slog.Warn("hook status payload undecodable", "event", event.Name)
-		return
-	}
-	// Herdr's forwarded spool is a fallback only. It must never enter
-	// handleAppHookStatus: that is our privileged direct-hook lane and
-	// carries Solco-owned session identity and workbench semantics.
-	s.handleHerdrHookStatus(payload.PaneID, apphook.NormalizeStatus(payload.AgentStatus))
 }
 
 // handleHerdrHookStatus is deliberately separate from Solco's hook path:
