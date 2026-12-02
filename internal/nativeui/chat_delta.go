@@ -34,14 +34,12 @@ var chatDelta = mygo.NewEvent[ChatDelta]("chat:delta")
 // replacing the last three turns would otherwise leave stale older messages.
 func chatDeltaPatch(base, next ChatBridgeState) (ChatDelta, bool) {
 	const tailLimit = 3
-	start := max(0, len(next.Turns)-tailLimit)
-	if base.ConversationID != next.ConversationID || start > len(base.Turns) {
+	if base.ConversationID != next.ConversationID {
 		return ChatDelta{}, false
 	}
-	for i := 0; i < start; i++ {
-		if !reflect.DeepEqual(base.Turns[i], next.Turns[i]) {
-			return ChatDelta{}, false
-		}
+	start, turns, ok := chatsession.SuffixDelta(base.Turns, next.Turns, tailLimit)
+	if !ok {
+		return ChatDelta{}, false
 	}
 	// If disposition, queue, interaction cards or presentation settings
 	// changed, a delta alone would leave the page with stale metadata.
@@ -53,7 +51,7 @@ func chatDeltaPatch(base, next ChatBridgeState) (ChatDelta, bool) {
 	}
 	return ChatDelta{
 		BaseSeq: base.Seq, Seq: next.Seq, ConversationID: next.ConversationID,
-		Start: start, Turns: next.Turns[start:],
+		Start: start, Turns: turns,
 	}, true
 }
 

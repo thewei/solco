@@ -2,9 +2,8 @@ package nativeui
 
 import (
 	"context"
-	"errors"
 
-	"github.com/thewei/solco/internal/agentcatalog"
+	"github.com/thewei/solco/internal/chatsession"
 	"github.com/thewei/solco/internal/history"
 )
 
@@ -74,13 +73,9 @@ func (b *ChatBridge) ContextUsage(ctx context.Context) (ChatContextUsage, error)
 		}
 		path, model, used = s.chatLivePath, s.chatModel, s.chatContextTokens
 	})
-	var usage history.SessionUsage
-	if provider != "" && path != "" {
-		read, err := history.ReadUsage(ctx, provider, path)
-		if err != nil && !errors.Is(err, history.ErrNoUsage) {
-			return buildContextUsage(used, history.SessionUsage{}, 0), nil
-		}
-		usage = read
+	usage, window, err := chatsession.ReadContextWindow(ctx, provider, path, model)
+	if err != nil {
+		return buildContextUsage(used, history.SessionUsage{}, 0), nil
 	}
-	return buildContextUsage(used, usage, agentcatalog.ModelWindow(ctx, provider, model)), nil
+	return buildContextUsage(used, usage, window), nil
 }

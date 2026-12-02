@@ -181,17 +181,9 @@ type chatWireDelta struct {
 // chatSuffixDelta fails closed when metadata, session, or the untouched
 // prefix changed. A rolling-window removal is *not* safe to patch as a suffix.
 func chatSuffixDelta(base, next chatWireFrame) (chatWireDelta, bool) {
-	start := max(0, len(next.State.Turns)-chatPatchTailLimit)
-	// A sudden shrink cannot be represented as an ordinary tail update.
-	// In particular, replacing an entire 40-turn window with two turns
-	// must send a full transcript frame, not a misleading start=0 patch.
-	if start < max(0, len(base.State.Turns)-chatPatchTailLimit) {
-		return chatWireDelta{}, false
-	}
 	if base.PaneID != next.PaneID || base.AgentStatus != next.AgentStatus ||
 		!reflect.DeepEqual(base.Interaction, next.Interaction) ||
-		!reflect.DeepEqual(base.Queued, next.Queued) ||
-		start > len(base.State.Turns) {
+		!reflect.DeepEqual(base.Queued, next.Queued) {
 		return chatWireDelta{}, false
 	}
 	left, right := base.State, next.State
@@ -199,13 +191,12 @@ func chatSuffixDelta(base, next chatWireFrame) (chatWireDelta, bool) {
 	if !reflect.DeepEqual(left, right) {
 		return chatWireDelta{}, false
 	}
-	for i := 0; i < start; i++ {
-		if !reflect.DeepEqual(base.State.Turns[i], next.State.Turns[i]) {
-			return chatWireDelta{}, false
-		}
+	start, turns, ok := chatsession.SuffixDelta(base.State.Turns, next.State.Turns, chatPatchTailLimit)
+	if !ok {
+		return chatWireDelta{}, false
 	}
 	return chatWireDelta{
 		T: "chat_delta", PaneID: next.PaneID, BaseSeq: base.Seq, Seq: next.Seq,
-		Start: start, Turns: next.State.Turns[start:],
+		Start: start, Turns: turns,
 	}, true
 }

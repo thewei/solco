@@ -5,7 +5,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/thewei/solco/internal/agentcatalog"
 	"github.com/thewei/solco/internal/chatsession"
 	"github.com/thewei/solco/internal/history"
 )
@@ -42,10 +41,8 @@ type contextWindowCache struct {
 // readContextWindow is the uncached read (a test seam): the window the session's own log states, else the
 // model listing's. 0 = the agent states none.
 var readContextWindow = func(ctx context.Context, provider history.AgentID, path, model string) int64 {
-	if usage, err := history.ReadUsage(ctx, provider, path); err == nil && usage.Window > 0 {
-		return usage.Window
-	}
-	return agentcatalog.ModelWindow(ctx, provider, model)
+	_, window, _ := chatsession.ReadContextWindow(ctx, provider, path, model)
+	return window
 }
 
 func (c *contextWindowCache) get(ctx context.Context, now time.Time, key contextWindowKey) int64 {

@@ -18,6 +18,7 @@ Shell/MyGo 无关的 Chat 投影共享层：桌面 `ChatBridge` 与将来的手�
 - `screenprompt.go`：`DetectScreenPrompt`/`IsOmpReviewSheet`（Claude AskUserQuestion / 权限页 / omp Review 页的可见屏纯解析；自 nativeui/chat_hooks.go 迁入）。
 - `reader.go`：`Reader`（`Open/Sync/State/Ask/Older/SetLimit`——Older 在解码器已持有的整份投影里上移一页，不重读文件：一个转录文件的增量解码器 + 与桌面相同的投影，支持自定义 limit）与 `State` 只读线格式，供 Remote Host P2。
 - `files.go`：`ListFiles`（输入框 `@` 补全：窗格目录浅层、子目录前缀下钻、包含匹配、点文件仅在 token 以点开头、≤20 条；`contained` 把遍历限制在目录内，手机 Host 开、桌面不开；自 nativeui/chat_bridge.go 迁入）。
+- `delta.go`：`SuffixDelta`（桌面与 Remote Host 共用的尾部增量校验）与 `ReadContextWindow`（日志自述优先、回退模型表的上下文窗口读取）。
 - `question_test.go`：ask 读取规则（单问/多问/多选/带 recommended 拒绝/已有结果或后续用户回合不再出卡）。
 - `reader_test.go`/`plan_test.go`/`changes_test.go`：Reader 仅在文件变化时报变更、未知 Provider/空路径拒绝、窗口规则；任务清单与改动卡规则（自 nativeui 随代码迁入）。
 - `subagents_test.go`：三家链接规则与 stopped 仅来自 Provider 自己的中断标记。
