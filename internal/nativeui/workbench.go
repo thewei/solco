@@ -379,11 +379,20 @@ func (s *Shell) pruneAgentMRU(live map[agent.AgentKey]bool) {
 	s.workbench.mru = pruned
 }
 
-// AgentMRUList returns the current MRU order for the switcher overlay.
+// AgentMRUList returns the current MRU order for the switcher overlay,
+// appending any active unvisited agents (actionable-first) so newly started
+// or background blocked agents are always reachable via Ctrl+Tab.
 func (s *Shell) AgentMRUList() []agent.AgentCardModel {
+	seen := make(map[agent.AgentKey]bool, len(s.workbench.mru))
 	cards := make([]agent.AgentCardModel, 0, len(s.workbench.mru))
 	for _, key := range s.workbench.mru {
 		if card, ok := s.workbench.directory.Get(key); ok {
+			cards = append(cards, card)
+			seen[key] = true
+		}
+	}
+	for _, card := range s.workbenchCards() {
+		if !seen[card.Key] {
 			cards = append(cards, card)
 		}
 	}

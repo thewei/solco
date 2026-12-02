@@ -156,6 +156,19 @@ func (s *Shell) agentSwitcherOverlay(c *ui.Context) {
 			ui.Text(c, "Switch Agent").FontSize(Typography().Section).FontWeight(WeightSemibold)
 			ui.Text(c, fmt.Sprintf("Ctrl-Tab cycle · Enter commit · Esc cancel (%d agent%s)", len(cards), pluralS(len(cards)))).
 				FontSize(Typography().Caption).TextColor(c.Theme().TextMuted)
+			multiProject := false
+			firstProject := ""
+			for _, card := range cards {
+				if card.ProjectName == "" {
+					continue
+				}
+				if firstProject == "" {
+					firstProject = card.ProjectName
+				} else if card.ProjectName != firstProject {
+					multiProject = true
+					break
+				}
+			}
 			for index, card := range cards {
 				index, card := index, card
 				highlighted := index == s.workbench.switcherIndex
@@ -165,6 +178,12 @@ func (s *Shell) agentSwitcherOverlay(c *ui.Context) {
 						AlignItems(ui.Center).Radius(Radius().Control).Children(func() {
 						providerBadge(c, card.Provider)
 						ui.Text(c, card.Title).FontSize(Typography().Body).Grow(1).SingleLine()
+						if multiProject && card.ProjectName != "" {
+							ui.Text(c, card.ProjectName).FontSize(Typography().Caption).TextColor(c.Theme().TextMuted).SingleLine().Shrink(0)
+						}
+						if card.Unread {
+							ui.Box(c).Size(6, 6).Radius(3).Background(designTokens(c.Theme().Dark).StatusColor(ToneAttention, c.Theme().Dark)).Shrink(0)
+						}
 						statusPill(c, agent.OperationalLabel(card.Attention), operationalTone(card.Attention))
 					})
 				})
