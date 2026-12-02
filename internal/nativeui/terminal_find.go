@@ -86,6 +86,13 @@ func (s *Shell) terminalFindBar(c *ui.Context) {
 				s.runTerminalFind("forward")
 			}
 		}
+		if strings.TrimSpace(s.terminalFind.query) != "" {
+			if c.Shortcut(ui.Shift, ui.KeyEnter) {
+				s.runTerminalFind("backward")
+			} else if c.Shortcut(0, ui.KeyEnter) {
+				s.runTerminalFind("forward")
+			}
+		}
 		count := terminalFindCountLabel(&s.terminalFind)
 		ui.Text(c, count).FontSize(Typography().Micro).TextColor(t.TextMuted).SingleLine()
 		if s.terminalFind.busy {

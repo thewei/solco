@@ -302,6 +302,10 @@ func (s *Shell) handleSurfaceShortcuts(c *ui.Context) {
 			s.openTerminalFind()
 		} else if s.terminalFind.open && c.Shortcut(0, ui.KeyEscape) {
 			s.closeTerminalFind()
+		} else if s.terminalFind.open && c.Shortcut(ui.Cmd|ui.Shift, ui.KeyG) {
+			s.runTerminalFind("backward")
+		} else if s.terminalFind.open && c.Shortcut(ui.Cmd, ui.KeyG) {
+			s.runTerminalFind("forward")
 		} else if pane := s.selectedPane(); pane != nil && !s.loading {
 			switch {
 			case c.Shortcut(ui.Cmd|ui.Shift, ui.KeyD):
