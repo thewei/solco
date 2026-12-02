@@ -313,20 +313,64 @@ func isRuneStart(text string, index int) bool {
 }
 
 func BuildTransferBriefing(source ContinuationSource, target history.AgentID, messages []history.TranscriptMessage, limits TransferBriefingLimits) string {
+	defaults := DefaultTransferBriefingLimits()
 	if limits.MaxMessages <= 0 {
-		limits = DefaultTransferBriefingLimits()
+		limits.MaxMessages = defaults.MaxMessages
 	}
 	if limits.MaxChars <= 0 {
-		limits = DefaultTransferBriefingLimits()
-		limits.MaxChars = 12000
+		limits.MaxChars = defaults.MaxChars
+		if limits.MaxChars <= 0 {
+			limits.MaxChars = 12000
+		}
 	}
 
-	var recent []history.TranscriptMessage
-	for i := len(messages) - 1; i >= 0 && len(recent) < limits.MaxMessages; i-- {
-		if strings.TrimSpace(messages[i].Text) == "" {
-			continue
+	var nonEmpty []history.TranscriptMessage
+	for _, msg := range messages {
+		if strings.TrimSpace(msg.Text) != "" {
+			nonEmpty = append(nonEmpty, msg)
 		}
-		recent = append([]history.TranscriptMessage{messages[i]}, recent...)
+	}
+
+	formatLine := func(msg history.TranscriptMessage) string {
+		text := clipBounded(msg.Text, 1200)
+		return "[" + strings.ToUpper(string(msg.Role)) + "] " + strings.ReplaceAll(text, "\n", " ") + "\n"
+	}
+
+	var lines []string
+	if len(nonEmpty) > 0 {
+		var selected []history.TranscriptMessage
+		if len(nonEmpty) <= limits.MaxMessages {
+			selected = nonEmpty
+		} else if limits.MaxMessages == 1 {
+			selected = nonEmpty[len(nonEmpty)-1:]
+		} else {
+			selected = make([]history.TranscriptMessage, 0, limits.MaxMessages)
+			selected = append(selected, nonEmpty[0])
+			selected = append(selected, nonEmpty[len(nonEmpty)-(limits.MaxMessages-1):]...)
+		}
+
+		budget := limits.MaxChars
+		headLine := formatLine(selected[0])
+		hasHead := false
+		if len(headLine) <= budget {
+			hasHead = true
+			budget -= len(headLine)
+		}
+		var tail []string
+		for i := len(selected) - 1; i >= 1; i-- {
+			line := formatLine(selected[i])
+			if len(line) > budget {
+				break
+			}
+			budget -= len(line)
+			tail = append(tail, line)
+		}
+		if hasHead {
+			lines = append(lines, headLine)
+		}
+		for i := len(tail) - 1; i >= 0; i-- {
+			lines = append(lines, tail[i])
+		}
 	}
 
 	var builder strings.Builder
@@ -334,26 +378,13 @@ func BuildTransferBriefing(source ContinuationSource, target history.AgentID, me
 	builder.WriteString(fmt.Sprintf("Source: %s session %s. Target: %s.\n\n", source.Agent.DisplayName(), source.ID, target.DisplayName()))
 	builder.WriteString("Conversation so far (most recent context):\n")
 
-	var body strings.Builder
-	bodyChars := 0
-	wrote := false
-	for _, message := range recent {
-		if strings.TrimSpace(message.Text) == "" {
-			continue
+	if len(lines) == 0 {
+		builder.WriteString("(no textual history was available in the source)\n")
+	} else {
+		for _, line := range lines {
+			builder.WriteString(line)
 		}
-		text := clipBounded(message.Text, 1200)
-		line := "[" + strings.ToUpper(string(message.Role)) + "] " + strings.ReplaceAll(text, "\n", " ") + "\n"
-		if bodyChars+len(line) > limits.MaxChars {
-			break
-		}
-		body.WriteString(line)
-		bodyChars += len(line)
-		wrote = true
 	}
-	if !wrote {
-		body.WriteString("(no textual history was available in the source)\n")
-	}
-	builder.WriteString(body.String())
 	builder.WriteString("\nContinue this work seamlessly in this session; do not repeat the history.")
 	return builder.String()
 }
