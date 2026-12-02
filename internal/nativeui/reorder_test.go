@@ -85,28 +85,30 @@ func TestResolvePaneCardDropAction(t *testing.T) {
 	sameTab := treeNodeDrag{"local-1", "pane", "t1", "p1"}
 	diffTab := treeNodeDrag{"local-1", "pane", "t2", "p9"}
 
-	// Same tab always swaps positions regardless of coordinates
-	act, label := resolvePaneCardDropAction(sameTab, "p2", "t1", 100, 100, 300, 200)
-	if act != paneCardDropSwap || label != "Swap positions" {
-		t.Fatalf("same tab action = %v, %q; want swap", act, label)
+	// Center zone swaps on same tab and moves to tab across tabs.
+	act, label := resolvePaneCardDropAction(sameTab, "p2", "t1", 150, 100, 300, 200)
+	if act != paneCardDropSwap || label != "Swap" {
+		t.Fatalf("same tab center = %v, %q; want swap", act, label)
+	}
+	act, label = resolvePaneCardDropAction(diffTab, "p1", "t1", 150, 100, 300, 200)
+	if act != paneCardDropSwap || label != "Move to Tab" {
+		t.Fatalf("diff tab center = %v, %q; want Move to Tab", act, label)
 	}
 
-	// Different tab: center moves to tab
-	act, label = resolvePaneCardDropAction(diffTab, "p1", "t1", 100, 50, 300, 200)
-	if act != paneCardDropMoveTab || label != "Move to tab" {
-		t.Fatalf("diff tab center action = %v, %q; want move", act, label)
-	}
-
-	// Different tab: right edge splits right
-	act, label = resolvePaneCardDropAction(diffTab, "p1", "t1", 250, 50, 300, 200)
-	if act != paneCardDropSplitRight || label != "Split right" {
-		t.Fatalf("diff tab right action = %v, %q; want split right", act, label)
-	}
-
-	// Different tab: bottom edge splits down
-	act, label = resolvePaneCardDropAction(diffTab, "p1", "t1", 50, 180, 300, 200)
-	if act != paneCardDropSplitDown || label != "Split down" {
-		t.Fatalf("diff tab bottom action = %v, %q; want split down", act, label)
+	// Four edge bands work uniformly for both same-tab and cross-tab drops.
+	for _, drag := range []treeNodeDrag{sameTab, diffTab} {
+		if a, l := resolvePaneCardDropAction(drag, "p2", "t1", 20, 100, 300, 200); a != paneCardDropSplitLeft || l != "Split Left" {
+			t.Fatalf("left edge = %v, %q; want Split Left", a, l)
+		}
+		if a, l := resolvePaneCardDropAction(drag, "p2", "t1", 280, 100, 300, 200); a != paneCardDropSplitRight || l != "Split Right" {
+			t.Fatalf("right edge = %v, %q; want Split Right", a, l)
+		}
+		if a, l := resolvePaneCardDropAction(drag, "p2", "t1", 150, 20, 300, 200); a != paneCardDropSplitTop || l != "Split Top" {
+			t.Fatalf("top edge = %v, %q; want Split Top", a, l)
+		}
+		if a, l := resolvePaneCardDropAction(drag, "p2", "t1", 150, 180, 300, 200); a != paneCardDropSplitBottom || l != "Split Bottom" {
+			t.Fatalf("bottom edge = %v, %q; want Split Bottom", a, l)
+		}
 	}
 }
 

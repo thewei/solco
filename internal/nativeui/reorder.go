@@ -216,28 +216,60 @@ type paneCardDropAction int
 const (
 	paneCardDropNone paneCardDropAction = iota
 	paneCardDropSwap
+	paneCardDropSplitLeft
 	paneCardDropSplitRight
-	paneCardDropSplitDown
-	paneCardDropMoveTab
+	paneCardDropSplitTop
+	paneCardDropSplitBottom
 )
 
+const paneCardDropEdgeRatio float32 = 0.28
+
+// resolvePaneCardDropAction maps a pointer coordinate over a target pane card
+// into a 5-zone drop geometry: 28% edge bands split Left/Right/Top/Bottom
+// (nearest edge wins in corners), and the central 44%x44% core swaps (or merges
+// into the tab when dragged from another tab).
 func resolvePaneCardDropAction(from treeNodeDrag, toPaneID, toTabID string, px, py, cardW, cardH float32) (paneCardDropAction, string) {
+	if cardW > 0 && cardH > 0 {
+		nx := px / cardW
+		ny := py / cardH
+		bestDist := paneCardDropEdgeRatio
+		action := paneCardDropNone
+		label := ""
+		if nx >= 0 && nx < bestDist {
+			bestDist, action, label = nx, paneCardDropSplitLeft, "Split Left"
+		}
+		if d := 1 - nx; d >= 0 && d < bestDist {
+			bestDist, action, label = d, paneCardDropSplitRight, "Split Right"
+		}
+		if ny >= 0 && ny < bestDist {
+			bestDist, action, label = ny, paneCardDropSplitTop, "Split Top"
+		}
+		if d := 1 - ny; d >= 0 && d < bestDist {
+			action, label = paneCardDropSplitBottom, "Split Bottom"
+		}
+		if action != paneCardDropNone {
+			return action, label
+		}
+	}
 	if from.ParentID == toTabID {
-		return paneCardDropSwap, "Swap positions"
+		return paneCardDropSwap, "Swap"
 	}
-	if cardW > 0 && px > cardW*0.68 {
-		return paneCardDropSplitRight, "Split right"
-	}
-	if cardH > 0 && py > cardH*0.68 {
-		return paneCardDropSplitDown, "Split down"
-	}
-	return paneCardDropMoveTab, "Move to tab"
+	return paneCardDropSwap, "Move to Tab"
 }
 
 func (s *Shell) handlePaneCardDrop(from treeNodeDrag, toPaneID, toTabID string, action paneCardDropAction) {
 	switch action {
 	case paneCardDropSwap:
-		s.swapPaneDrop(from.ID, toPaneID, toTabID)
+		if from.ParentID == toTabID {
+			s.swapPaneDrop(from.ID, toPaneID, toTabID)
+		} else {
+			s.movePaneDrop(from.ID, herdr.PaneMoveDestination{
+				Type:         "tab",
+				TabID:        toTabID,
+				Split:        "right",
+				TargetPaneID: toPaneID,
+			})
+		}
 	case paneCardDropSplitRight:
 		s.movePaneDrop(from.ID, herdr.PaneMoveDestination{
 			Type:         "tab",
@@ -245,21 +277,39 @@ func (s *Shell) handlePaneCardDrop(from treeNodeDrag, toPaneID, toTabID string, 
 			Split:        "right",
 			TargetPaneID: toPaneID,
 		})
-	case paneCardDropSplitDown:
+	case paneCardDropSplitBottom:
 		s.movePaneDrop(from.ID, herdr.PaneMoveDestination{
 			Type:         "tab",
 			TabID:        toTabID,
 			Split:        "down",
 			TargetPaneID: toPaneID,
 		})
-	case paneCardDropMoveTab:
-		s.movePaneDrop(from.ID, herdr.PaneMoveDestination{
+	case paneCardDropSplitLeft:
+		s.movePaneThenSwapDrop(from.ID, toPaneID, herdr.PaneMoveDestination{
 			Type:         "tab",
 			TabID:        toTabID,
 			Split:        "right",
 			TargetPaneID: toPaneID,
 		})
+	case paneCardDropSplitTop:
+		s.movePaneThenSwapDrop(from.ID, toPaneID, herdr.PaneMoveDestination{
+			Type:         "tab",
+			TabID:        toTabID,
+			Split:        "down",
+			TargetPaneID: toPaneID,
+		})
 	}
+}
+
+func (s *Shell) movePaneThenSwapDrop(fromID, toPaneID string, dest herdr.PaneMoveDestination) {
+	instance := s.activeInstance
+	s.mutateSelecting(func() (herdr.Projection, error) {
+		proj, err := s.runtime.MovePane(instance, fromID, dest, true)
+		if err != nil {
+			return proj, err
+		}
+		return s.runtime.SwapPanes(instance, fromID, toPaneID)
+	})
 }
 
 func (s *Shell) swapPaneDrop(from, to, tabID string) {
