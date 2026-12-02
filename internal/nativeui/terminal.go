@@ -97,6 +97,8 @@ type terminalSurface struct {
 	// heldElsewhere: the card's attach was refused because another client (the phone's takeover) already held the
 	// terminal; the banner says so instead of claiming a takeover it did not see.
 	heldElsewhere bool
+	// disconnected is set when an attach exits unexpectedly without a takeover.
+	disconnected bool
 }
 
 type paneGeometry struct {
@@ -884,14 +886,18 @@ func (s *Shell) syncTerminals(projection herdr.Projection) error {
 			for i := 0; i < 20 && !conn.takenOver.Load(); i++ {
 				time.Sleep(25 * time.Millisecond)
 			}
-			if !conn.takenOver.Load() {
-				return
-			}
+			takenOver := conn.takenOver.Load()
+			heldElsewhere := conn.heldElsewhere.Load()
 			s.applyOnWindow(func() {
-				if s.activeInstance == instance && s.terminals[key] == surface {
-					surface.takenOver = true
-					surface.heldElsewhere = conn.heldElsewhere.Load()
+				if s.activeInstance != instance || s.terminals[key] != surface {
+					return
 				}
+				if takenOver {
+					surface.takenOver = true
+					surface.heldElsewhere = heldElsewhere
+					return
+				}
+				surface.disconnected = true
 			})
 		}
 		// herdr-core's attach is a plain terminal stream: the program's own mouse

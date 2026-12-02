@@ -65,6 +65,23 @@ func (s *Shell) watchProjection(ctx context.Context, instance string, generation
 					current = next
 					s.noteDeviceRecovered(instance, generation, next)
 				}
+			} else {
+				s.applyOnWindow(func() {
+					if s.activeInstance != instance || s.generation.Load() != generation {
+						return
+					}
+					reattached := false
+					for key, surface := range s.terminals {
+						if surface != nil && surface.disconnected {
+							_ = surface.term.Close()
+							delete(s.terminals, key)
+							reattached = true
+						}
+					}
+					if reattached && s.router.Path() == routeWorkspace {
+						_ = s.syncTerminals(s.projection)
+					}
+				})
 			}
 		}
 		restart := false

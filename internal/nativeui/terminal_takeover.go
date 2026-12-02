@@ -13,23 +13,43 @@ import (
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 
-// takenOverBanner shows over a pane whose attach a phone replaced. It renders nothing otherwise.
+// takenOverBanner shows over a pane whose attach a phone replaced or exited unexpectedly.
 func (s *Shell) takenOverBanner(c *ui.Context, surface *terminalSurface) {
-	if !surface.takenOver {
+	if !surface.takenOver && !surface.disconnected {
 		return
 	}
 	t := c.Theme()
 	text := "Your phone took over this terminal"
-	if surface.heldElsewhere {
+	actionLabel := "Take Back"
+	onClick := func() { s.takeBackTerminal(surface.key) }
+	if surface.takenOver && surface.heldElsewhere {
 		text = "Another device is using this terminal"
+	} else if !surface.takenOver && surface.disconnected {
+		text = "Terminal disconnected"
+		actionLabel = "Reconnect"
+		onClick = func() { s.reconnectTerminal(surface.key) }
 	}
 	ui.Row(c.Key("taken-over")).Absolute().Left(16).Bottom(14).Padding(6, 6, 6, 12).Gap(10).AlignItems(ui.Center).
 		Radius(7).Background(t.Surface).Border(1, t.Accent.Alpha(0.5)).Children(func() {
 		ui.Text(c, text).FontSize(Typography().BodySmall).FontWeight(WeightSemibold).TextColor(t.Accent)
-		if compactPrimaryButton(c, "Take Back").Clicked() {
-			s.takeBackTerminal(surface.key)
+		if compactPrimaryButton(c, actionLabel).Clicked() {
+			onClick()
 		}
 	})
+}
+
+// reconnectTerminal re-attaches a disconnected terminal without --takeover.
+func (s *Shell) reconnectTerminal(key string) {
+	surface := s.terminals[key]
+	if surface == nil || !surface.disconnected {
+		return
+	}
+	_ = surface.term.Close()
+	delete(s.terminals, key)
+	slog.Info("reconnect disconnected native terminal", "instance", s.activeInstance, "pane_id", surface.paneID, "terminal_id", key)
+	if err := s.syncTerminals(s.projection); err != nil {
+		slog.Warn("reconnect native terminal failed", "pane_id", surface.paneID, "error", err)
+	}
 }
 
 // phoneReleasedTerminal is the Host's OnControlReleased seam: the phone gave its takeover up, so the card it had
