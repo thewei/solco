@@ -8,6 +8,36 @@ import (
 	"github.com/thewei/solco/internal/agent"
 )
 
+// NextWaitingAgentFromMenu jumps straight to the next Agent waiting for user
+// input (NeedsAttention first, then ReadyForReview), cycling past the currently
+// selected pane if it is already waiting.
+func (s *Shell) NextWaitingAgentFromMenu() {
+	s.applyOnWindow(func() {
+		if s.bootstrapPending || s.bootstrapFailed || s.router.Path() == routeOnboarding {
+			return
+		}
+		snap := s.BuildStatusCenterSnapshot()
+		var waiting []StatusCenterEntry
+		for _, entry := range snap.Entries {
+			if entry.Bucket == agent.BucketNeedsAttention || entry.Bucket == agent.BucketReadyForReview {
+				waiting = append(waiting, entry)
+			}
+		}
+		if len(waiting) == 0 {
+			return
+		}
+		target := waiting[0]
+		for i, entry := range waiting {
+			if entry.Card.PaneID == s.selectedPaneID {
+				target = waiting[(i+1)%len(waiting)]
+				break
+			}
+		}
+		s.hideQuickPanel()
+		s.openQuickPanelEntry(target)
+	})
+}
+
 // SwitchAgentFromMenu is the Window menu's Switch Agent (⌃⇥, backwards ⌃⇧⇥)
 // — the Agent MRU switcher (0.5 §13): the first press opens the overlay on the
 // live MRU order, each press after it cycles (delta -1 backwards), and Enter or

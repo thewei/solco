@@ -202,7 +202,25 @@ func (s *Shell) quickPanelTabBody(c *ui.Context, tab int) {
 			dupProjects := duplicateAgentProjectLabels(cards)
 			for _, group := range quickPanelGroups(entries) {
 				tone := group.Tone
-				quickPanelGroupHeader(c, group.Label, len(group.Entries), &tone)
+				var reviewKeys []agent.AgentKey
+				if group.Label == "Needs you" {
+					for _, entry := range group.Entries {
+						if entry.Card.ReviewPending {
+							reviewKeys = append(reviewKeys, entry.Card.Key)
+						}
+					}
+				}
+				if len(reviewKeys) > 1 {
+					keys := reviewKeys
+					quickPanelGroupHeaderAction(c, group.Label, len(group.Entries), &tone, "Mark all reviewed", func() {
+						for _, k := range keys {
+							s.markAgentReviewed(k)
+						}
+						s.fitQuickPanel()
+					})
+				} else {
+					quickPanelGroupHeader(c, group.Label, len(group.Entries), &tone)
+				}
 				for _, entry := range group.Entries {
 					s.quickPanelEntryRow(c, entry, dupProjects)
 				}

@@ -39,6 +39,7 @@ func (s *Shell) shortcutSections() (left, right []shortcutSection) {
 		{Title: "Tabs", Rows: []shortcutRow{
 			accel("New Tab", accelNewTab), accel("Close Tab", accelCloseTab), row("Select Tab", selectTab),
 			accel("Switch Agent", accelSwitchAgent), accel("Switch Agent Backwards", accelSwitchAgentBack),
+			accel("Next Waiting Agent", accelNextWaitingAgent),
 		}},
 	}
 	right = []shortcutSection{

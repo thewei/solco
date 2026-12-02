@@ -86,6 +86,7 @@ func (s *Shell) MenuBar(checkForUpdates *mygo.MenuItem) *mygo.Menu {
 			mygo.Separator(),
 			do("Switch Agent", accelSwitchAgent, func() { s.SwitchAgentFromMenu(1) }),
 			do("Switch Agent Backwards", accelSwitchAgentBack, func() { s.SwitchAgentFromMenu(-1) }),
+			do("Next Waiting Agent", accelNextWaitingAgent, s.NextWaitingAgentFromMenu),
 			mygo.Separator(),
 			{Label: "Keep Window on Top", Type: mygo.MenuItemCheckbox, Click: s.KeepWindowOnTopFromMenu},
 		}},

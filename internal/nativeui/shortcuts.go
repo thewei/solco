@@ -66,8 +66,9 @@ const (
 	// before any view's keyDown runs (a bare NSView probe, 2026-11-08), so an
 	// in-view c.Shortcut for it never fires. Visible items only — a hidden
 	// item's key equivalent does not fire either (real-machine run, same day).
-	accelSwitchAgent     = "Ctrl+Tab"
-	accelSwitchAgentBack = "Ctrl+Shift+Tab"
+	accelSwitchAgent      = "Ctrl+Tab"
+	accelSwitchAgentBack  = "Ctrl+Shift+Tab"
+	accelNextWaitingAgent = "Alt+Cmd+N"
 
 	// lastTab is the pseudo index of "the last Tab" (⌥⌘9).
 	lastTab = 9

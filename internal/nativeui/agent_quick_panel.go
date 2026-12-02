@@ -122,7 +122,7 @@ func quickPanelGroups(entries []StatusCenterEntry) []quickPanelGroup {
 // quickPanelGroupHeader is the panel's one section header: an optional state
 // dot, the label and a count. The Services tab's sections wear it too, so
 // both tabs read the same.
-func quickPanelGroupHeader(c *ui.Context, label string, count int, dot *StatusTone) {
+func quickPanelGroupHeaderAction(c *ui.Context, label string, count int, dot *StatusTone, actionLabel string, onAction func()) {
 	t := c.Theme()
 	sp := Spacing()
 	ui.Row(c).FillWidth().Padding(sp.M, sp.M, sp.XS).Gap(sp.S).AlignItems(ui.Center).Children(func() {
@@ -132,8 +132,24 @@ func quickPanelGroupHeader(c *ui.Context, label string, count int, dot *StatusTo
 		}
 		ui.Text(c, label).FontSize(Typography().BodySmall).FontWeight(WeightMedium).
 			TextColor(t.TextMuted).SingleLine()
-		ui.Text(c, itoa(count)).FontSize(Typography().Caption).TextColor(t.TextMuted).SingleLine()
+		ui.Text(c, itoa(count)).FontSize(Typography().Caption).TextColor(t.TextMuted).SingleLine().Grow(1)
+		if actionLabel != "" && onAction != nil {
+			btn := ui.ButtonBase(c.Key("qp-group-act:"+label)).Height(20).Padding(0, 6).Radius(4).FocusRing(false).Label(actionLabel)
+			if btn.Hovered() {
+				btn.Background(designTokens(t.Dark).SidebarHover)
+			}
+			btn.Children(func() {
+				ui.Text(c, actionLabel).FontSize(Typography().Micro).TextColor(t.TextMuted).SingleLine()
+			})
+			if btn.Clicked() {
+				onAction()
+			}
+		}
 	})
+}
+
+func quickPanelGroupHeader(c *ui.Context, label string, count int, dot *StatusTone) {
+	quickPanelGroupHeaderAction(c, label, count, dot, "", nil)
 }
 
 // quickPanelEntryRow is one Agent in the panel: the shared card, a click that
