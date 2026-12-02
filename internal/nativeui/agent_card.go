@@ -475,7 +475,7 @@ func (s *Shell) nestedSubagentRows(c *ui.Context, card agent.AgentCardModel, nav
 // Agent started), shown nested like a sub-agent whenever the pane has live
 // listening ports (not auto-hidden by the 10-minute subagent fold timer).
 func (s *Shell) cardService(card agent.AgentCardModel) (paneServiceActivity, bool) {
-	if card.PaneID == "" {
+	if card.PaneID == "" || s.foldedAgents[subagentFoldKey(card)] {
 		return paneServiceActivity{}, false
 	}
 	act, ok := s.serviceIndex.Panes[card.PaneID]
