@@ -45,15 +45,10 @@ func (s *Shell) assistantsPage(c *ui.Context) {
 		emptyState(c, "Assistants aren't available", "Install or update the Solco Automations plugin to turn them on.")
 		return
 	}
-	view := s.assistantsWebviewFor()
-	if view == nil {
-		emptyState(c, "Assistants could not start", "Restart Solco to try again.")
-		return
-	}
 	if s.assistantPreviewActive() {
 		// The page is showing a Coordinator's previous conversation: keep the
 		// read-only binding while this route builds (history_detail.go's rule).
 		s.hist.detailFrame = s.hist.viewFrame
 	}
-	ui.WebView(c, view).Grow(1)
+	s.nativeAssistantsPage(c)
 }

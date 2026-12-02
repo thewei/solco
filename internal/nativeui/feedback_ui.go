@@ -44,6 +44,7 @@ type feedbackState struct {
 	// webview is the page's embedded WebView; broken latches a failed creation.
 	webview *mygo.WebView
 	broken  bool
+	native  nativeFeedbackState
 	// focus is where a notification or deep link wants the page to land; the
 	// page's next Snapshot takes it (once).
 	focus feedbackFocus

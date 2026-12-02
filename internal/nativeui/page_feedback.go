@@ -15,10 +15,5 @@ func (s *Shell) feedbackPage(c *ui.Context) {
 		emptyState(c, "Feedback isn't available", "Solco could not find its data folder.")
 		return
 	}
-	view := s.feedbackWebviewFor()
-	if view == nil {
-		emptyState(c, "Feedback could not start", "Restart Solco to try again.")
-		return
-	}
-	ui.WebView(c, view).Grow(1)
+	s.nativeFeedbackPage(c)
 }

@@ -51,6 +51,7 @@ type assistantsState struct {
 	// webview is the page's embedded WebView; broken latches a failed creation.
 	webview *mygo.WebView
 	broken  bool
+	native  nativeAssistantsState
 	// fingerprint is the counters' digest at the last read the phones were told about.
 	fingerprint string
 	// defaultTried latches the one attempt per gate opening to make the
