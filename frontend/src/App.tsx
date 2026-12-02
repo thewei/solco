@@ -228,6 +228,8 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
   const logRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
+  const startingMicRef = useRef(false);
+  const mountedRef = useRef(true);
   const meterRef = useRef<HTMLCanvasElement>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const meterRafRef = useRef(0);
@@ -1104,7 +1106,9 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
   };
 
   const startDictation = async () => {
-    if (recording || transcribing) return;
+    if (recording || transcribing || startingMicRef.current) return;
+    startingMicRef.current = true;
+    const originConv = convIdRef.current;
     setVoiceError("");
     setClipFailed(false);
     failedClipRef.current = null;
@@ -1114,12 +1118,18 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
     cancelledRef.current = false;
     // The system's permission sheet may sit on another display: after a beat
     // with no answer the composer says so instead of looking dead.
-    const askTimer = window.setTimeout(() => setMicAsking(true), 700);
+    const askTimer = window.setTimeout(() => {
+      if (mountedRef.current && convIdRef.current === originConv) setMicAsking(true);
+    }, 700);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true }).finally(() => {
         window.clearTimeout(askTimer);
-        setMicAsking(false);
+        if (mountedRef.current) setMicAsking(false);
       });
+      if (!mountedRef.current || cancelledRef.current || convIdRef.current !== originConv) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       const audioCtx = new AudioContext();
       if (audioCtx.state === "suspended") void audioCtx.resume();
       const analyser = audioCtx.createAnalyser();
@@ -1136,7 +1146,7 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
       recorder.onstop = () => {
         stopMeter();
         stream.getTracks().forEach((track) => track.stop());
-        if (cancelledRef.current) return; // Cancel: the clip is thrown away
+        if (cancelledRef.current || !mountedRef.current) return; // Cancel: the clip is thrown away
         const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
         if (blob.size < 1024) return; // an accidental tap: nothing to transcribe
         setTranscribing(true);
@@ -1154,23 +1164,31 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
       recorderRef.current = recorder;
       setRecording(true);
     } catch (err) {
+      if (!mountedRef.current || convIdRef.current !== originConv) return;
       const denied = err instanceof DOMException && (err.name === "NotAllowedError" || err.name === "SecurityError");
       setMicDenied(denied);
       setVoiceError(denied ? "Microphone access is off for Solco." : err instanceof Error ? err.message : "Microphone unavailable");
+    } finally {
+      startingMicRef.current = false;
     }
   };
 
   const stopDictation = () => {
     stopMeter();
-    recorderRef.current?.stop();
-    setRecording(false);
+    if (recorderRef.current && recorderRef.current.state !== "inactive") {
+      recorderRef.current.stop();
+    }
+    recorderRef.current = null;
+    if (mountedRef.current) setRecording(false);
   };
 
   // cancelDictation stops the recorder and discards the clip (Esc / ✕).
   const cancelDictation = () => {
     cancelledRef.current = true;
     stopDictation();
-    requestAnimationFrame(() => composerRef.current?.focus());
+    if (mountedRef.current) {
+      requestAnimationFrame(() => composerRef.current?.focus());
+    }
   };
 
   // While recording the textarea is disabled, so the keys live on the window:
@@ -1202,7 +1220,7 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
   // A recording belongs to the conversation it started in: switching away
   // discards it instead of dictating into another draft.
   useEffect(() => {
-    if (recorderRef.current?.state === "recording") cancelDictation();
+    if (recorderRef.current?.state === "recording" || startingMicRef.current) cancelDictation();
     failedClipRef.current = null;
     setClipFailed(false);
     setVoiceError("");
@@ -1252,7 +1270,14 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
   };
 
   // Hard cleanup if the page unloads mid-recording.
-  useEffect(() => () => stopMeter(), []);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      cancelDictation();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Page-level chat keys (listed in Help ▸ Keyboard Shortcuts): ⌘. stops the
   // running turn, ⇧⌘M starts/finishes dictation, ⌘↑/⌘↓ walk the sent prompts
