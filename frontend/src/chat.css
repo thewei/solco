@@ -631,9 +631,16 @@ html[data-host="phone"] .turn:not(.open):not(.last) .foot {
 
 /* ---- composer ---- */
 
+.jump-anchor {
+  position: relative;
+  flex: none;
+  height: 0;
+  z-index: 4;
+}
+
 .jump {
   position: absolute;
-  bottom: 120px;
+  bottom: 12px;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -649,7 +656,7 @@ html[data-host="phone"] .turn:not(.open):not(.last) .foot {
   height: 30px;
   padding: 0 8px;
   justify-content: center;
-  z-index: 2;
+  z-index: 4;
 }
 
 .jump svg {
@@ -3103,7 +3110,7 @@ html[data-host="phone"] .send:disabled {
 html[data-host="phone"] .jump {
   left: auto;
   right: 16px;
-  bottom: 132px;
+  bottom: 12px;
   transform: none;
   min-width: 44px;
   height: 44px;

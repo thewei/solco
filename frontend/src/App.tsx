@@ -1673,16 +1673,18 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
         </div>
       </div>
       {showJump ? (
-        <button
-          type="button"
-          className="jump"
-          aria-label={unread > 1 ? `${unread} new messages, jump to latest` : "Jump to latest"}
-          title={unread > 1 ? `${unread} new messages` : "Jump to latest"}
-          onClick={jumpToLatest}
-        >
-          <Icon name="up" size={15} />
-          {unread > 1 ? <span>{unread}</span> : null}
-        </button>
+        <div className="jump-anchor">
+          <button
+            type="button"
+            className="jump"
+            aria-label={unread > 1 ? `${unread} new messages, jump to latest` : "Jump to latest"}
+            title={unread > 1 ? `${unread} new messages` : "Jump to latest"}
+            onClick={jumpToLatest}
+          >
+            <Icon name="up" size={15} />
+            {unread > 1 ? <span>{unread}</span> : null}
+          </button>
+        </div>
       ) : null}
       {readOnly ? (
         dockAbove ? (
