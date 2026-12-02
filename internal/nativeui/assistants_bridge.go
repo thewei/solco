@@ -796,9 +796,21 @@ const assistantAutomatedPrefix = "[Solco automated "
 // notes, an automated prompt's text rides on the answer that follows it (the
 // desktop's collapsed note); the standing brief gets none, since its answer is gone.
 func withoutAssistantBrief(turns []chatsession.ChatTurn, notes bool) []chatsession.ChatTurn {
+	kept, _ := withoutAssistantBriefWithPlan(turns, notes, nil)
+	return kept
+}
+
+func withoutAssistantBriefWithPlan(turns []chatsession.ChatTurn, notes bool, plan *chatsession.ChatPlan) ([]chatsession.ChatTurn, *chatsession.ChatPlan) {
 	kept := make([]chatsession.ChatTurn, 0, len(turns))
 	note, skipReply := "", false
-	for _, turn := range turns {
+	var nextPlan *chatsession.ChatPlan
+	if plan != nil {
+		cp := *plan
+		nextPlan = &cp
+	}
+	removedBefore := 0
+	planDropped := false
+	for i, turn := range turns {
 		if turn.User {
 			skipReply = false
 		}
@@ -808,9 +820,23 @@ func withoutAssistantBrief(turns []chatsession.ChatTurn, notes bool) []chatsessi
 			} else if notes {
 				note = brief
 			}
+			if nextPlan != nil {
+				if i < nextPlan.Turn {
+					removedBefore++
+				} else if i == nextPlan.Turn {
+					planDropped = true
+				}
+			}
 			continue
 		}
 		if skipReply {
+			if nextPlan != nil {
+				if i < nextPlan.Turn {
+					removedBefore++
+				} else if i == nextPlan.Turn {
+					planDropped = true
+				}
+			}
 			continue
 		}
 		if note != "" && !turn.User {
@@ -818,7 +844,17 @@ func withoutAssistantBrief(turns []chatsession.ChatTurn, notes bool) []chatsessi
 		}
 		kept = append(kept, turn)
 	}
-	return kept
+	if nextPlan != nil {
+		if planDropped {
+			nextPlan = nil
+		} else {
+			nextPlan.Turn -= removedBefore
+			if nextPlan.Turn < 0 {
+				nextPlan.Turn = 0
+			}
+		}
+	}
+	return kept, nextPlan
 }
 
 // openPane shows one pane of this session.

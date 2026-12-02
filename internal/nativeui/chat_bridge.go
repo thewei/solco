@@ -860,12 +860,13 @@ func (s *Shell) chatBridgeState() ChatBridgeState {
 		state.Root, state.CanReview = root, true
 	}
 	state.Turns = chatsession.Turns(s.chatTurns, root, snap)
+	state.attachSubagents(s.chatSubagents, s.chatTurns, s.chatLiveProvider, time.Now())
+	state.Plan = chatsession.PlanOf(s.chatTurns)
 	if (s.chatBriefPane != "" && s.chatBriefPane == s.chatPaneID) || s.assistantPreviewActive() {
 		// The brief is a user row, but not necessarily the first one: the
 		// person's own first message can be echoed ahead of it.
-		state.Turns = withoutAssistantBrief(state.Turns, true)
+		state.Turns, state.Plan = withoutAssistantBriefWithPlan(state.Turns, true, state.Plan)
 	}
-	state.attachSubagents(s.chatSubagents, s.chatTurns, s.chatLiveProvider, time.Now())
 	if s.chatStream != nil && !state.ReadOnly && (s.chatLiveProvider == history.AgentOMP || s.chatLiveProvider == history.AgentPi) {
 		state.Turns = s.chatStream.Overlay(state.Turns)
 		if s.chatStream.Completed && len(state.Turns) > 0 && !state.Turns[len(state.Turns)-1].User {
@@ -873,7 +874,6 @@ func (s *Shell) chatBridgeState() ChatBridgeState {
 			state.Turns[len(state.Turns)-1].Live = false
 		}
 	}
-	state.Plan = chatsession.PlanOf(s.chatTurns)
 	return state
 }
 
