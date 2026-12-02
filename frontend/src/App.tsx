@@ -1810,6 +1810,10 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
               onSendNow={(id) => void sendQueuedNow(id)}
               onReorder={(id, index) => void reorderQueued(id, index)}
               onCancelAll={() => void cancelQueued()}
+              onEditClaimed={(text) => {
+                setDraft((current) => (current.trim() ? `${current}\n${text}` : text));
+                composerRef.current?.focus();
+              }}
               forced={dockForced("queue")}
               onToggle={(open) => setPanel(open ? "queue" : null)}
             />

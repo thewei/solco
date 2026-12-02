@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "./icons";
 import type { ChatBridgeQueuedItem as ChatQueuedItem } from "./mygo";
 
@@ -50,6 +50,7 @@ export function QueueCard({
   onSendNow,
   onReorder,
   onCancelAll,
+  onEditClaimed,
   forced,
   onToggle,
 }: {
@@ -64,6 +65,8 @@ export function QueueCard({
   onSendNow: (id: string) => void;
   onReorder: (id: string, index: number) => void;
   onCancelAll: () => void;
+  /** Invoked when a row being edited is claimed by the worker so unsaved text is not silently lost. */
+  onEditClaimed?: (text: string) => void;
   /** The composer's one-open-surface rule: true = this card was opened, false = another surface took the room. */
   forced?: boolean;
   onToggle?: (open: boolean) => void;
@@ -85,12 +88,24 @@ export function QueueCard({
   const session = useRef<{ id: string; from: number; startY: number; rowH: number; to: number } | null>(null);
   const listRef = useRef<HTMLOListElement>(null);
   // The row being rewritten; it ends when its item leaves the list or becomes non-editable (delivering).
-  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
+  const [editing, setEditing] = useState<{ id: string; text: string; original: string } | null>(null);
+  const editRef = useRef<HTMLTextAreaElement>(null);
   const editingItem = editing ? list.find((item) => item.id === editing.id && EDITABLE_STATE[item.state]) : undefined;
   const dragItem = drag ? list.find((item) => item.id === drag.id && MOVABLE_STATE[item.state]) : undefined;
   useEffect(() => {
-    if (editing && !editingItem) setEditing(null);
-  }, [editing, editingItem]);
+    if (editing && !editingItem) {
+      if (editing.text.trim() !== "" && editing.text !== editing.original) {
+        onEditClaimed?.(editing.text);
+      }
+      setEditing(null);
+    }
+  }, [editing, editingItem, onEditClaimed]);
+  useLayoutEffect(() => {
+    const el = editRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
+  }, [editing?.id, editing?.text]);
   useEffect(() => {
     if (drag && !dragItem) {
       session.current = null;
@@ -168,7 +183,7 @@ export function QueueCard({
     onReorder(id, to);
   };
 
-  const latest = list[list.length - 1];
+  const head = list[0];
   return (
     <div className="queueCard">
       {open ? (
@@ -205,12 +220,13 @@ export function QueueCard({
                   {editingItem?.id === item.id && editing ? (
                     <>
                       <textarea
+                        ref={editRef}
                         className="qcEdit"
                         autoFocus
-                        rows={Math.min(4, editing.text.split("\n").length)}
+                        rows={1}
                         value={editing.text}
                         aria-label="Edit queued message"
-                        onChange={(event) => setEditing({ id: item.id, text: event.target.value })}
+                        onChange={(event) => setEditing({ ...editing, text: event.target.value })}
                         onKeyDown={(event) => {
                           if (event.nativeEvent.isComposing) return;
                           if (event.key === "Escape") {
@@ -243,7 +259,7 @@ export function QueueCard({
                         </button>
                       ) : null}
                       {canEdit && item.id !== "" && EDITABLE_STATE[item.state] ? (
-                        <button type="button" className="qcX qcPen" aria-label="Edit queued message" onClick={() => setEditing({ id: item.id, text: item.text })}>
+                        <button type="button" className="qcX qcPen" aria-label="Edit queued message" onClick={() => setEditing({ id: item.id, text: item.text, original: item.text })}>
                           <Icon name="pencil" size={12} />
                         </button>
                       ) : null}
@@ -265,7 +281,7 @@ export function QueueCard({
         <button type="button" className="qcRow" aria-expanded={open} onClick={() => setOpen(true)}>
           <span className="qcCnt">{list.length}</span>
           <span className="qcLbl">Queued</span>
-          <span className="qcTxt">{latest.text}</span>
+          <span className="qcTxt">{head.text}</span>
           <span className="chev">
             <Icon name="chev" size={13} />
           </span>
