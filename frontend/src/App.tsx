@@ -577,6 +577,15 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
         state.turns.slice(state.plan.turn + 1).some((turn) => turn.user)
       ),
   );
+  const queueVisible = Boolean(state?.queuedItems && state.queuedItems.length > 0);
+  useEffect(() => {
+    setPanel(null);
+  }, [conversationId]);
+  useEffect(() => {
+    if ((panel === "tasks" && !planVisible) || (panel === "queue" && !queueVisible)) {
+      setPanel(null);
+    }
+  }, [panel, planVisible, queueVisible]);
   const hasContent = draft.trim() !== "" || files.length > 0;
   // Dictation owns the composer: typing, attaching, sending and the menus are
   // off while it records or transcribes, so voice and keys never edit the same
