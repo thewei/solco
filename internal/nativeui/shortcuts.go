@@ -275,8 +275,8 @@ func (s *Shell) handleSurfaceShortcuts(c *ui.Context) {
 	switch s.surface.current() {
 	case WorkspaceSurfaceChat:
 		// Esc closes a floating right panel first (sidePanelFloating); only with
-		// none up does it leave Chat.
-		if !s.sidePanelOverlayUp() && c.Shortcut(0, ui.KeyEscape) {
+		// none up and no active IME composition does it leave Chat.
+		if !s.sidePanelOverlayUp() && !s.chatComposing && c.Shortcut(0, ui.KeyEscape) {
 			s.showSurface(WorkspaceSurfaceTerminal)
 		}
 	case WorkspaceSurfaceDetail:

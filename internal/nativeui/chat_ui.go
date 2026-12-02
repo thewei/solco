@@ -95,6 +95,10 @@ func (s *Shell) chatComposerRow(c *ui.Context) {
 			// bound it — the composer had no field to type into.
 			field := textArea(c, &s.chatDraft).Grow(1).Height(56).
 				Placeholder("Follow up on this conversation…").Label("Chat prompt")
+			if !s.sidePanelOverlayUp() && !s.workbench.switcherOpen {
+				field.AutoFocus()
+			}
+			s.chatComposing = field.Composing()
 			// Enter sends (chat convention) but only when the live
 			// disposition is SentNow; multiline TextArea otherwise keeps
 			// Enter as a newline, and queued/terminal-needed states stay
