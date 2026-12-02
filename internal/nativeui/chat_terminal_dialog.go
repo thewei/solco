@@ -66,12 +66,23 @@ func (s *Shell) checkTerminalDialog() {
 			s.chatTerminalBusy = false
 			if err != nil {
 				slog.Warn("terminal dialog read failed", "pane", paneID)
-				if paneID == s.chatPaneID && instance == s.activeInstance && s.terminalDialogHeld() {
+				if paneID != s.chatPaneID || instance != s.activeInstance {
+					if s.chatPaneID != "" && !s.chatReadOnly {
+						s.chatTerminalReadAt = time.Time{}
+						s.checkTerminalDialog()
+					}
+					return
+				}
+				if s.terminalDialogHeld() {
 					time.AfterFunc(terminalDialogRecheck, func() { s.applyOnWindow(s.checkTerminalDialog) })
 				}
 				return
 			}
 			if paneID != s.chatPaneID || instance != s.activeInstance {
+				if s.chatPaneID != "" && !s.chatReadOnly {
+					s.chatTerminalReadAt = time.Time{}
+					s.checkTerminalDialog()
+				}
 				return
 			}
 			reason, hit := chatsession.DetectTerminalDialog(screen)
