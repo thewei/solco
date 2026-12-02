@@ -12,9 +12,7 @@ import (
 
 	"github.com/thewei/solco/plugins/solco-automations/internal/cleanup"
 	"github.com/thewei/solco/plugins/solco-automations/internal/config"
-	"github.com/thewei/solco/plugins/solco-automations/internal/herdr"
 	"github.com/thewei/solco/plugins/solco-automations/internal/history"
-	"github.com/thewei/solco/plugins/solco-automations/internal/host"
 	"github.com/thewei/solco/plugins/solco-automations/internal/notify"
 	"github.com/thewei/solco/plugins/solco-automations/internal/personalagent"
 )
@@ -70,7 +68,6 @@ type personal struct {
 	reviewer      *personalagent.Reviewer
 	inbox         *personalagent.InboxWatcher
 	results       *personalagent.ResultWatcher
-	groups        *personalagent.GroupPump
 	sleeper       *personalagent.IdleSleeper
 	lastIdle      time.Time
 	sleeping      atomic.Bool
@@ -160,7 +157,6 @@ func startPersonal(n *notify.Notifier) *personal {
 	p.routines = &personalagent.RoutineKeeper{Store: store, Load: config.Load, ApproveChecked: personalagent.ApproveRoutineDefinition}
 	p.inbox = &personalagent.InboxWatcher{Store: store}
 	p.results = &personalagent.ResultWatcher{Store: store}
-	p.groups = &personalagent.GroupPump{Store: store, Submit: submitToAgent, Blocked: paneDialog}
 	// A Coordinator nobody has talked to for a while is stopped like the person
 	// would (the next message resumes the same conversation).
 	p.sleeper = &personalagent.IdleSleeper{
@@ -173,11 +169,6 @@ func startPersonal(n *notify.Notifier) *personal {
 		log.Printf("assistants: coordinator report recovery: %v", err)
 	} else if n > 0 {
 		log.Printf("assistants: %d interrupted coordinator report(s) need human reconciliation", n)
-	}
-	if n, err := store.RecoverGroupDeliveries(); err != nil {
-		log.Printf("assistants: group delivery recovery failed: %v", err)
-	} else if n > 0 {
-		log.Printf("assistants: %d group message delivery(ies) left uncertain by the last shutdown", n)
 	}
 	p.reviewer = &personalagent.Reviewer{Store: store, Worktrees: p.disp.Worktrees}
 	if n, err := p.reviewer.Recover(); err != nil {
@@ -281,12 +272,6 @@ func (p *personal) tick() {
 	if n := p.disp.Pump(p.ctx); n > 0 {
 		log.Printf("assistants: started %d task(s)", n)
 	}
-	// @-mentions in Groups: a deterministic pass, no model call of its own.
-	if r, err := p.groups.Tick(); err != nil {
-		log.Printf("assistants: groups: %v", err)
-	} else if r.Started+r.Delivered+r.Failed > 0 {
-		log.Printf("assistants: groups: %d agent(s) started, %d delivered, %d failed", r.Started, r.Delivered, r.Failed)
-	}
 }
 
 func coordinatorReportReady(session, paneID string) bool {
@@ -299,43 +284,6 @@ func coordinatorReportDialog(session, paneID string) (string, bool) {
 
 func submitCoordinatorReport(session, paneID, text string) error {
 	return personalagent.SubmitReport(session, paneID, text)
-}
-
-// submitToAgent hands a Group message to the Agent in a pane through Herdr.
-// A refusal that typed nothing (the pane is busy or the agent is not ready) is
-// retryable; any other failure may have typed the text and is never retried.
-// paneDialog says whether the agent in a pane sits on a startup dialog.
-func paneDialog(session, paneID string) (string, bool) {
-	screen, err := herdr.Client{Session: session}.PaneRead(paneID, 60)
-	if err != nil {
-		log.Printf("assistants: groups: reading pane for a startup dialog failed: %v", err)
-		return "", false
-	}
-	return host.StartupDialog(screen)
-}
-
-func submitToAgent(session, paneID, text string) error {
-	client := herdr.Client{Session: session}
-	err := client.AgentSubmit(paneID, text)
-	switch {
-	case err == nil:
-		return nil
-	case herdr.IdentityRefused(err):
-		// An omp started through bun is not the pane's foreground process to
-		// Herdr, which then refuses every agent.* prompt (measured
-		// 2026-11-07): type into the pane instead, while it is a live idle agent.
-		switch verr := client.SubmitViaPane(paneID, text); {
-		case verr == nil:
-			return nil
-		case errors.Is(verr, herdr.ErrNothingTyped):
-			return personalagent.ErrSubmitRefused
-		default:
-			return verr
-		}
-	case herdr.HasCode(err, herdr.CodePaneBusy), herdr.HasCode(err, herdr.CodeNotReady), herdr.HasCode(err, herdr.CodeAgentGone):
-		return personalagent.ErrSubmitRefused
-	}
-	return err
 }
 
 // lookAtInbox toasts what newly needs a person. The words are fixed phrases and

@@ -171,25 +171,6 @@ func (a *API) managed(who, sub string, body []byte) (any, error) {
 			return nil, err
 		}
 		return a.handle([]string{"assistant", "task", "create"}, raw)
-	case "group":
-		var in struct {
-			common
-			Title   string   `json:"title"`
-			Members []string `json:"members"`
-		}
-		if err := decode(body, &in); err != nil {
-			return nil, err
-		}
-		if in.RequestID == "" {
-			return nil, coded("invalid", "a stable requestId is required")
-		}
-		for _, id := range in.Members {
-			if x, err := a.Store.GetAssistant(strings.TrimSpace(id)); err != nil || x.System {
-				return nil, forbidden("this is not an Assistant you can put in a group")
-			}
-		}
-		g, replayed, err := a.Store.CreateGroup(in.RequestID, in.Title, in.Members)
-		return ok("group", g, "replayed", replayed), err
 	case "tasks":
 		var in struct {
 			ID string `json:"id"`

@@ -315,8 +315,6 @@ func (a *API) handle(args []string, body []byte) (any, error) {
 		return a.task(rest, body)
 	case "coordinator":
 		return a.coordinator(rest, body)
-	case "group":
-		return a.group(rest, body)
 	case "persona":
 		return a.persona(rest, body)
 	case "routine":
@@ -513,17 +511,6 @@ type OverviewRow struct {
 	UpdatedAt int64 `json:"updatedAt"`
 }
 
-// OverviewGroup is one Group's light row for the sidebar and the phone: who is
-// in it, how far its log has run and how many @-mentions are still on their way.
-type OverviewGroup struct {
-	ID        string        `json:"id"`
-	Title     string        `json:"title"`
-	Members   []GroupMember `json:"members"`
-	LastSeq   int64         `json:"lastSeq"`
-	Open      int           `json:"open"`
-	UpdatedAt int64         `json:"updatedAt"`
-}
-
 func (a *API) overview() (any, error) {
 	asst, err := a.Store.ListAssistants()
 	if err != nil {
@@ -541,9 +528,9 @@ func (a *API) overview() (any, error) {
 			if t.UpdatedAt > row.UpdatedAt {
 				row.UpdatedAt = t.UpdatedAt
 			}
-			// Coordinator and Group Agent panes are infrastructure,
+			// Coordinator panes are infrastructure,
 			// not user-visible worker tasks. Count the work, not the chat.
-			if t.Kind == KindCoordinator || t.Kind == KindGroupAgent {
+			if t.Kind == KindCoordinator {
 				continue
 			}
 			row.Tasks++
@@ -580,18 +567,6 @@ func (a *API) overview() (any, error) {
 		needs += row.NeedsYou + row.Approvals
 		rows = append(rows, row)
 	}
-	groups, err := a.Store.ListGroups()
-	if err != nil {
-		return nil, err
-	}
-	grows := make([]OverviewGroup, 0, len(groups))
-	for _, g := range groups {
-		var open int
-		if err := a.Store.db.QueryRow(`SELECT COUNT(*) FROM group_deliveries WHERE group_id=? AND state IN (?,?)`, g.ID, DeliveryQueued, DeliveryDelivering).Scan(&open); err != nil {
-			return nil, wrapBusy(err)
-		}
-		grows = append(grows, OverviewGroup{ID: g.ID, Title: g.Title, Members: g.Members, LastSeq: g.LastSeq, Open: open, UpdatedAt: g.UpdatedAt})
-	}
 	// A completed step may add a Fact without altering Task/Goal counters.
 	// Expose only the global watermark, never the Fact text, so the desktop
 	// can nudge phones to re-read the authoritative activity feed.
@@ -599,7 +574,7 @@ func (a *API) overview() (any, error) {
 	if err := a.Store.db.QueryRow("SELECT COALESCE(MAX(seq),0) FROM goal_facts").Scan(&activitySeq); err != nil {
 		return nil, wrapBusy(err)
 	}
-	return ok("assistants", rows, "needsYou", needs, "groups", grows, "activitySeq", activitySeq), nil
+	return ok("assistants", rows, "needsYou", needs, "activitySeq", activitySeq), nil
 }
 
 // checkpoint: `assistant checkpoint get <assistantId>` and `assistant checkpoint set`.

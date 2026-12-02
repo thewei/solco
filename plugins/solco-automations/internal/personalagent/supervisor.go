@@ -371,7 +371,7 @@ func completionEvidence(p GoalPlan) string {
 }
 
 func (sv *Supervisor) openTasks(goalID string) (open, total int, err error) {
-	rows, err := sv.Store.db.Query(`SELECT state FROM tasks WHERE goal_id=? AND kind NOT IN (?,?)`, goalID, KindCoordinator, KindGroupAgent)
+	rows, err := sv.Store.db.Query(`SELECT state FROM tasks WHERE goal_id=? AND kind<>?`, goalID, KindCoordinator)
 	if err != nil {
 		return 0, 0, wrapBusy(err)
 	}

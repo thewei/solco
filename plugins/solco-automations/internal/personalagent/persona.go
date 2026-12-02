@@ -290,10 +290,9 @@ func (s *Store) GetRuntime(assistantID string) (Runtime, error) {
 		return Runtime{}, err
 	}
 	out := Runtime{Profile: s.profileOf(s.db, assistantID), Running: []RunningAgent{}}
-	rows, err := s.db.Query(`SELECT t.id,t.kind,t.agent,t.model,t.state,COALESCE(r.pane_id,''),COALESCE(g.group_id,'')
+	rows, err := s.db.Query(`SELECT t.id,t.kind,t.agent,t.model,t.state,COALESCE(r.pane_id,'')
 		FROM tasks t
 		LEFT JOIN runs r ON r.id=(SELECT id FROM runs WHERE task_id=t.id ORDER BY rowid DESC LIMIT 1)
-		LEFT JOIN group_agents g ON g.task_id=t.id
 		WHERE t.assistant_id=? AND t.state IN ('claimed','starting','running','blocked') ORDER BY t.created_at`, assistantID)
 	if err != nil {
 		return Runtime{}, wrapBusy(err)
@@ -301,16 +300,13 @@ func (s *Store) GetRuntime(assistantID string) (Runtime, error) {
 	defer rows.Close()
 	for rows.Next() {
 		var a RunningAgent
-		var kind, group string
-		if err := rows.Scan(&a.TaskID, &kind, &a.Agent, &a.Model, &a.State, &a.PaneID, &group); err != nil {
+		var kind string
+		if err := rows.Scan(&a.TaskID, &kind, &a.Agent, &a.Model, &a.State, &a.PaneID); err != nil {
 			return Runtime{}, err
 		}
-		switch kind {
-		case KindCoordinator:
+		if kind == KindCoordinator {
 			a.Surface = "coordinator"
-		case KindGroupAgent:
-			a.Surface = "group:" + group
-		default:
+		} else {
 			a.Surface = "task"
 		}
 		out.Running = append(out.Running, a)

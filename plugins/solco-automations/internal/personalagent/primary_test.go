@@ -222,31 +222,3 @@ func TestPrimaryManagesAssistantsThroughTheBroker(t *testing.T) {
 		t.Fatalf("a paused Assistant takes no work: %q", codeOf(err))
 	}
 }
-
-func TestPrimaryStartsAGroupThroughTheBroker(t *testing.T) {
-	s, _ := openTest(t)
-	api := &API{Store: s}
-	sys, _ := s.AutomationsAssistant()
-	ada := mustAssistant(t, s, "a-ada-0001", "Ada")
-	bob := mustAssistant(t, s, "a-bob-0001", "Bob")
-	body := fmt.Sprintf(`{"requestId":"m-group-01","title":"Trip","members":[%q,%q]}`, ada.ID, bob.ID)
-	out, err := manage(t, api, ada.ID, "group", body)
-	if err != nil || field(out, "group", "title") != "Trip" {
-		t.Fatalf("the Primary opens a group: %v %v", out, err)
-	}
-	if again, _ := manage(t, api, ada.ID, "group", body); again["replayed"] != true {
-		t.Fatalf("a retried group is replayed, not duplicated: %v", again)
-	}
-	if groups, _ := s.ListGroups(); len(groups) != 1 {
-		t.Fatalf("exactly one group exists: %d", len(groups))
-	}
-	if _, err := manage(t, api, ada.ID, "group", fmt.Sprintf(`{"requestId":"m-group-02","members":[%q,%q]}`, ada.ID, sys.ID)); codeOf(err) != "forbidden" {
-		t.Fatalf("the system assistant cannot be put in a group: %q", codeOf(err))
-	}
-	if _, err := manage(t, api, ada.ID, "group", fmt.Sprintf(`{"requestId":"m-group-03","members":[%q]}`, ada.ID)); codeOf(err) != "invalid" {
-		t.Fatalf("a group needs two Assistants: %q", codeOf(err))
-	}
-	if _, err := manage(t, api, ada.ID, "group", fmt.Sprintf(`{"members":[%q,%q]}`, ada.ID, bob.ID)); codeOf(err) != "invalid" {
-		t.Fatalf("a requestId is required: %q", codeOf(err))
-	}
-}

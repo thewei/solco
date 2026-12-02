@@ -147,8 +147,8 @@ func (s *Store) Inbox(assistantID string, opt InboxOptions) (Inbox, error) {
 		COALESCE((SELECT r.id FROM runs r WHERE r.task_id=t.id ORDER BY r.created_at DESC, r.id DESC LIMIT 1),''),
 		COALESCE((SELECT r.fail_code FROM runs r WHERE r.task_id=t.id ORDER BY r.created_at DESC, r.id DESC LIMIT 1),''),
 		COALESCE((SELECT r.error FROM runs r WHERE r.task_id=t.id ORDER BY r.created_at DESC, r.id DESC LIMIT 1),'')
-		FROM tasks t WHERE t.kind NOT IN (?,?)`
-	targs := []any{KindCoordinator, KindGroupAgent}
+		FROM tasks t WHERE t.kind<>?`
+	targs := []any{KindCoordinator}
 	if assistantID != "" {
 		tq += ` AND t.assistant_id=?`
 		targs = append(targs, assistantID)

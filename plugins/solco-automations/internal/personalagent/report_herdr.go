@@ -2,11 +2,18 @@ package personalagent
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/thewei/solco/plugins/solco-automations/internal/herdr"
 	"github.com/thewei/solco/plugins/solco-automations/internal/host"
 )
+
+// ErrSubmitRefused signals that Herdr declined the prompt before typing
+// anything (busy, not ready, or gone), so the caller may retry safely.
+var ErrSubmitRefused = errors.New("herdr refused prompt before delivery")
+
+func submitRefused(err error) bool { return errors.Is(err, ErrSubmitRefused) }
 
 // The three live Herdr gates of the Coordinator report pump. They live here
 // (not in the daemon) so the real-Herdr e2e gate exercises exactly what runs

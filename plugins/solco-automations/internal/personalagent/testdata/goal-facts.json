@@ -4,17 +4,17 @@
       "assistantId": "a_0000000000000001",
       "createdAt": 1800000000000,
       "goalId": "g_0000000000000002",
-      "id": "f_0000000000000016",
+      "id": "f_0000000000000010",
       "kind": "delegated",
-      "seq": 4,
-      "taskId": "t_0000000000000015",
+      "seq": 3,
+      "taskId": "t_0000000000000009",
       "text": "Delegated: Collect numbers"
     },
     {
       "assistantId": "a_0000000000000001",
       "createdAt": 1800000000000,
       "goalId": "g_0000000000000002",
-      "id": "f_0000000000000017",
+      "id": "f_0000000000000011",
       "kind": "planned",
       "seq": 2,
       "text": "Plan: 2 milestone(s) — first plan"
@@ -23,7 +23,7 @@
       "assistantId": "a_0000000000000001",
       "createdAt": 1800000000000,
       "goalId": "g_0000000000000002",
-      "id": "f_0000000000000018",
+      "id": "f_0000000000000012",
       "kind": "accepted",
       "seq": 1,
       "text": "Accepted: Watch PR 12"

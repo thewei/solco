@@ -176,8 +176,8 @@ func (s *Store) needsLiveCoordinator(assistantID string) (bool, error) {
 		query string
 		args  []any
 	}{
-		{`SELECT COUNT(*) FROM tasks WHERE assistant_id=? AND kind NOT IN (?,?) AND state IN (?,?,?,?,?,?)`,
-			[]any{assistantID, KindCoordinator, KindGroupAgent, TaskQueued, TaskClaimed, TaskStarting, TaskRunning, TaskBlocked, TaskUncertain}},
+		{`SELECT COUNT(*) FROM tasks WHERE assistant_id=? AND kind<>? AND state IN (?,?,?,?,?,?)`,
+			[]any{assistantID, KindCoordinator, TaskQueued, TaskClaimed, TaskStarting, TaskRunning, TaskBlocked, TaskUncertain}},
 		{`SELECT COUNT(*) FROM approvals WHERE assistant_id=? AND state=?`, []any{assistantID, ApprovalPending}},
 		{`SELECT COUNT(*) FROM goals WHERE assistant_id=? AND state=?`, []any{assistantID, GoalActive}},
 		{`SELECT COUNT(*) FROM heartbeats WHERE assistant_id=? AND wake_approved<>0`, []any{assistantID}},

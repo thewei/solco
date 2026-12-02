@@ -158,7 +158,7 @@ func (s *Store) openDuplicate(assistantID, goalID, title string) (Task, bool) {
 		case TaskDone, TaskCancelled, TaskFailed:
 			continue
 		}
-		if t.Kind == KindCoordinator || t.Kind == KindGroupAgent {
+		if t.Kind == KindCoordinator {
 			continue
 		}
 		if t.GoalID == goalID && normalizeTitle(t.Title) == want {

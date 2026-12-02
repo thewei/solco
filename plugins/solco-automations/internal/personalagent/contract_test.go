@@ -120,21 +120,8 @@ func TestGoldenFixtures(t *testing.T) {
 	s.syncCoordinator(ctask, cr)
 	run("coordinator-ready", ``, "assistant", "coordinator", "show", aid)
 
-	// Groups (Assistants 3.1 U1).
 	bo := run("assistant-created-b", `{"requestId":"g-b","name":"Bo"}`, "assistant", "create")
 	bid := field(bo, "assistant", "id").(string)
-	grp := run("group-created", fmt.Sprintf(`{"requestId":"g-grp","title":"Launch crew","members":[%q,%q]}`, aid, bid), "assistant", "group", "create")
-	grpID := field(grp, "group", "id").(string)
-	run("group-list", ``, "assistant", "group", "list")
-	posted := run("group-posted", fmt.Sprintf(`{"requestId":"g-post","groupId":%q,"body":"@Bo can you check the launch plan?","mentions":[%q]}`, grpID, bid), "assistant", "group", "post")
-	postedID := field(posted, "result", "message", "id").(string)
-	ga, _, _ := s.StartGroupAgent("g-ga", grpID, bid, "", "")
-	gat, _ := s.GetTask(ga.TaskID)
-	_, _ = s.groupLaunchPrompt(Assistant{ID: bid, Name: "Bo"}, grpID)
-	s.syncGroupAgent(gat, Run{Status: RunRunning, HerdrSession: "default", WorkspaceID: "w3", PaneID: "w3:p1"})
-	run("group-said", fmt.Sprintf(`{"requestId":"g-say","groupId":%q,"as":%q,"body":"Looks fine; I filed a task.","replyTo":%q}`, grpID, bid, postedID), "assistant", "group", "say")
-	run("group-task-created", fmt.Sprintf(`{"requestId":"g-gt","assistantId":%q,"groupId":%q,"kind":"research","title":"Check the launch plan","brief":"Check."}`, bid, grpID), "assistant", "task", "create")
-	run("group-feed", ``, "assistant", "group", "show", grpID)
 
 	// Persona (Assistants 3.1 U2).
 	run("persona-instructions", fmt.Sprintf(`{"requestId":"g-pi","body":"Be brief and precise.","expectedRevision":1}`), "assistant", "persona", "set-instructions", bid)

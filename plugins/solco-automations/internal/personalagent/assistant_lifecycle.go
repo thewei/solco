@@ -122,10 +122,6 @@ func settleClosedPaneWork(tx *sql.Tx, id string, now int64) error {
 		RunClaimed, RunStarting, RunRunning, RunBlocked, RunUncertain); err != nil {
 		return wrapBusy(err)
 	}
-	if _, err := tx.Exec(`UPDATE group_agents SET state=?, updated_at=? WHERE assistant_id=? AND state NOT IN (?,?)`,
-		GroupAgentStopped, now, id, GroupAgentNone, GroupAgentStopped); err != nil {
-		return wrapBusy(err)
-	}
 	return nil
 }
 
@@ -218,6 +214,7 @@ func (s *Store) RestoreAssistant(requestID, id string, rev int) (Assistant, bool
 var assistantPurgeStatements = []string{
 	"DELETE FROM group_deliveries WHERE assistant_id=? OR message_id IN (SELECT id FROM group_messages WHERE author_kind='assistant' AND author_id=?)",
 	"DELETE FROM group_agents WHERE assistant_id=?",
+	"DELETE FROM group_members WHERE assistant_id=?",
 	"DELETE FROM group_messages WHERE author_kind='assistant' AND author_id=?",
 	"DELETE FROM persona_applied WHERE assistant_id=?",
 	"DELETE FROM mcp_bindings WHERE assistant_id=?",
@@ -308,7 +305,6 @@ func (s *Store) DeleteArchivedAssistant(id string, rev int, paneGone ...func(str
 	for _, check := range []struct{ query, reason string }{
 		{"SELECT COUNT(*) FROM routines WHERE assistant_id=?", "cancel all routines and their YAML definitions first"},
 		{"SELECT COUNT(*) FROM worktrees WHERE task_id IN (SELECT id FROM tasks WHERE assistant_id=?)", "clean up external Git worktrees first"},
-		{"SELECT COUNT(*) FROM group_members WHERE assistant_id=?", "remove the Assistant from shared Groups first"},
 	} {
 		var n int
 		if err := tx.QueryRow(check.query, id).Scan(&n); err != nil {
@@ -377,6 +373,7 @@ func (s *Store) DeleteArchivedAssistant(id string, rev int, paneGone ...func(str
 			return fmt.Errorf("records deleted but file cleanup failed: %w", err)
 		}
 	}
+	// Best-effort cleanup of any legacy group agent folders without blocking deletion.
 	groupRoot := filepath.Join(WorkDirRoot(), "personal", "groups")
 	if children, err := os.ReadDir(groupRoot); err == nil {
 		for _, entry := range children {
@@ -384,13 +381,9 @@ func (s *Store) DeleteArchivedAssistant(id string, rev int, paneGone ...func(str
 				continue
 			}
 			groupDir := filepath.Join(groupRoot, entry.Name())
-			if err := os.RemoveAll(filepath.Join(groupDir, id)); err != nil {
-				return fmt.Errorf("records deleted but Group Agent folder cleanup failed: %w", err)
-			}
-			_ = os.Remove(groupDir) // only if empty; never touch another member
+			_ = os.RemoveAll(filepath.Join(groupDir, id))
+			_ = os.Remove(groupDir)
 		}
-	} else if !os.IsNotExist(err) {
-		return fmt.Errorf("records deleted but Group Agent folder inspection failed: %w", err)
 	}
 	return nil
 }

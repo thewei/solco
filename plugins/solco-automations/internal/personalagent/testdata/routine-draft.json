@@ -7,7 +7,7 @@
     "decidedAt": 0,
     "expectedRevision": 1,
     "expiresAt": 1800604800000,
-    "id": "p_0000000000000019",
+    "id": "p_0000000000000013",
     "state": "pending",
     "subjectId": "morning-check",
     "subjectKind": "routine"
@@ -20,7 +20,7 @@
   "replayed": false,
   "routine": {
     "agent": "omp",
-    "approvalId": "p_0000000000000019",
+    "approvalId": "p_0000000000000013",
     "approvalState": "pending",
     "approved": false,
     "assistantId": "a_0000000000000001",

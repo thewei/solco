@@ -5,7 +5,7 @@
     "maxTasks": 12,
     "milestones": [
       {
-        "evidence": "task \"Collect numbers\" is queued (t_0000000000000015)",
+        "evidence": "task \"Collect numbers\" is queued (t_0000000000000009)",
         "id": "m1",
         "state": "working",
         "task": {
@@ -13,7 +13,7 @@
           "kind": "research",
           "title": "Collect numbers"
         },
-        "taskId": "t_0000000000000015",
+        "taskId": "t_0000000000000009",
         "title": "Collect the numbers"
       },
       {

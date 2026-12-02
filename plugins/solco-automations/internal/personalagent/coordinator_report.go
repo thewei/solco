@@ -480,8 +480,8 @@ func (s *Store) writeReportData(b *strings.Builder, id string, r CoordinatorRepo
 	// Tasks and their latest Runs are committed rows, never a guessed percent.
 	rows, err = s.db.Query(`SELECT t.id,t.title,t.state,t.goal_id,t.needs_you,
          COALESCE((SELECT r.status FROM runs r WHERE r.task_id=t.id ORDER BY r.created_at DESC,r.id DESC LIMIT 1),'')
-         FROM tasks t WHERE t.assistant_id=? AND t.kind NOT IN (?,?)
-         ORDER BY t.updated_at DESC,t.id LIMIT ?`, id, KindCoordinator, KindGroupAgent, reportMaxTasks)
+         FROM tasks t WHERE t.assistant_id=? AND t.kind<>?
+         ORDER BY t.updated_at DESC,t.id LIMIT ?`, id, KindCoordinator, reportMaxTasks)
 	if err != nil {
 		return wrapBusy(err)
 	}

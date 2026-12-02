@@ -54,8 +54,6 @@ type LaunchSpec struct {
 	WorkDir string
 	// AssistantID owns the run; a Coordinator's folder is named after it.
 	AssistantID string
-	// GroupID is set for a Group Agent; its folder is named after the Group.
-	GroupID string
 	// AgentArgs are extra launch arguments for the Agent: the Assistant's
 	// thinking effort and its MCP binding (3.1 U2). Never set for a legacy rule.
 	AgentArgs []string
@@ -184,7 +182,7 @@ func (d *Dispatcher) launch(ctx context.Context, run Run) (Run, error) {
 		prompt = d.Store.CoordinatorLaunchPrompt(asst)
 	}
 	var required []string
-	if task.Kind != KindCoordinator && task.Kind != KindGroupAgent {
+	if task.Kind != KindCoordinator {
 		required, err = d.Store.TaskSkills(task.ID)
 		if err != nil {
 			return run, err
@@ -196,25 +194,6 @@ func (d *Dispatcher) launch(ctx context.Context, run Run) (Run, error) {
 		}
 		if len(required) > 0 {
 			prompt = skillInstruction(required) + "\n\n" + prompt
-		}
-	}
-	groupID := ""
-	if task.Kind == KindGroupAgent {
-		gid, ok := d.Store.groupOfTask(task.ID)
-		if !ok {
-			_ = d.Store.FinishRun(run.ID, RunFailed, "the group of this agent is gone")
-			d.settle(run.ID)
-			return d.reload(run.ID), ErrNotFound
-		}
-		groupID = gid
-		if d.Policy == nil {
-			p, err := d.Store.groupLaunchPrompt(asst, gid)
-			if err != nil {
-				_ = d.Store.FinishRun(run.ID, RunFailed, "no group brief: "+err.Error())
-				d.settle(run.ID)
-				return d.reload(run.ID), err
-			}
-			prompt = p
 		}
 	}
 	var auto *config.Automation
@@ -291,7 +270,7 @@ func (d *Dispatcher) launch(ctx context.Context, run Run) (Run, error) {
 			}
 		}
 	}
-	if auto == nil && !needResult && (task.Kind == KindCoordinator || task.Kind == KindGroupAgent) && prompt != "" {
+	if auto == nil && !needResult && task.Kind == KindCoordinator && prompt != "" {
 		// No pinned transcript here (Chat finds OMP's own session folder), but
 		// the marker still lets the host prove the prompt landed instead of
 		// typing the standing brief a second time.
@@ -302,11 +281,8 @@ func (d *Dispatcher) launch(ctx context.Context, run Run) (Run, error) {
 		// revision this surface starts with (what was edited later is for the
 		// next start; nothing running is rewritten).
 		surface := "task"
-		switch task.Kind {
-		case KindCoordinator:
+		if task.Kind == KindCoordinator {
 			surface = "coordinator"
-		case KindGroupAgent:
-			surface = "group:" + groupID
 		}
 		agentArgs = append(agentArgs, effortArgs(task.Agent, d.Store.profileOf(d.Store.db, asst.ID).Effort)...)
 		agentArgs = append(agentArgs, d.Store.bindMCP(asst.ID, surface, task.Agent)...)
@@ -329,7 +305,6 @@ func (d *Dispatcher) launch(ctx context.Context, run Run) (Run, error) {
 		Timeout: timeout,
 		Auto:    auto,
 		WorkDir: workDir,
-		GroupID: groupID,
 
 		NeedResult:     needResult,
 		RequiredSkills: required,
@@ -424,7 +399,7 @@ func (d *Dispatcher) work(ctx context.Context, runID string, sess Session, spec 
 	default:
 		// A failed post-provision call cannot prove that Herdr did not
 		// start this Agent. Preserve its identity; never launch blindly.
-		if spec.Kind == KindCoordinator || spec.Kind == KindGroupAgent {
+		if spec.Kind == KindCoordinator {
 			_, _ = d.Store.parkUncertain(runID, "Herdr Agent outcome needs reconciliation: "+truncateReason(err.Error()))
 			return d.reload(runID), fmt.Errorf("%w: %v", ErrUncertain, err)
 		}
@@ -472,7 +447,6 @@ func (d *Dispatcher) settle(runID string) {
 		return
 	}
 	d.Store.syncCoordinator(task, run)
-	d.Store.syncGroupAgent(task, run)
 	if d.OnSettled != nil {
 		d.OnSettled(task, run)
 	}

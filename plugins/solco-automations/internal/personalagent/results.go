@@ -29,9 +29,9 @@ func (s *Store) Results(assistantID string, limit int) ([]Result, error) {
 	rows, err := s.db.Query(`SELECT t.id,t.title,t.state,t.updated_at,
 		COALESCE((SELECT r.herdr_session FROM runs r WHERE r.task_id=t.id AND r.pane_id<>'' ORDER BY r.created_at DESC, r.id DESC LIMIT 1),''),
 		COALESCE((SELECT r.pane_id FROM runs r WHERE r.task_id=t.id AND r.pane_id<>'' ORDER BY r.created_at DESC, r.id DESC LIMIT 1),'')
-		FROM tasks t WHERE t.assistant_id=? AND t.kind NOT IN (?,?) AND t.state IN (?,?,?) AND t.updated_at>?
+		FROM tasks t WHERE t.assistant_id=? AND t.kind<>? AND t.state IN (?,?,?) AND t.updated_at>?
 		ORDER BY t.updated_at DESC, t.id LIMIT ?`,
-		assistantID, KindCoordinator, KindGroupAgent, TaskDone, TaskFailed, TaskReviewRequired, s.nowMS()-ResultWindowMS, limit)
+		assistantID, KindCoordinator, TaskDone, TaskFailed, TaskReviewRequired, s.nowMS()-ResultWindowMS, limit)
 	if err != nil {
 		return nil, wrapBusy(err)
 	}

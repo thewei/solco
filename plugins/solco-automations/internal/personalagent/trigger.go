@@ -363,7 +363,7 @@ func (r *TriggerScheduler) Tick() (TriggerReport, error) {
 				if err != nil {
 					continue
 				}
-				if strings.HasPrefix(src.RuleID, TriggerRulePrefix) || src.RuleID == HeartbeatRule || src.Kind == KindCoordinator || src.Kind == KindGroupAgent {
+				if strings.HasPrefix(src.RuleID, TriggerRulePrefix) || src.RuleID == HeartbeatRule || src.Kind == KindCoordinator {
 					continue // a trigger's own work (or plumbing) never triggers
 				}
 				if l.TaskID != "" && src.ID != l.TaskID {

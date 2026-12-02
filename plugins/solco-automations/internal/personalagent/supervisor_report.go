@@ -51,8 +51,8 @@ func (sv *Supervisor) periodicReports() (int, error) {
 			" COALESCE(SUM(CASE WHEN state IN ('draft','blocked','uncertain','review_required') OR needs_you=1 THEN 1 ELSE 0 END),0),"+
 			" COALESCE(SUM(CASE WHEN state='done' THEN 1 ELSE 0 END),0),"+
 			" COALESCE(MIN(CASE WHEN state IN ('queued','waiting','claimed','starting','running','draft','blocked','uncertain','review_required') THEN created_at END),0)"+
-			" FROM tasks WHERE assistant_id=? AND kind NOT IN (?,?)",
-			id, KindCoordinator, KindGroupAgent).Scan(&total, &queued, &running, &needs, &finished, &oldest)
+			" FROM tasks WHERE assistant_id=? AND kind<>?",
+			id, KindCoordinator).Scan(&total, &queued, &running, &needs, &finished, &oldest)
 		if err != nil {
 			return added, wrapBusy(err)
 		}

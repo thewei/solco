@@ -56,7 +56,7 @@ func (s *Store) RecoveryDigest(assistantID string) (string, error) {
 	}
 	n = 0
 	for _, t := range tasks {
-		if t.Kind == KindCoordinator || t.Kind == KindGroupAgent {
+		if t.Kind == KindCoordinator {
 			continue
 		}
 		switch t.State {

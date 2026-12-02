@@ -297,7 +297,7 @@ func TestGapW02ReconcilePendingRecollectsWithoutRelaunch(t *testing.T) {
 func TestGapW02ChatAgentsAreNotWorkers(t *testing.T) {
 	s, _ := openTest(t)
 	d := newResultDispatcher(s, &collectingLauncher{collect: []func() (WorkerResult, error){noResult}})
-	if d.requiresResult(Task{Kind: KindCoordinator}) || d.requiresResult(Task{Kind: KindGroupAgent}) {
+	if d.requiresResult(Task{Kind: KindCoordinator}) {
 		t.Fatal("a standing Chat agent has no final answer to wait for")
 	}
 	if !d.requiresResult(Task{Kind: KindResearch}) || !d.requiresResult(Task{Kind: KindCoding}) || !d.requiresResult(Task{Kind: KindManual}) {
