@@ -136,6 +136,19 @@ func (s *Shell) enterInstance(name string, projection herdr.Projection) {
 		s.clearLocalSelection()
 		s.closeAllTerminals()
 		s.statusStore.Reset() // Same Pane IDs across instances are unrelated.
+		if s.interactionBroker != nil {
+			for _, pending := range s.interactionBroker.Pending() {
+				s.interactionBroker.Cancel(pending.ID)
+			}
+		}
+		for paneID, cancel := range s.chatPickerCancel {
+			if cancel != nil {
+				cancel()
+			}
+			delete(s.chatPickerCancel, paneID)
+		}
+		s.pendingLaunch = nil
+		s.interruptProbeCache = nil
 		// Service activity is per-instance; the next scan rebuilds it.
 		s.serviceIndex = sidebarServiceIndex{}
 		s.paneBusyIndex = make(map[string]paneBusyInfo)
