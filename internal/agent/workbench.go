@@ -118,10 +118,7 @@ func ClassifyTransition(previous, next AgentRuntimePhase) AgentTransition {
 	case PhaseFailed:
 		return TransitionFailed
 	case PhaseBlocked:
-		if previous == PhaseWorking {
-			return TransitionNeedsAttention
-		}
-		return TransitionNone
+		return TransitionNeedsAttention
 	case PhaseDone:
 		if previous == PhaseWorking || previous == PhaseBlocked {
 			return TransitionReadyForReview

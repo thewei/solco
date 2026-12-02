@@ -59,7 +59,7 @@ func TestClassifyTransition(t *testing.T) {
 		{PhaseWorking, PhaseDone, TransitionReadyForReview},
 		{PhaseBlocked, PhaseDone, TransitionReadyForReview},
 		{PhaseWorking, PhaseBlocked, TransitionNeedsAttention},
-		{PhaseIdle, PhaseBlocked, TransitionNone},
+		{PhaseIdle, PhaseBlocked, TransitionNeedsAttention},
 		{PhaseWorking, PhaseIdle, TransitionReady},
 		{PhaseWorking, PhaseFailed, TransitionFailed},
 		{PhaseDone, PhaseWorking, TransitionReviewCleared},
