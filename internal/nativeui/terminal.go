@@ -515,7 +515,7 @@ func (s *Shell) paneCard(c *ui.Context, k *gorexColors, surface *terminalSurface
 			// program event; the pane menu lives on the card header, the
 			// sidebar rows and the title-bar Actions menu.
 			view := terminal.View(c, surface.term).Fill()
-			if surface.focused {
+			if surface.focused && !s.terminalFind.open {
 				view.AutoFocus()
 			}
 			if view.Focused() {

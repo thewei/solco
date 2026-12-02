@@ -298,6 +298,8 @@ func (s *Shell) handleSurfaceShortcuts(c *ui.Context) {
 		// live-verified Herdr CopySearch adapter (GWB-010/§31).
 		if c.Shortcut(ui.Cmd, ui.KeyF) {
 			s.openTerminalFind()
+		} else if s.terminalFind.open && c.Shortcut(0, ui.KeyEscape) {
+			s.closeTerminalFind()
 		}
 	}
 }

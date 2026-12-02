@@ -130,6 +130,7 @@ func (s *Shell) applyPaneSelection(paneID string) {
 	s.selectedProjectID = projectID
 	s.selectedTabID = pane.TabID
 	s.selectedPaneID = pane.ID
+	s.rebindTerminalFind(pane.ID, pane.TerminalID)
 	s.setProjectExpanded(pane.ProjectID, true)
 	s.setTabExpanded(pane.TabID, true)
 	s.syncSelectionPresentation()

@@ -19,6 +19,10 @@ type terminalFindState struct {
 	query      string
 	paneID     string
 	terminalID string
+	// step cursor & revision cached for forward/backward stepping
+	revision  uint64
+	lastMatch *herdr.PaneTextRange
+	cursor    herdr.PaneTextPoint
 	// result presentation
 	total    int
 	current  int
@@ -26,6 +30,32 @@ type terminalFindState struct {
 	searched bool
 	errText  string
 	gen      atomic.Uint64
+}
+
+func (s *Shell) closeTerminalFind() {
+	s.terminalFind.open = false
+	s.terminalFind.errText = ""
+	s.terminalFind.revision = 0
+	s.terminalFind.lastMatch = nil
+	s.terminalFind.cursor = herdr.PaneTextPoint{}
+}
+
+func (s *Shell) rebindTerminalFind(paneID, terminalID string) {
+	if !s.terminalFind.open || s.terminalFind.paneID == paneID {
+		return
+	}
+	s.terminalFind.paneID = paneID
+	s.terminalFind.terminalID = terminalID
+	s.terminalFind.revision = 0
+	s.terminalFind.lastMatch = nil
+	s.terminalFind.cursor = herdr.PaneTextPoint{}
+	s.terminalFind.total = 0
+	s.terminalFind.current = 0
+	s.terminalFind.searched = false
+	s.terminalFind.errText = ""
+	if strings.TrimSpace(s.terminalFind.query) != "" {
+		s.runTerminalFind("forward")
+	}
 }
 
 // terminalFindBar renders the floating find bar. Hidden surfaces never
@@ -40,8 +70,11 @@ func (s *Shell) terminalFindBar(c *ui.Context) {
 	ui.Row(c).FillWidth().Padding(sp.XS, sp.M).Gap(sp.S).AlignItems(ui.Center).
 		Background(designTokens(t.Dark).Panel).BorderWidth(0, 0, 1, 0).
 		BorderColor(designTokens(t.Dark).BorderSubtle).Children(func() {
-		field := searchField(c, &s.terminalFind.query).Grow(1).Label("Terminal find query")
+		field := searchField(c, &s.terminalFind.query).Grow(1).Label("Terminal find query").AutoFocus()
 		if field.Changed() {
+			s.terminalFind.revision = 0
+			s.terminalFind.lastMatch = nil
+			s.terminalFind.cursor = herdr.PaneTextPoint{}
 			s.runTerminalFind("forward")
 		}
 		count := terminalFindCountLabel(&s.terminalFind)
@@ -56,8 +89,7 @@ func (s *Shell) terminalFindBar(c *ui.Context) {
 			s.runTerminalFind("forward")
 		}
 		if regularButton(c, "Done").Clicked() {
-			s.terminalFind.open = false
-			s.terminalFind.errText = ""
+			s.closeTerminalFind()
 		}
 	})
 	if s.terminalFind.errText != "" {
@@ -94,11 +126,18 @@ func (s *Shell) runTerminalFind(direction string) {
 	session := s.activeInstance
 	paneID := s.terminalFind.paneID
 	query := s.terminalFind.query
+	revision := s.terminalFind.revision
+	cursor := s.terminalFind.cursor
+	var prev *herdr.PaneTextRange
+	if s.terminalFind.lastMatch != nil {
+		cp := *s.terminalFind.lastMatch
+		prev = &cp
+	}
 	go func() {
-		result, err := s.copySearchOnce(session, paneID, query, direction)
+		result, err := s.copySearchOnce(session, paneID, query, direction, revision, cursor, prev)
 		if err != nil && isPaneContentChanged(err) {
 			time.Sleep(700 * time.Millisecond)
-			result, err = s.copySearchOnce(session, paneID, query, direction)
+			result, err = s.copySearchOnce(session, paneID, query, direction, 0, herdr.PaneTextPoint{}, nil)
 		}
 		s.applyGuarded(s.terminalFind.gen.Load, gen, func() {
 			s.terminalFind.busy = false
@@ -116,26 +155,56 @@ func (s *Shell) runTerminalFind(direction string) {
 			if result == nil {
 				s.terminalFind.total = 0
 				s.terminalFind.current = 0
+				s.terminalFind.revision = 0
+				s.terminalFind.lastMatch = nil
 				return
 			}
+			s.terminalFind.revision = result.ContentRevision
 			s.terminalFind.total = int(result.Total)
 			if result.Current != nil {
 				s.terminalFind.current = int(*result.Current)
 			} else {
 				s.terminalFind.current = 0
 			}
+			if len(result.Matches) > 0 {
+				idx := s.terminalFind.current
+				if idx < 0 || idx >= len(result.Matches) {
+					idx = 0
+				}
+				m := result.Matches[idx]
+				s.terminalFind.lastMatch = &m
+				s.terminalFind.cursor = m.Start
+				if surface := s.terminals[s.terminalFind.terminalID]; surface != nil && surface.scrollMax > 0 {
+					// Scrollback rows increase downward from top; bring matched row into view.
+					if int(surface.scrollMax) >= int(m.Start.Row) {
+						offset := int(surface.scrollMax) - int(m.Start.Row)
+						if offset < 0 {
+							offset = 0
+						}
+						if uint64(offset) != surface.scrollOffset {
+							surface.scrollOffset = uint64(offset)
+							s.dispatchPaneScroll(paneID, offset)
+						}
+					}
+				}
+			} else {
+				s.terminalFind.lastMatch = nil
+			}
 		})
 	}()
 }
 
 // copySearchOnce performs one bounded CopySearch RPC.
-func (s *Shell) copySearchOnce(session, paneID, query, direction string) (*herdr.PaneCopySearchResult, error) {
+func (s *Shell) copySearchOnce(session, paneID, query, direction string, revision uint64, cursor herdr.PaneTextPoint, previous *herdr.PaneTextRange) (*herdr.PaneCopySearchResult, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), TerminalSearchTimeout)
 	defer cancel()
 	return s.runtime.CopySearch(ctx, session, herdr.PaneCopySearchParams{
-		PaneID:    paneID,
-		Query:     query,
-		Direction: direction,
+		PaneID:          paneID,
+		Query:           query,
+		Direction:       direction,
+		Cursor:          cursor,
+		ContentRevision: revision,
+		Previous:        previous,
 	})
 }
 
