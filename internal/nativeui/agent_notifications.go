@@ -54,13 +54,13 @@ func parseAgentNotificationID(id string) (agent.AgentKey, bool) {
 // stable ID/group identity. Headless builds (unit tests) must not call
 // it — MyGo's notification calls hop to the main thread and would block
 // forever without an app loop.
-func showAgentNotification(instanceID string, runtimeAgent herdr.Agent, notification *agent.AgentNotification) {
+func showAgentNotification(instanceID string, runtimeAgent herdr.Agent, notification *agent.AgentNotification, silent bool) {
 	obj := mygo.NewNotification(mygo.NotificationOptions{
 		ID:     agentNotificationID(instanceID, runtimeAgent.TerminalID),
 		Group:  agentNotificationGroup(instanceID),
 		Title:  notification.Title,
 		Body:   notification.Body,
-		Silent: true,
+		Silent: silent,
 	})
 	if obj != nil {
 		obj.Show()

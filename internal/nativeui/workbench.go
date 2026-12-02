@@ -246,7 +246,7 @@ func (s *Shell) notifyAgentTransition(runtimeAgent herdr.Agent, transition agent
 		s.remote.srv.NotifyAgent(notification.Title, notification.Body) // the user's webhook channels, when no phone is there
 	}
 	kind := islandReview
-	if transition == agent.TransitionNeedsAttention {
+	if transition == agent.TransitionNeedsAttention || transition == agent.TransitionFailed {
 		kind = islandAttention
 	}
 	s.islandNotify(islandAlert{
@@ -263,7 +263,8 @@ func (s *Shell) notifyAgentTransition(runtimeAgent herdr.Agent, transition agent
 	if !mygo.NotificationsSupported() || s.islandQuiets() {
 		return
 	}
-	showAgentNotification(s.activeInstance, runtimeAgent, notification)
+	silent := transition != agent.TransitionNeedsAttention && transition != agent.TransitionFailed
+	showAgentNotification(s.activeInstance, runtimeAgent, notification, silent)
 }
 
 // workbenchCards returns the reconciled cards in actionable-first order.

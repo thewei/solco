@@ -27,6 +27,8 @@ func NotificationFor(transition AgentTransition, agentTitle string) *AgentNotifi
 		body = "Finished — ready for review"
 	case TransitionNeedsAttention:
 		body = "Needs attention"
+	case TransitionFailed:
+		body = "Failed — needs attention"
 	case TransitionReady:
 		body = "Ready"
 	default:
@@ -41,7 +43,7 @@ func NotificationFor(transition AgentTransition, agentTitle string) *AgentNotifi
 // Test-adjacent contract: the exact transition set is preserved.
 func init() {
 	for _, transition := range []AgentTransition{
-		TransitionReadyForReview, TransitionNeedsAttention, TransitionReady,
+		TransitionReadyForReview, TransitionNeedsAttention, TransitionFailed, TransitionReady,
 	} {
 		if NotificationFor(transition, "X") == nil {
 			panic("agent: missing notification for " + string(transition))
@@ -49,7 +51,7 @@ func init() {
 	}
 	for _, transition := range []AgentTransition{
 		TransitionNone, TransitionFirstObservation, TransitionStartedWorking,
-		TransitionReviewCleared, TransitionFailed, TransitionInterrupted,
+		TransitionReviewCleared, TransitionInterrupted,
 	} {
 		if NotificationFor(transition, "X") != nil {
 			panic("agent: unexpected notification for " + string(transition))
