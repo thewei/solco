@@ -211,10 +211,24 @@ func splitTerminal(root jsonObject, target, axis string, newBlock jsonObject) bo
 		kids := objChildren(parent)
 		old := asObject(kids[idx])
 		share, isPx := sizeWeight(old)
-		if !isPx {
-			old["size"] = jsonObject{"weight": share / 2}
+		allEqual := !isPx
+		if allEqual {
+			for _, k := range kids {
+				w, px := sizeWeight(asObject(k))
+				if px || w != share {
+					allEqual = false
+					break
+				}
+			}
 		}
-		newBlock["size"] = jsonObject{"weight": share / 2}
+		if allEqual {
+			newBlock["size"] = jsonObject{"weight": share}
+		} else {
+			if !isPx {
+				old["size"] = jsonObject{"weight": share / 2}
+			}
+			newBlock["size"] = jsonObject{"weight": share / 2}
+		}
 		next := append([]any{}, kids[:idx+1]...)
 		next = append(next, newBlock)
 		parent["children"] = append(next, kids[idx+1:]...)
