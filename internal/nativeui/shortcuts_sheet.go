@@ -37,9 +37,16 @@ func (s *Shell) shortcutSections() (left, right []shortcutSection) {
 			accel("Hosts", accelHosts), accel("Automations", accelAutomations),
 		}},
 		{Title: "Tabs", Rows: []shortcutRow{
-			accel("New Tab", accelNewTab), accel("Close Tab", accelCloseTab), row("Select Tab", selectTab),
+			accel("New Tab", accelNewTab), accel("Close Pane / Tab", accelCloseTab), row("Select Tab", selectTab),
 			accel("Switch Agent", accelSwitchAgent), accel("Switch Agent Backwards", accelSwitchAgentBack),
 			accel("Next Waiting Agent", accelNextWaitingAgent),
+		}},
+		{Title: "Terminal", Rows: []shortcutRow{
+			row("Split Right", []string{"⌘", "D"}),
+			row("Split Down", []string{"⇧", "⌘", "D"}),
+			row("Zoom / Unzoom Pane", []string{"⇧", "⌘", "↩"}),
+			row("Focus Adjacent Pane", []string{"⌥", "⌘", "←→↑↓"}),
+			row("Find in Terminal", []string{"⌘", "F"}),
 		}},
 	}
 	right = []shortcutSection{

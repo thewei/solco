@@ -103,7 +103,7 @@ func (s *Shell) MenuBar(checkForUpdates *mygo.MenuItem) *mygo.Menu {
 func (s *Shell) tabMenu(do func(label, accelerator string, fn func()) *mygo.MenuItem) []*mygo.MenuItem {
 	items := []*mygo.MenuItem{
 		do("New Tab", accelNewTab, s.NewTabFromMenu),
-		do("Close Tab", accelCloseTab, s.CloseTabFromMenu),
+		do("Close Pane / Tab", accelCloseTab, s.CloseTabFromMenu),
 		mygo.Separator(),
 	}
 	for n := 1; n < lastTab; n++ {
