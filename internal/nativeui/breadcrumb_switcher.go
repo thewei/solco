@@ -281,7 +281,8 @@ func (s *Shell) crumbTabRows(c *ui.Context, projectID string) {
 				mark = brand
 			}
 		}
-		row := crumbItemRow(c, mark, label, opUnknown, tab.ID == s.selectedTabID)
+		dot := normalizeRuntimeStatus(s.liveAgentStatus(tab.AgentStatus, panes))
+		row := crumbItemRow(c, mark, label, dot, tab.ID == s.selectedTabID)
 		if row.Clicked() {
 			s.crumbOpen = [3]bool{}
 			s.selectTab(tab.ID)
@@ -303,7 +304,9 @@ func (s *Shell) crumbPaneRows(c *ui.Context, tabID string) {
 			}
 		}
 		dot := opUnknown
-		if isAgent {
+		if card, ok := s.agentCardForPane(pane.ID); ok {
+			dot = agentIndicatorState(card)
+		} else if isAgent {
 			if a := s.paneAgent(pane.ID); a != nil {
 				dot = normalizeRuntimeStatus(a.Status)
 			}
