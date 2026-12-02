@@ -11,11 +11,16 @@ import (
 // attach transport strips the daemon's forced mouse-tracking modes; see
 // mouseModeFilter.
 func (s *Shell) terminalPaneMenu(c *ui.Context, m *ui.Menu, surface *terminalSurface) {
-	s.paneOverflowItems(m, surface.paneID, surface.label)
-	m.Separator()
+	if m.Item("Copy").Chosen() {
+		if text := surface.term.Text(); text != "" {
+			s.copyToClipboard(text)
+		}
+	}
 	if m.Item("Paste").Chosen() {
 		if text := c.ReadClipboard(); text != "" {
 			surface.term.Paste(text)
 		}
 	}
+	m.Separator()
+	s.paneOverflowItems(m, surface.paneID, surface.label)
 }
