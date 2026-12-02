@@ -149,14 +149,19 @@ func (s *Shell) syncRouteVisibility() {
 			s.terminalIdleTimer.Stop()
 		}
 		instance := s.activeInstance
-		s.terminalIdleTimer = time.AfterFunc(30*time.Second, func() {
+		var timer *time.Timer
+		timer = time.AfterFunc(30*time.Second, func() {
 			s.applyOnWindow(func() {
+				if s.terminalIdleTimer != timer {
+					return
+				}
 				s.terminalIdleTimer = nil
 				if s.activeInstance == instance && s.router.Path() != routeWorkspace {
 					s.closeAllTerminals()
 				}
 			})
 		})
+		s.terminalIdleTimer = timer
 		return
 	}
 	if !wasWorkspace && nowWorkspace && s.activeInstance != "" {
