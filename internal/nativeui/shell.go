@@ -952,6 +952,12 @@ func (s *Shell) AttachWindow(win *mygo.Window) {
 	mygo.Theme.OnUpdated(func() {
 		s.applyOnWindow(func() {
 			s.publishChatBridge()
+			if s.settings.Terminal.ThemeName == "" &&
+				(s.settings.General.Appearance == "" || s.settings.General.Appearance == "system") &&
+				s.router.Path() == routeWorkspace && len(s.terminals) > 0 {
+				s.closeAllTerminals()
+				_ = s.syncTerminals(s.projection)
+			}
 		})
 	})
 	if s.launch != nil {
