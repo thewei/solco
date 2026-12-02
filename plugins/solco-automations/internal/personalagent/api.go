@@ -197,18 +197,6 @@ func (a *API) handle(args []string, body []byte) (any, error) {
 			return nil, err
 		}
 		return ok("backup", map[string]any{"path": dst}), nil
-	case "legacy-export":
-		// Explicit, read-only: copies the retired herdr-projects data aside; nothing is ever removed from it.
-		dst, rest := flagValue(rest, "--to")
-		src, _ := flagValue(rest, "--from")
-		if dst == "" {
-			dst = filepath.Join(WorkDirRoot(), "legacy-export")
-		}
-		if src == "" {
-			src = LegacyHome()
-		}
-		res, err := ExportLegacy(src, dst, time.Now())
-		return ok("export", res), err
 	case "archived":
 		list, err := a.Store.ListArchivedAssistants()
 		return ok("assistants", list), err
