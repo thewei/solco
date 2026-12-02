@@ -103,7 +103,7 @@ func (s *Shell) reconcileBlockedInteractions() {
 	}
 	for index := range s.projection.Agents {
 		agent := &s.projection.Agents[index]
-		if agent.Status != "blocked" || agent.PaneID == "" {
+		if agent.Status != "blocked" || agent.PaneID == "" || s.paneShellIdle[agent.PaneID] {
 			continue
 		}
 		if !s.shouldProbeBlockedPane(agent.PaneID) {
