@@ -116,7 +116,7 @@ func (s *Shell) onboardingStepHeader(c *ui.Context) {
 	case 1:
 		title, subtitle = "Choose your agents", "Enabled agents appear in the New Tab menu. Turning one on installs Solco's status hook for it, so live state shows in the sidebar and Chat. Everything stays changeable in Settings → Agents."
 	default:
-		title, subtitle = "Solco on your phone", "Pair an iPhone or Android phone over your own network to follow agents, watch a terminal, continue a session and check quotas. Nothing is shared until you pair one in Settings → Remote Access."
+		title, subtitle = "Solco on your phone", "Pair an iPhone or Android phone over your own network to follow agents, watch a terminal, continue a session and check quotas. Nothing is shared until you pair one in Settings → Remote."
 	}
 	ui.Text(c, title).FontSize(Typography().Heading).FontWeight(WeightSemibold)
 	ui.Text(c, subtitle).FontSize(Typography().BodySmall).TextColor(t.TextMuted).

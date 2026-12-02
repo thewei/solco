@@ -584,8 +584,9 @@ func (s *Shell) rdStatusCard(c *ui.Context, svc *remotedesktop.Service, remoteOn
 				svc.Disconnect(r.sessions[0].ID)
 			}
 		case !remoteOn:
-			if regularPrimaryButton(c, "Open Remote Access").Shrink(0).Clicked() {
-				s.router.Push(remoteSettingsPath)
+			if regularPrimaryButton(c, "Turn On Remote Access").Shrink(0).Clicked() {
+				on := true
+				s.setRemote(func(r *settings.RemoteAccessSettings) { r.Enabled = &on })
 			}
 		}
 	})

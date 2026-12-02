@@ -52,7 +52,8 @@ var settingsLabels = map[string][][2]string{
 		{"Advanced", "Connection Diagnostics"},
 		{"Remote Desktop", "Allow remote desktop"},
 		{"Permissions", "Screen Recording"}, {"Permissions", "Accessibility"},
-		{"Connection", "Ask before each connection"}, {"Connection", "Quality"},
+		{"Connection", "Ask before connecting"}, {"Connection", "Isolated stage"}, {"Connection", "Quality"},
+		{"Lock screen", "Mac login password"},
 	},
 	"/settings/providers": {
 		{"View", "Default Agent view"},
