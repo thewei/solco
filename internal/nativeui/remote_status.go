@@ -233,11 +233,8 @@ func (s *Shell) remoteAdvanced(c *ui.Context, srv *remotehost.Server, cfg remote
 	tokens := designTokens(t.Dark)
 	saved, _ := remotehost.ParseMode(s.settings.Remote.Mode)
 	lanOn := saved == remotehost.ModeLAN
-	tsOn := s.settings.Remote.TailscaleEnabled || saved == remotehost.ModeTailscale
+	tsOn := s.settings.Remote.TailscaleEnabled
 	tsAddr := strings.TrimSpace(s.settings.Remote.TailscaleAddress)
-	if tsAddr == "" && saved == remotehost.ModeTailscale {
-		tsAddr = strings.TrimSpace(s.settings.Remote.Address)
-	}
 	forced := false
 	if cfg.Tailcat && lanOn {
 		cands := s.remoteCandidates(remotehost.ModeLAN)
@@ -290,10 +287,6 @@ func (s *Shell) remoteAdvanced(c *ui.Context, srv *remotehost.Server, cfg remote
 	if tsOn {
 		rows = append(rows, row("Tailscale Address", "The Tailscale interface address Solco listens on.", func() {
 			s.remoteAddressPickerFor(c, remotehost.ModeTailscale, tsAddr, "Tailscale Address", func(r *settings.RemoteAccessSettings, addr string) {
-				if curMode, _ := remotehost.ParseMode(r.Mode); curMode == remotehost.ModeTailscale {
-					r.Mode = string(remotehost.ModeOff)
-					r.Address = ""
-				}
 				r.TailscaleEnabled = true
 				r.TailscaleAddress = addr
 			})
@@ -348,14 +341,6 @@ func (s *Shell) remoteAdvanced(c *ui.Context, srv *remotehost.Server, cfg remote
 // setLANFallback turns the local-network listener on or off without disturbing Tailscale.
 func (s *Shell) setLANFallback(on bool) {
 	s.setRemote(func(r *settings.RemoteAccessSettings) {
-		if cur, _ := remotehost.ParseMode(r.Mode); cur == remotehost.ModeTailscale {
-			// Migrate a legacy ModeTailscale choice before switching Mode to lan/off.
-			r.TailscaleEnabled = true
-			if strings.TrimSpace(r.TailscaleAddress) == "" {
-				r.TailscaleAddress = r.Address
-			}
-			r.Address = ""
-		}
 		if !on {
 			r.Mode = string(remotehost.ModeOff)
 			return
@@ -368,13 +353,6 @@ func (s *Shell) setLANFallback(on bool) {
 // setTailscaleFallback turns the Tailscale listener on or off independently of LAN.
 func (s *Shell) setTailscaleFallback(on bool) {
 	s.setRemote(func(r *settings.RemoteAccessSettings) {
-		if cur, _ := remotehost.ParseMode(r.Mode); cur == remotehost.ModeTailscale {
-			r.Mode = string(remotehost.ModeOff)
-			if strings.TrimSpace(r.TailscaleAddress) == "" {
-				r.TailscaleAddress = r.Address
-			}
-			r.Address = ""
-		}
 		r.TailscaleEnabled = on
 		if on {
 			r.TailscaleAddress = s.pickRemoteAddress(remotehost.ModeTailscale, r.TailscaleAddress)

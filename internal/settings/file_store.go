@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 const FileName = "settings.json"
@@ -42,6 +43,14 @@ func (s *FileStore) Load(ctx context.Context) (Settings, error) {
 	}
 	if value.SchemaVersion > CurrentSchemaVersion {
 		return Default(), fmt.Errorf("settings schema %d is newer than supported %d", value.SchemaVersion, CurrentSchemaVersion)
+	}
+	if strings.EqualFold(strings.TrimSpace(value.Remote.Mode), "tailscale") {
+		value.Remote.TailscaleEnabled = true
+		if strings.TrimSpace(value.Remote.TailscaleAddress) == "" {
+			value.Remote.TailscaleAddress = value.Remote.Address
+		}
+		value.Remote.Mode = "off"
+		value.Remote.Address = ""
 	}
 	return value, nil
 }
