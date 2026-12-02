@@ -816,7 +816,8 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
         requestAnimationFrame(() => el.setSelectionRange(0, 0));
         return;
       }
-      if (event.key === "ArrowDown" && recall !== null && el.selectionStart === el.value.length) {
+      const onLastLine = !el.value.slice(el.selectionEnd).includes("\n");
+      if (event.key === "ArrowDown" && recall !== null && (onLastLine || el.selectionStart === 0)) {
         event.preventDefault();
         if (recall === 0) {
           recallRef.current = null;
@@ -824,6 +825,7 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
         } else {
           recallRef.current = recall - 1;
           setDraft(sent[recall - 1]);
+          requestAnimationFrame(() => el.setSelectionRange(0, 0));
         }
         return;
       }
