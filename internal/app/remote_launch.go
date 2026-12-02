@@ -54,6 +54,8 @@ func launchStatus(code SessionErrorCode) int {
 	switch code {
 	case SessionPathUnavailable:
 		return http.StatusBadRequest
+	case SessionAgentDisabled:
+		return http.StatusForbidden
 	case SessionConflict:
 		return http.StatusConflict
 	case SessionUncertain:

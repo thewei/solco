@@ -51,7 +51,7 @@ type LaunchIntent struct {
 func AgentStartupArgs(agent history.AgentID, mode LaunchMode, permission Permission) []string {
 	switch agent {
 	case history.AgentClaudeCode:
-		baseMode := ""
+		baseMode := "default"
 		switch {
 		case mode == LaunchModePlan:
 			baseMode = "plan"
