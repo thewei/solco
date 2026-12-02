@@ -434,7 +434,11 @@ func (s *Shell) settingsRemoteDesktop(c *ui.Context) {
 	cfg := s.settings.RemoteDesktop
 	remoteOn := remoteConfigFrom(s.settings.Remote).Enabled()
 
-	settingsGroup(c, "Phone control", row("Allow remote desktop", "Your paired phones can ask to see and control this Mac. Off until you turn it on.", func() {
+	desc := "Your paired phones can ask to see and control this Mac. Off until you turn it on."
+	if !remoteOn && !cfg.Enabled {
+		desc = "Turn on Remote Access above first so paired phones can reach this Mac."
+	}
+	settingsGroup(c, "Remote Desktop", row("Allow remote desktop", desc, func() {
 		if on, changed := settingSwitch(c, "Allow remote desktop", cfg.Enabled); changed {
 			s.setRemoteDesktop(func(v *settings.RemoteDesktopSettings) { v.Enabled = on })
 		}

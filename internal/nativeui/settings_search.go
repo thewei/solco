@@ -48,9 +48,7 @@ var settingsLabels = map[string][][2]string{
 		{"Advanced", "Alma Relay"}, {"Advanced", "Relay Address"}, {"Advanced", "Registration Key"},
 		{"Advanced", "WebRTC P2P"}, {"Advanced", "ICE Servers"}, {"Advanced", "TURN Username"}, {"Advanced", "TURN Credential"},
 		{"Advanced", "Connection Diagnostics"},
-	},
-	"/settings/remote-desktop": {
-		{"Phone control", "Allow remote desktop"},
+		{"Remote Desktop", "Allow remote desktop"},
 		{"Permissions", "Screen Recording"}, {"Permissions", "Accessibility"},
 		{"Connection", "Ask before each connection"}, {"Connection", "Quality"},
 	},

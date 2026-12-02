@@ -38,6 +38,7 @@ func (s *Shell) settingsRemote(c *ui.Context) {
 	}
 	s.remotePairedPhones(c, srv, on)
 	s.remoteAdvanced(c, srv, cfg)
+	s.settingsRemoteDesktop(c)
 	if sum.Busy || s.remote.pairOpen || (on && srv != nil) {
 		s.remoteTick() // the card follows the tunnel and the phones; one redraw a second, only while this page is on screen
 	}

@@ -60,8 +60,7 @@ var settingsSections = []settingsSection{
 	{"/settings/git", "Git", iconBranch, TileOrange},
 	{usageSettingsPath, "Quota", iconQuota, TileTeal},
 	{"/settings/notifications", "Notifications", iconChat, TileBlue},
-	{remoteSettingsPath, "Remote Access", iconGlobe, TileIndigo},
-	{remoteDesktopSettingsPath, "Remote Desktop", iconDesktop, TileIndigo},
+	{remoteSettingsPath, "Remote", iconGlobe, TileIndigo},
 	{"/settings/diagnostics", "Diagnostics", iconInfo, TileBlue},
 	{"/settings/about", "About", iconAbout, TileGray},
 }
@@ -134,12 +133,12 @@ func (s *Shell) settingsLayout(c *ui.Context, r *ui.Route) {
 			case r.Match("/notifications"):
 				r.Title("Settings · Notifications")
 				settingsPage(c, func() { s.settingsNotifications(c) })
-			case r.Match("/remote"):
-				r.Title("Settings · Remote Access")
+			case r.Match("/remote"), r.Match("/remote-desktop"):
+				if s.router.Path() == remoteDesktopSettingsPath {
+					s.router.Replace(remoteSettingsPath)
+				}
+				r.Title("Settings · Remote")
 				settingsPage(c, func() { s.settingsRemote(c) })
-			case r.Match("/remote-desktop"):
-				r.Title("Settings · Remote Desktop")
-				settingsPage(c, func() { s.settingsRemoteDesktop(c) })
 			case r.Match("/diagnostics"):
 				r.Title("Settings · Diagnostics")
 				settingsPage(c, func() { s.settingsDiagnostics(c) })
