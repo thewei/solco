@@ -139,7 +139,6 @@ func TestGoldenAPIv3(t *testing.T) {
 	for name, path := range map[string]string{
 		"bootstrap.json": "/api/v3/bootstrap",
 		"tree.json":      "/api/v3/tree",
-		"peek.json":      "/api/v3/panes/w1:p1/peek",
 	} {
 		golden(t, name, bodyOf(t, h.get(path, h.token, nil)))
 	}

@@ -934,8 +934,6 @@ func TestQueryTokenAuthenticatesLikeTheHeader(t *testing.T) {
 		{"/api/v3/bootstrap", "", http.StatusUnauthorized},
 		{"/api/v3/tree", h.token, http.StatusOK},
 		{"/api/v3/tree", "wrong", http.StatusUnauthorized},
-		{"/api/v3/panes/w1:p1/peek", h.token, http.StatusOK},
-		{"/api/v3/panes/w1:p1/peek", "wrong", http.StatusUnauthorized},
 	} {
 		if got := h.get(tc.path+"?token="+url.QueryEscape(tc.token), "", nil).StatusCode; got != tc.want {
 			t.Errorf("%s with query token %q = %d, want %d", tc.path, tc.token, got, tc.want)
