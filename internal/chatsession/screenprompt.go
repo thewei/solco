@@ -2,6 +2,7 @@ package chatsession
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/thewei/solco/internal/conversation"
@@ -71,7 +72,9 @@ func DetectScreenPrompt(screen string) (conversation.InteractionKind, string, []
 // cannot misfire on ordinary lists.
 func parseOptionRun(lines []string, from int) (conversation.InteractionKind, string, []string, bool) {
 	options := make([]string, 0, 4)
-	var candidates []string
+	lastOptIdx := -1
+	lastOptNum := 0
+	topOptIdx := -1
 	for i := from; i >= 0 && i > from-40; i-- {
 		line := lines[i]
 		trimmed := strings.TrimSpace(line)
@@ -79,21 +82,34 @@ func parseOptionRun(lines []string, from int) (conversation.InteractionKind, str
 			continue
 		}
 		if match := optionLine.FindStringSubmatch(line); match != nil {
+			num, err := strconv.Atoi(match[1])
+			if err != nil {
+				continue
+			}
+			if lastOptIdx != -1 && (lastOptIdx-i-1 > 4 || num >= lastOptNum) {
+				break
+			}
 			options = append([]string{strings.TrimSpace(match[2])}, options...)
+			lastOptIdx = i
+			lastOptNum = num
+			topOptIdx = i
 			continue
 		}
-		if trimmed == "" {
-			continue
+		if lastOptIdx != -1 && lastOptIdx-i-1 > 4 {
+			break
 		}
-		candidates = append(candidates, trimmed)
 	}
-	if len(options) < 2 {
+	if len(options) < 2 || topOptIdx <= 0 {
 		return "", "", nil, false
 	}
 	prompt := ""
-	for _, candidate := range candidates {
-		if questionSuffix.MatchString(candidate) || strings.HasPrefix(candidate, "Do you want") {
-			prompt = candidate
+	for i := topOptIdx - 1; i >= 0 && i > from-40; i-- {
+		trimmed := strings.TrimSpace(lines[i])
+		if trimmed == "" || dividerLine.MatchString(trimmed) {
+			continue
+		}
+		if questionSuffix.MatchString(trimmed) || strings.HasPrefix(trimmed, "Do you want") {
+			prompt = trimmed
 			break
 		}
 	}
