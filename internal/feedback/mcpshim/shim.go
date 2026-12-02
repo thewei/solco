@@ -418,7 +418,7 @@ func Run(ctx context.Context, dir, version string, notifier feedback.Notifier) e
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go func() {
-		_ = feedback.Run(ctx, feedback.Options{Dir: dir, Version: version, Notifier: notifier, ImportLegacy: feedback.LegacyDecisionsPath()})
+		_ = feedback.Run(ctx, feedback.Options{Dir: dir, Version: version, Notifier: notifier})
 	}()
 	return NewServer(feedback.NewClient(dir), version).Run(ctx, &mcp.StdioTransport{})
 }

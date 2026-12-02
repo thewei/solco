@@ -8,8 +8,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"sort"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -196,42 +194,6 @@ func TestRunOwnsOnceAndStandbyTakesOver(t *testing.T) {
 	}
 }
 
-func TestLegacyImport(t *testing.T) {
-	dir := t.TempDir()
-	file := filepath.Join(dir, "decisions.jsonl")
-	lines := []string{
-		`{"ts":1000000,"sessionId":"s1","status":"answered","projectRoot":"/tmp/imp","callerInfo":"Cursor Agent - one","createdAt":900000,"decisions":[{"q":"Scope?","type":"single","selected":["all"]}]}`,
-		`{"ts":1500000,"sessionId":"s2","status":"answered","projectRoot":"/tmp/imp","callerInfo":"Cursor Agent - two","createdAt":1200000,"decisions":[{"q":"Branch?","type":"text","selected":[],"custom":"main"}]}`,
-		`{"ts":9000000,"sessionId":"s3","status":"expired","reason":"timeout","projectRoot":"/tmp/imp","callerInfo":"Cursor Agent - three","createdAt":8000000,"decisions":[{"q":"Later?","type":"single","selected":[]}]}`,
-		`not json`,
-	}
-	_ = os.WriteFile(file, []byte(strings.Join(lines, "\n")+"\n"), 0o600)
-	s := NewMemory()
-	n, err := s.ImportDecisions(dir, file)
-	if err != nil || n != 3 {
-		t.Fatalf("imported %d %v", n, err)
-	}
-	rows := s.Threads(Filter{})
-	if len(rows) != 2 {
-		t.Fatalf("two threads expected (a 2 h gap splits them): %+v", rows)
-	}
-	if again, _ := s.ImportDecisions(dir, file); again != 0 {
-		t.Fatal("import runs once")
-	}
-	if got := s.Recall("/tmp/imp", "main", 5); len(got) != 1 || got[0].Pairs[0].Answer != "main" {
-		t.Fatalf("recall from imported: %+v", got)
-	}
-	var tr Thread
-	for _, r := range rows {
-		if r.AskCount == 1 {
-			tr, _ = s.Thread(r.ID)
-		}
-	}
-	if tr.Asks[0].State != StateEnded {
-		t.Fatalf("imported unanswered asks are history, not answerable: %+v", tr.Asks[0])
-	}
-}
-
 func writeEndpoint(t *testing.T, dir, addr string) {
 	t.Helper()
 	b, _ := json.Marshal(endpointFile{Addr: addr, PID: 1})
@@ -250,27 +212,6 @@ func waitFor(t *testing.T, ok func() bool) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatal("condition not reached in time")
-}
-
-// TestLegacyImportRealFile replays the developer's own history when asked: SOLCO_FEEDBACK_REAL=1 go test -run RealFile -v
-func TestLegacyImportRealFile(t *testing.T) {
-	if os.Getenv("SOLCO_FEEDBACK_REAL") == "" {
-		t.Skip("set SOLCO_FEEDBACK_REAL=1 to replay ~/.config/interactive-feedback-mcp/decisions.jsonl")
-	}
-	s := NewMemory()
-	n, err := s.ImportDecisions(t.TempDir(), LegacyDecisionsPath())
-	if err != nil {
-		t.Fatal(err)
-	}
-	rows := s.Threads(Filter{})
-	projects := map[string]bool{}
-	asks := make([]int, 0, len(rows))
-	for _, r := range rows {
-		projects[r.Project] = true
-		asks = append(asks, r.AskCount)
-	}
-	sort.Ints(asks)
-	t.Logf("records=%d threads=%d projects=%d median=%d", n, len(rows), len(projects), asks[len(asks)/2])
 }
 
 func TestBrokerManagesThreadsThroughClient(t *testing.T) {

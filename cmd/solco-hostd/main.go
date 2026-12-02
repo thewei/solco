@@ -74,8 +74,7 @@ func run(dataDir string) error {
 	log.Info("solco-hostd started", "version", version)
 	fdir := feedback.Dir(dataDir)
 	go func() {
-		_ = feedback.Run(ctx, feedback.Options{Dir: fdir, Version: version, Notifier: feedback.DefaultNotifier(fdir),
-			ImportLegacy: feedback.LegacyDecisionsPath(), Log: log})
+		_ = feedback.Run(ctx, feedback.Options{Dir: fdir, Version: version, Notifier: feedback.DefaultNotifier(fdir), Log: log})
 	}()
 	return hostd.Run(ctx, hostd.Options{
 		Dir: hostd.RemoteDir(dataDir),

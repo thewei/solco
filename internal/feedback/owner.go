@@ -59,12 +59,11 @@ func EnsureToken(dir string) (string, error) {
 
 // Options configure Run.
 type Options struct {
-	Dir          string
-	Version      string
-	Notifier     Notifier
-	Retry        time.Duration // standby poll; default 3 s
-	ImportLegacy string        // path of the old decisions.jsonl to replay once; "" = skip
-	Log          *slog.Logger
+	Dir      string
+	Version  string
+	Notifier Notifier
+	Retry    time.Duration // standby poll; default 3 s
+	Log      *slog.Logger
 }
 
 type endpointFile struct {
@@ -111,13 +110,6 @@ func serve(ctx context.Context, o Options, log *slog.Logger) error {
 	store, err := Open(o.Dir)
 	if err != nil {
 		return err
-	}
-	if o.ImportLegacy != "" {
-		if n, err := store.ImportDecisions(o.Dir, o.ImportLegacy); err != nil {
-			log.Warn("feedback legacy import failed", "error", err)
-		} else if n > 0 {
-			log.Info("feedback legacy history imported", "records", n)
-		}
 	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

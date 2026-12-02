@@ -147,8 +147,7 @@ func main() {
 	feedbackCtx, stopFeedback := context.WithCancel(context.Background())
 	defer stopFeedback()
 	go func() {
-		_ = feedback.Run(feedbackCtx, feedback.Options{Dir: feedbackDir, Version: "solco-app", Notifier: feedback.DefaultNotifier(feedbackDir),
-			ImportLegacy: feedback.LegacyDecisionsPath()})
+		_ = feedback.Run(feedbackCtx, feedback.Options{Dir: feedbackDir, Version: "solco-app", Notifier: feedback.DefaultNotifier(feedbackDir)})
 	}()
 
 	var raiseMain func()
