@@ -1789,10 +1789,6 @@ export const assistants = {
   ensureChat(requestID: string, id: string, agentKind: string): Promise<CoordinatorChat> {
     return call("assistants.EnsureChat", requestID, id, agentKind);
   },
-  /** GoalAction runs approve | pause | resume | cancel | complete on a Goal. */
-  goalAction(requestID: string, action: string, id: string, revision: number, evidence: string): Promise<void> {
-    return call("assistants.GoalAction", requestID, action, id, revision, evidence);
-  },
   /** GrantMCP allows or withdraws one server for the Assistant (next start). */
   grantMCP(requestID: string, id: string, serverID: string, granted: boolean): Promise<void> {
     return call("assistants.GrantMCP", requestID, id, serverID, granted);

@@ -622,14 +622,6 @@ func (b *AssistantsBridge) SetAssistantEnabled(ctx context.Context, requestID, i
 	})
 }
 
-// GoalAction runs approve | pause | resume | cancel | complete on a Goal.
-func (b *AssistantsBridge) GoalAction(ctx context.Context, requestID, action, id string, revision int, evidence string) error {
-	return b.write(ctx, func(ctx context.Context, c *personalagent.Client) error {
-		_, err := c.GoalAction(ctx, requestID, action, id, revision, evidence)
-		return err
-	})
-}
-
 // RoutineAction withdraws a draft routine or pauses/resumes an enabled one
 // (action cancel | pause | resume). Enabling is the approval card's answer.
 func (b *AssistantsBridge) RoutineAction(ctx context.Context, requestID, action, name string) error {
