@@ -66,7 +66,6 @@ var settingsLabels = map[string][][2]string{
 	},
 	"/settings/diagnostics": {
 		{"About", "Solco"}, {"About", "System"}, {"About", "Herdr"}, {"About", "Session"}, {"About", "Log file"},
-		{"Compatibility", "Rich chat view"},
 		{"", "Copy Diagnostics"}, {"Logs", "Logs"},
 	},
 	"/settings/about": {

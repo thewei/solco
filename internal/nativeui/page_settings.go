@@ -457,20 +457,6 @@ func (s *Shell) settingsDiagnostics(c *ui.Context) {
 		}),
 	)
 
-	settingsGroup(c, "Compatibility",
-		row("Rich chat view", "Turn off to use the classic chat view.", func() {
-			if useWeb, changed := settingSwitch(c, "Rich chat view", s.settings.General.WebViewChat); changed {
-				if useWeb {
-					s.chatWebviewBroken = false // re-arm a latched creation failure
-				}
-				s.applySettings(func(v *settings.Settings) error {
-					v.General.WebViewChat = useWeb
-					return nil
-				})
-			}
-		}),
-	)
-
 	ui.Row(c).Gap(sp.M).AlignItems(ui.Center).Children(func() {
 		if regularButton(c, "Copy Diagnostics").Clicked() {
 			logs, _ := diagnostics.ReadRecentLogs(500)

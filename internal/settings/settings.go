@@ -288,13 +288,6 @@ type GeneralSettings struct {
 	// persisted (no omitempty) so an omitted key reads as the default and an
 	// explicit on survives, like WebViewChat.
 	ChatOutline bool `json:"chat_outline"`
-	// WebViewChat renders the /workspace Chat surface in the official MyGo
-	// ui.WebView over the presentation-only chat bridge (N19, product
-	// decision 2026-10-11). Off keeps the Native chat surface; the native
-	// implementation retires only at WebView acceptance parity. Always
-	// persisted (no omitempty): the default is true, so an omitted key
-	// could never represent an explicit off.
-	WebViewChat bool `json:"webview_chat"`
 	// TabsPlacement says where a Workspace's Tabs live: "" or "titlebar" (the
 	// default — a browser-style Tab bar takes the breadcrumb's place and the
 	// sidebar tree lists only Workspaces) or "sidebar" (the tree lists Tabs
@@ -477,7 +470,6 @@ func Default() Settings {
 			Density:       "default",
 			HighContrast:  false,
 			ChatOutline:   false,
-			WebViewChat:   true,
 			Opacity:       1.0,
 		},
 		Voice: VoiceSettings{

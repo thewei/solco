@@ -74,66 +74,10 @@ func (s *Shell) chatTimelineRow(c *ui.Context, turn conversation.TimelineTurn, t
 	})
 }
 
-// chatComposerRow renders the prompt dock: the outcome banner, then the
-// raised shared dock (dockPanel) with Send/Queue controls on a row of its
-// own underneath, the Cursor-3 composer anatomy.
-func (s *Shell) chatComposerRow(c *ui.Context) {
-	t := c.Theme()
-	sp := Spacing()
-	ui.Column(c).Padding(sp.M, sp.XL, sp.L).Gap(sp.S).Children(func() {
-		// Outcome line (F65): delivery failures, queue refusals and the
-		// "do not resend" warning were written but never rendered.
-		if s.chatOutcome != "" {
-			ui.Row(c).FillWidth().Padding(sp.S, sp.M).Background(t.Danger.Alpha(0.12)).
-				Radius(Radius().Control).Children(func() {
-				ui.Text(c, s.chatOutcome).FontSize(Typography().Caption).TextColor(t.Danger).Grow(1)
-			})
-		}
-		dockPanel(c, func() {
-			// The prompt input itself (F71): chatDraft was read by
-			// sendChatPrompt and cleared after send, but no element ever
-			// bound it — the composer had no field to type into.
-			field := textArea(c, &s.chatDraft).Grow(1).Height(56).
-				Placeholder("Follow up on this conversation…").Label("Chat prompt")
-			if !s.sidePanelOverlayUp() && !s.workbench.switcherOpen {
-				field.AutoFocus()
-			}
-			s.chatComposing = field.Composing()
-			// Enter sends (chat convention) but only when the live
-			// disposition is SentNow; multiline TextArea otherwise keeps
-			// Enter as a newline, and queued/terminal-needed states stay
-			// on the explicit buttons (2026-10-06 F82).
-			if field.Shortcut(0, ui.KeyEnter) && s.chatDispositionNow() == conversation.DispositionSentNow {
-				s.sendChatPrompt()
-			}
-			ui.Row(c).FillWidth().Gap(sp.M).AlignItems(ui.Center).Children(func() {
-				if items := s.chatQueuedItems(); len(items) > 0 {
-					ui.Text(c, fmt.Sprintf("Queued after turn · %d", len(items))).FontSize(Typography().Caption).TextColor(c.Theme().TextMuted).Grow(1)
-					if regularButton(c, "Cancel").Clicked() {
-						s.cancelChatFollowUp()
-					}
-					return
-				}
-				ui.Box(c).Grow(1)
-				// Empty drafts render disabled: sendChatPrompt would
-				// no-op, and a live Send on an empty box reads as broken
-				// (2026-10-06 F100). While an input method is composing,
-				// Send stays disabled too: a click would commit a
-				// half-typed composition as the prompt.
-				live := s.chatDispositionNow() == conversation.DispositionSentNow
-				if regularPrimaryButton(c, "Send").Disabled(!live || strings.TrimSpace(s.chatDraft) == "" || field.Composing()).Clicked() {
-					s.sendChatPrompt()
-				}
-			})
-		})
-	})
-}
-
 // workspaceChatSurface renders the Chat view as a first-class WorkspacePrimarySurface
 // directly inside the /workspace center canvas.
 func (s *Shell) workspaceChatSurface(c *ui.Context) {
 	t := c.Theme()
-	sp := Spacing()
 	if s.chatLaunchHeld() {
 		// A New Pane → Agent launch holds the surface (chat_launch.go): the
 		// unified header stays, the body is the launching/failed card, and
@@ -152,8 +96,8 @@ func (s *Shell) workspaceChatSurface(c *ui.Context) {
 
 	ui.Column(c).Grow(1).MinWidth(0).Background(designTokens(t.Dark).Content).Children(func() {
 		// Unified card header (N19 #3/#8): the same anatomy as the terminal
-		// pane card — Agent mark, name, live status dot, chat disposition,
-		// and the single Terminal⇄Chat toggle. Double-click zooms (#6).
+		// pane card — Agent mark, name, live status dot, and the single
+		// Terminal⇄Chat toggle. Double-click zooms (#6).
 		s.chatSurfaceHeader(c, gorexColorsOf(t.Dark))
 
 		// The selected Agent may disappear while Chat is visible. Do not
@@ -173,10 +117,6 @@ func (s *Shell) workspaceChatSurface(c *ui.Context) {
 				})
 			return
 		}
-		// N19 Phase 2: with the WebView chat enabled the body is the embedded
-		// page over the presentation-only bridge, including its loading and
-		// waiting states (SessionState); the header band and rebind logic
-		// stay native, and the native banners below are the no-WebView fallback.
 		if s.chatWebviewBody(c) {
 			return
 		}
@@ -193,56 +133,13 @@ func (s *Shell) workspaceChatSurface(c *ui.Context) {
 				})
 			return
 		}
-
-		ui.Scroll(c).Grow(1).Children(func() {
-			ui.Column(c).FillWidth().Padding(sp.M, sp.XL).Gap(sp.S).Children(func() {
-				for i, turn := range s.chatTurns {
-					s.chatTimelineRow(c, turn, i)
+		workspaceEmptyBanner(c, iconChat, "Chat view unavailable",
+			"The embedded chat view could not be initialized. Use the terminal to continue.", func() {
+				if compactPrimaryButton(c, "Open Terminal").Clicked() {
+					s.showSurface(WorkspaceSurfaceTerminal)
 				}
 			})
-		})
-		s.chatComposerRow(c)
 	})
-}
-
-// chatPage is the /chat Native Conversation surface (0.6 §20): bounded
-// timeline, composer, queued follow-up indicator. It binds to one
-// conversation id at a time; live decoding is the 0.6 live-source lane.
-func (s *Shell) chatPage(c *ui.Context) {
-	sp := Spacing()
-	ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-		if s.chatConversationID == "" {
-			emptyState(c, "No conversation", "Open one from Sessions or an agent.")
-			return
-		}
-		if s.chatLoading {
-			loadingState(c, "Loading conversation…")
-			return
-		}
-		ui.Row(c).Padding(pageTopInset(), sp.XL, sp.S).Gap(sp.M).AlignItems(ui.Center).Children(func() {
-			summary := s.chatDispositionSummary()
-			statusPill(c, summary, dispositionTone(s.chatDispositionNow()))
-		})
-		// N19 Phase 2: with the WebView chat enabled the body is the
-		// embedded page over the presentation-only bridge; the header band,
-		// rebind logic and empty/loading states above stay native.
-		if s.chatWebviewBody(c) {
-			return
-		}
-		ui.Scroll(c).Grow(1).Children(func() {
-			ui.Column(c).FillWidth().Padding(sp.M, sp.XL).Gap(sp.S).Children(func() {
-				for i, turn := range s.chatTurns {
-					s.chatTimelineRow(c, turn, i)
-				}
-			})
-		})
-		s.chatComposerRow(c)
-	})
-}
-
-// sendChatPrompt is the native composer's send action over its bound draft.
-func (s *Shell) sendChatPrompt() {
-	s.sendChatText(s.chatDraft)
 }
 
 // chatPromptTimeout bounds PromptLiveAgent RPCs so a stalled remote SSH

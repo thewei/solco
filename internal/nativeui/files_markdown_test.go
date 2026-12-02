@@ -505,8 +505,8 @@ func TestSettingsOffersNoRichFilePreviewSwitch(t *testing.T) {
 	s.router.Replace("/settings/diagnostics")
 	tester := ui.NewTester(s.View, 1200, 800)
 	tester.Frame()
-	if !tester.HasText("Rich chat view") {
-		t.Fatalf("the Compatibility group did not render; texts=%q", tester.Texts())
+	if tester.HasText("Rich chat view") {
+		t.Errorf("Settings still offers the retired Rich chat view switch; texts=%q", tester.Texts())
 	}
 	if tester.HasText("Rich file preview") {
 		t.Errorf("Settings still offers the retired switch; texts=%q", tester.Texts())

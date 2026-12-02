@@ -120,7 +120,6 @@ func TestPagesDrawNoHeaderOfTheirOwn(t *testing.T) {
 	hosts.hosts.loaded = true
 	sessions := newMultiAgentHistoryShell(t)
 	settings := NewShell()
-	chat := NewShell()
 	for _, tc := range []struct {
 		name  string
 		title string
@@ -132,7 +131,6 @@ func TestPagesDrawNoHeaderOfTheirOwn(t *testing.T) {
 		{"hosts", "Hosts", hosts.hostsPage, true},
 		{"sessions", "Sessions", sessions.historyPage, true},
 		{"settings", "General", func(c *ui.Context) { settingsPage(c, func() { settings.settingsGeneral(c) }) }, false},
-		{"chat", "Chat", chat.chatPage, false},
 	} {
 		tester := ui.NewTester(tc.page, 900, 700)
 		settleFrames(tester, 2)

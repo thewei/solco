@@ -5,24 +5,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
-
 	"github.com/thewei/solco/internal/agent"
 	"github.com/thewei/solco/internal/conversation"
 	"github.com/thewei/solco/internal/herdr"
 )
 
-// TestChatUnboundShowsEmptyState pins the pre-bind surface.
-func TestChatUnboundShowsEmptyState(t *testing.T) {
-	shell := NewShell()
-	tester := ui.NewTester(shell.chatPage, 1200, 800)
-	if !tester.HasText("No conversation") {
-		t.Fatalf("missing empty state; texts=%q", tester.Texts())
-	}
-}
-
 // TestChatBindFillsTurnsFromHistory pins the full bind path over the Codex
-// rollout fixture: bounded window → items → derived turns render.
+// rollout fixture: bounded window → items → derived turns.
 func TestChatBindFillsTurnsFromHistory(t *testing.T) {
 	shell, _, _ := newHistoryTestShell(t)
 
@@ -34,7 +23,7 @@ func TestChatBindFillsTurnsFromHistory(t *testing.T) {
 		t.Fatalf("turns not filled: %+v", shell.chatTurns)
 	}
 	// Fixture: user "Build history", assistant host with the shell tool, "Implemented.".
-	foundUser, foundNarration := false, false
+	foundUser, foundNarration, foundTools := false, false, false
 	for _, turn := range shell.chatTurns {
 		if turn.UserRow && strings.Contains(turn.Text, "Build history") {
 			foundUser = true
@@ -42,25 +31,12 @@ func TestChatBindFillsTurnsFromHistory(t *testing.T) {
 		if strings.Contains(turn.Narration, "Implemented.") {
 			foundNarration = true
 		}
-	}
-	if !foundUser || !foundNarration {
-		t.Fatalf("turns = %+v", shell.chatTurns)
-	}
-
-	tester := ui.NewTester(shell.chatPage, 1200, 800)
-	tester.Frame()
-	for _, want := range []string{"USER", "ASSISTANT", "Implemented.", "Tool activity"} {
-		if !tester.HasText(want) {
-			t.Fatalf("chat page missing %q; texts=%q", want, tester.Texts())
+		if len(turn.ToolRuns) > 0 {
+			foundTools = true
 		}
 	}
-	// Tool details live inside the collapsed tool-activity disclosure.
-	if err := tester.Click("Tool activity"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Frame()
-	if !tester.HasText("cargo test") {
-		t.Fatal("expanding tool activity did not reveal the input preview")
+	if !foundUser || !foundNarration || !foundTools {
+		t.Fatalf("turns = %+v", shell.chatTurns)
 	}
 }
 
@@ -135,55 +111,6 @@ func TestOpenChatWithoutBindableSourceDegradesToTerminal(t *testing.T) {
 	}
 	if !strings.Contains(s.status, "No chat source") {
 		t.Fatalf("status = %q, want the degrade hint", s.status)
-	}
-}
-
-// TestChatOutcomeRenders pins F65 (2026-10-06): chat outcome messages —
-// delivery failures, queue refusals, the "do not resend" warning — were
-// written in eight places but never rendered; the composer must show them.
-func TestChatOutcomeRenders(t *testing.T) {
-	s := NewShell()
-	s.loading = false
-	s.chatConversationID = "live:codex:term-1"
-	s.chatOutcome = "Prompt delivery uncertain — do not resend; check the agent."
-	tester := ui.NewTester(s.chatPage, 1200, 800)
-	if !tester.HasText("Prompt delivery uncertain — do not resend; check the agent.") {
-		t.Fatalf("outcome invisible; texts=%q", tester.Texts())
-	}
-	// F71: the composer input must exist on a bound chat (its Label reads).
-	if !tester.HasText("Chat prompt") {
-		t.Fatalf("composer missing; texts=%q", tester.Texts())
-	}
-}
-
-// TestChatDisclosuresArePerTurn pins F94 (2026-10-06): expanding one turn's
-// Thinking must not expand every other turn's — disclosure state is keyed
-// per turn, not shared.
-func TestChatDisclosuresArePerTurn(t *testing.T) {
-	s := NewShell()
-	s.loading = false
-	s.chatConversationID = "live:codex:term-1"
-	think := "thinking text"
-	s.chatTurns = []conversation.TimelineTurn{
-		{Narration: "first", Thinking: &think, ToolRuns: []conversation.ConversationToolCall{{Name: "exec"}}},
-		{Narration: "second", Thinking: &think, ToolRuns: []conversation.ConversationToolCall{{Name: "exec"}}},
-	}
-	tester := ui.NewTester(s.chatPage, 1200, 800)
-
-	// Expand turn 0's thinking only.
-	s.setChatTurnPartOpen(0, "thinking", true)
-	tester.Frame()
-	opens := 0
-	for i := 0; i < 2; i++ {
-		if s.chatTurnPartOpen(i, "thinking") {
-			opens++
-		}
-	}
-	if opens != 1 {
-		t.Fatalf("thinking open count = %d, want 1", opens)
-	}
-	if s.chatTurnPartOpen(0, "tools") || s.chatTurnPartOpen(1, "tools") {
-		t.Fatal("tools disclosure leaked from thinking state")
 	}
 }
 

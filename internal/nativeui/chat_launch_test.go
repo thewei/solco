@@ -192,7 +192,6 @@ func TestDelayedAgentCardShowsLaunchingInsteadOfNoAgentBanner(t *testing.T) {
 	fake := &fakeStarter{kinds: testKinds, pane: "p-late"}
 	s := chatFirstShell()
 	s.loading = false
-	s.settings.General.WebViewChat = false
 	s.newTabStarter = fake
 	s.runtime = nil
 	s.projection.Panes = append(s.projection.Panes, herdr.Pane{ID: "p-late", ProjectID: "w1", TabID: "t1"})

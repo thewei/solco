@@ -22,19 +22,12 @@ import (
 // TestWebviewBackgroundMatchesPageTokens keeps them in step.
 const webviewBackground = "light-dark(#fcfcfc, #0a0a0a)"
 
-// useWebviewChat reports the General.WebViewChat preference (the escape
-// hatch back to the Native chat surface).
-func (s *Shell) useWebviewChat() bool {
-	return s.settings.General.WebViewChat
-}
-
 // chatWebviewFor returns the lazily created chat page WebView, or nil when
-// the preference is off, no window exists, or creation failed once (latched
-// so the native chat stays the surface). The web view shows only while a
-// frame builds its ui.WebView element, so keeping it created while another
-// surface shows costs nothing. Call on the UI lane.
+// no window exists or creation failed once (latched). The web view shows only
+// while a frame builds its ui.WebView element, so keeping it created while
+// another surface shows costs nothing. Call on the UI lane.
 func (s *Shell) chatWebviewFor() *mygo.WebView {
-	if !s.useWebviewChat() || s.win == nil || s.chatWebviewBroken {
+	if s.win == nil || s.chatWebviewBroken {
 		return nil
 	}
 	if s.chatWebview == nil {

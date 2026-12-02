@@ -405,8 +405,7 @@ func TestChatQueuedDispositionEnqueuesInLedger(t *testing.T) {
 	}
 
 	// QueuedAfterTurn goes through the real ledger.
-	shell.chatDraft = "follow up please"
-	shell.sendChatPrompt()
+	shell.sendChatText("follow up please")
 	items, ok := shell.launch.Queue().Items(id)
 	if !ok || len(items) != 1 || items[0].Text != "follow up please" || items[0].Fingerprint != fingerprint || items[0].State != conversation.Queued {
 		t.Fatalf("ledger items = %+v ok %v", items, ok)
@@ -414,14 +413,10 @@ func TestChatQueuedDispositionEnqueuesInLedger(t *testing.T) {
 	if head, ok := shell.launch.Queue().Head(id); !ok || head.RequestID != items[0].RequestID {
 		t.Fatalf("ledger head = %+v ok %v", head, ok)
 	}
-	if shell.chatDraft != "" {
-		t.Fatalf("draft = %q after enqueue", shell.chatDraft)
-	}
 
 	// A second prompt appends: the queue is an ordered list now, no
 	// single slot refusal.
-	shell.chatDraft = "second"
-	shell.sendChatPrompt()
+	shell.sendChatText("second")
 	items, ok = shell.launch.Queue().Items(id)
 	if !ok || len(items) != 2 || items[0].Text != "follow up please" || items[1].Text != "second" {
 		t.Fatalf("ledger after second enqueue = %+v ok %v", items, ok)
@@ -451,9 +446,8 @@ func TestChatQueuedDispositionEnqueuesInLedger(t *testing.T) {
 
 	// Unresolved identity refuses to queue instead of guessing: the pane
 	// holds no provable session identity.
-	shell.chatDraft = "again"
 	shell.projection = herdr.Projection{}
-	shell.sendChatPrompt()
+	shell.sendChatText("again")
 	if items := shell.chatQueuedItems(); len(items) != 0 || shell.chatOutcome == "" {
 		t.Fatalf("unresolved identity must refuse: chip %+v outcome %q", items, shell.chatOutcome)
 	}
