@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { chat, type ChatBridgeSubagentView } from "./mygo";
 import { Icon } from "./icons";
 import { StateSlot, elapsedLabel } from "./subagents";
@@ -119,14 +119,22 @@ export function SubagentDrawer({
   }, [onClose]);
 
   // Follow the tail of a running sub-agent until the reader scrolls away.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const body = bodyRef.current;
     if (body && stick.current) body.scrollTop = body.scrollHeight;
   }, [view]);
 
   const sub = view?.subagent;
   const turns = view?.turns ?? [];
-  const now = Date.now();
+  const running = sub?.status === "running";
+  const [now, setNow] = useState(() => Date.now());
+  const expandedStepsRef = useRef<Map<string, boolean>>(new Map());
+  useEffect(() => {
+    if (!running) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [running]);
   return (
     <aside className="drawer" aria-label="Sub-agent conversation">
       <div
@@ -175,7 +183,9 @@ export function SubagentDrawer({
         {!view && !failed ? <div className="chat-note">Loading…</div> : null}
         {turns.map((turn, index) => (
           <TurnRow
-            key={index}
+            key={`${id}:${index}`}
+            turnKey={`${id}:${index}`}
+            expandedMap={expandedStepsRef.current}
             turn={sub?.status === "running" && index === turns.length - 1 && !turn.user ? { ...turn, live: true } : turn}
             canReview={false}
             onReview={() => {}}
