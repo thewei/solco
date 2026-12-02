@@ -20,7 +20,7 @@ interface Entry {
   title: string;
   heading: string;
   point: string;
-  files: { name: string; image: boolean }[];
+  files: { path: string; name: string; image: boolean }[];
   /** Tick length bucket from how much the turn said. */
   weight: number;
 }
@@ -51,19 +51,21 @@ export function outline(turns: ChatTurn[]): Entry[] {
   turns.forEach((turn, index) => {
     if (!turn.user) return;
     const text = userDisplay(turn.text ?? "").text;
-    const answer = turns.slice(index + 1).find((next) => !next.user);
+    const next = turns[index + 1];
+    const answer = next && !next.user ? next : undefined;
     const reply = answer?.narration ?? "";
     const heading = reply.match(/^\s{0,3}#{1,6}\s+(.+)$/m)?.[1] ?? "";
     const point = reply.match(/^\s*(?:[-*+]|\d+[.)])\s+(.+)$/m)?.[1] ?? "";
-    const files = [...text.matchAll(/@(\S+)/g)].slice(0, 3).map((hit) => {
-      const name = hit[1].split("/").pop() ?? hit[1];
-      return { name, image: IMAGE.test(name) };
+    const files = [...text.matchAll(/(?:^|[\s([{"'])@(?:"([^"\n]+)"|(\S+))/g)].slice(0, 3).map((hit) => {
+      const path = hit[1] ?? hit[2] ?? "";
+      const name = path.split("/").pop() ?? path;
+      return { path, name, image: IMAGE.test(name) };
     });
     const size = text.length + reply.length;
     entries.push({
       at: at++,
       index,
-      title: firstLine(text.replace(/@"[^"\n]+"|@\S+/g, "").trim() || text),
+      title: firstLine(text.replace(/(?:^|[\s([{"'])@(?:"[^"\n]+"|\S+)/g, " ").trim() || text),
       heading: plain(heading),
       point: plain(point),
       files,
@@ -167,8 +169,8 @@ export function TocRail({
           {shown.point ? <div className="t3">{shown.point}</div> : null}
           {shown.files.length ? (
             <div className="t4">
-              {shown.files.map((file) => (
-                <span key={file.name}>
+              {shown.files.map((file, idx) => (
+                <span key={`${file.path}#${idx}`}>
                   <Icon name={file.image ? "image" : "read"} size={13} />
                   {file.name}
                 </span>

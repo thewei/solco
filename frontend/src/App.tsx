@@ -1618,7 +1618,17 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
           </button>
         </div>
       ) : null}
-      {Boolean(state?.outline) && !state?.loading && !state?.waiting ? <TocRail turns={turns} logRef={logRef} top={list.top} scrollTo={list.scrollTo} /> : null}
+      {Boolean(state?.outline) && !state?.loading && !state?.waiting ? (
+        <TocRail
+          turns={turns}
+          logRef={logRef}
+          top={list.top}
+          scrollTo={(index, smooth) => {
+            letGo();
+            list.scrollTo(index, smooth);
+          }}
+        />
+      ) : null}
       <div
         className="chat-log"
         ref={logRef}
