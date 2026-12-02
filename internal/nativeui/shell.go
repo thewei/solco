@@ -75,7 +75,6 @@ type Shell struct {
 	servicesOpen         bool
 	pinsOpen             bool
 	tasksOpen            bool
-	foldedBoards         map[string]bool
 	// foldedAgents holds the sidebar Agents folds the user made: a Workspace
 	// group ("group:<project id>") and a parent's sub-agent rows
 	// ("sub:<terminal id>"). Absent = open; persisted with the session.
@@ -757,7 +756,6 @@ func NewShell(opts ...ShellOption) *Shell {
 		servicesOpen:     true,
 		pinsOpen:         true,
 		tasksOpen:        true,
-		foldedBoards:     make(map[string]bool),
 		foldedAgents:     make(map[string]bool),
 		expandedProjects: make(map[string]bool),
 		expandedTabs:     make(map[string]bool),

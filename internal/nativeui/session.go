@@ -129,7 +129,6 @@ func (s *Shell) captureSession() settings.SessionSettings {
 		ServicesOpen:        s.servicesOpen,
 		PinsOpen:            s.pinsOpen,
 		TasksClosed:         !s.tasksOpen,
-		FoldedBoards:        sortedSetKeys(s.foldedBoards),
 		FoldedAgents:        s.persistableAgentFolds(),
 		ExpandedProjects:    sortedSetKeys(s.expandedProjects),
 		ExpandedTabs:        sortedSetKeys(s.expandedTabs),
@@ -258,9 +257,6 @@ func (s *Shell) restoreSession() {
 	}
 	s.pinsOpen = session.PinsOpen
 	s.tasksOpen = !session.TasksClosed
-	for _, name := range session.FoldedBoards {
-		s.foldedBoards[name] = true
-	}
 	for _, key := range session.FoldedAgents {
 		s.foldedAgents[key] = true
 	}

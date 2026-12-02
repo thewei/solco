@@ -421,7 +421,6 @@ type SessionSettings struct {
 	ExpandedProjects []string `json:"expanded_projects,omitempty"`
 	ExpandedTabs     []string `json:"expanded_tabs,omitempty"`
 	TasksClosed      bool     `json:"tasks_closed,omitempty"`  // sidebar Projects fold, inverted: old sessions stay open
-	FoldedBoards     []string `json:"folded_boards,omitempty"` // Projects rows the user folded; the rest stay open
 	FoldedAgents     []string `json:"folded_agents,omitempty"` // sidebar Agents groups ("group:<workspace>") and parents' sub-agent lists ("sub:<terminal>") the user folded
 	// SidebarWidth is the dragged left-sidebar width (0 = the default).
 	SidebarWidth int `json:"sidebar_width,omitempty"`
@@ -540,7 +539,6 @@ func (s Settings) Clone() Settings {
 	out.Session.PaneSurfaces = maps.Clone(s.Session.PaneSurfaces)
 	out.Session.ExpandedProjects = slices.Clone(s.Session.ExpandedProjects)
 	out.Session.ExpandedTabs = slices.Clone(s.Session.ExpandedTabs)
-	out.Session.FoldedBoards = slices.Clone(s.Session.FoldedBoards)
 	out.Session.FoldedAgents = slices.Clone(s.Session.FoldedAgents)
 	out.Session.RecentHosts = slices.Clone(s.Session.RecentHosts)
 	out.Session.RecentLaunchKinds = slices.Clone(s.Session.RecentLaunchKinds)
