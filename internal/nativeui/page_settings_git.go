@@ -65,17 +65,15 @@ func (s *Shell) settingsGit(c *ui.Context) {
 		}),
 	)
 	settingsCard(c, "Commit message rules", func() {
-		textArea(c, &s.settingsGitPromptDraft).FillWidth().Height(112).Label("Git commit rules")
-		ui.Row(c).Gap(sp.S).Children(func() {
-			if regularPrimaryButton(c, "Save").Label("Save commit rules").Clicked() {
-				draft := strings.TrimSpace(s.settingsGitPromptDraft)
-				if len(draft) == 0 || len(draft) > 5000 {
-					s.pendingToast = "Commit rules must contain 1–5000 characters."
-					return
-				}
+		rules := textArea(c, &s.settingsGitPromptDraft).FillWidth().Height(112).Label("Git commit rules")
+		if !rules.Focused() {
+			draft := strings.TrimSpace(s.settingsGitPromptDraft)
+			stored := strings.TrimSpace(commitPromptPreference(s.settings.Workbench.CommitPrompt))
+			if draft != stored && len(draft) > 0 && len(draft) <= 5000 {
 				s.applySettings(func(v *settings.Settings) error { v.Workbench.CommitPrompt = draft; return nil })
-				s.pendingToast = "Commit rules saved."
 			}
+		}
+		ui.Row(c).Gap(sp.S).Children(func() {
 			if regularButton(c, "Restore Default").Label("Restore default commit rules").Clicked() {
 				s.settingsGitPromptDraft = settings.DefaultCommitPrompt
 				s.applySettings(func(v *settings.Settings) error { v.Workbench.CommitPrompt = ""; return nil })
@@ -95,33 +93,33 @@ func (s *Shell) settingsGit(c *ui.Context) {
 				FontSize(Typography().Caption).TextColor(t.TextMuted)
 		}),
 		row("Endpoint", "OpenAI-compatible base URL; /chat/completions is appended.", func() {
-			ui.Row(c).Gap(sp.S).AlignItems(ui.Center).Children(func() {
-				autocompleteField(c, &s.settingsCommitEndpointDraft, commitAPIPresets).Width(340).
-					Label("API endpoint").Placeholder("https://api.openai.com/v1")
-				if regularButton(c, "Save").Label("Save endpoint").Clicked() {
-					text := strings.TrimSpace(s.settingsCommitEndpointDraft)
-					if _, err := agent.CommitChatURL(text); err != nil {
+			ep := autocompleteField(c, &s.settingsCommitEndpointDraft, commitAPIPresets).Width(340).
+				Label("API endpoint").Placeholder("https://api.openai.com/v1")
+			if ep.Submitted() || !ep.Focused() {
+				text := strings.TrimSpace(s.settingsCommitEndpointDraft)
+				if text != strings.TrimSpace(s.settings.Workbench.CommitAPI.Endpoint) {
+					if text == "" {
+						s.applySettings(func(v *settings.Settings) error { v.Workbench.CommitAPI.Endpoint = ""; return nil })
+					} else if _, err := agent.CommitChatURL(text); err == nil {
+						s.applySettings(func(v *settings.Settings) error { v.Workbench.CommitAPI.Endpoint = text; return nil })
+					} else if ep.Submitted() {
 						s.pendingToast = firstErrLine(err)
-						return
 					}
-					s.applySettings(func(v *settings.Settings) error { v.Workbench.CommitAPI.Endpoint = text; return nil })
-					s.pendingToast = "Endpoint saved."
 				}
-			})
+			}
 		}),
 		row("Model", "The provider's model name, e.g. glm-4.6 or gpt-4o-mini.", func() {
-			ui.Row(c).Gap(sp.S).AlignItems(ui.Center).Children(func() {
-				textField(c, &s.settingsCommitModelDraft).Width(240).Label("Model").Placeholder("glm-4.6")
-				if regularButton(c, "Save").Label("Save model").Clicked() {
-					text := strings.TrimSpace(s.settingsCommitModelDraft)
-					if text == "" || len(text) > 200 {
+			model := textField(c, &s.settingsCommitModelDraft).Width(240).Label("Model").Placeholder("glm-4.6")
+			if model.Submitted() || !model.Focused() {
+				text := strings.TrimSpace(s.settingsCommitModelDraft)
+				if text != strings.TrimSpace(s.settings.Workbench.CommitAPI.Model) {
+					if len(text) <= 200 {
+						s.applySettings(func(v *settings.Settings) error { v.Workbench.CommitAPI.Model = text; return nil })
+					} else if model.Submitted() {
 						s.pendingToast = "Model must contain 1–200 characters."
-						return
 					}
-					s.applySettings(func(v *settings.Settings) error { v.Workbench.CommitAPI.Model = text; return nil })
-					s.pendingToast = "Model saved."
 				}
-			})
+			}
 		}),
 		row("API key", "Stored encrypted in Solco's data folder; never echoed, logged or written to settings.", func() {
 			ui.Row(c).Gap(sp.S).AlignItems(ui.Center).Children(func() {

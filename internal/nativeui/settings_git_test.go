@@ -20,8 +20,8 @@ func TestGitPreferencesPageDefaultAndSave(t *testing.T) {
 	s.loading = false
 	s.router.Replace("/settings/git")
 	tester := ui.NewTester(s.View, 1200, 800)
-	for _, title := range []string{"Git", "Commit message rules", "Save commit rules", "Restore default commit rules",
-		"Commit message generator", "Endpoint", "Model", "API key", "Save endpoint", "Save model", "Save key", "Remove key", "Send Test Request"} {
+	for _, title := range []string{"Git", "Commit message rules", "Restore default commit rules",
+		"Commit message generator", "Endpoint", "Model", "API key", "Save key", "Remove key", "Send Test Request"} {
 		if !tester.HasText(title) {
 			t.Fatalf("Git Settings missing %q: %q", title, tester.Texts())
 		}
@@ -40,31 +40,24 @@ func TestGitPreferencesPageDefaultAndSave(t *testing.T) {
 		}
 	}
 	s.settingsGitPromptDraft = "fix(scope): describe precise changes"
-	if err := tester.Click("Save commit rules"); err != nil {
-		t.Fatal(err)
-	}
+	tester.Frame()
 	if s.settings.Workbench.CommitPrompt != "fix(scope): describe precise changes" {
 		t.Fatal("Commit rules were not persisted through settings service")
 	}
 	s.commitSecrets = commitMapSecrets{}
 	s.settingsCommitEndpointDraft = "https://api.example.com/v1"
-	if err := tester.Click("Save endpoint"); err != nil {
-		t.Fatal(err)
-	}
+	tester.Frame()
 	if s.settings.Workbench.CommitAPI.Endpoint != "https://api.example.com/v1" {
 		t.Fatal("endpoint not persisted")
 	}
 	s.settingsCommitEndpointDraft = "not a url"
-	if err := tester.Click("Save endpoint"); err != nil {
-		t.Fatal(err)
-	}
+	tester.Frame()
 	if s.settings.Workbench.CommitAPI.Endpoint != "https://api.example.com/v1" {
 		t.Fatal("invalid endpoint was persisted")
 	}
+	s.settingsCommitEndpointDraft = "https://api.example.com/v1"
 	s.settingsCommitModelDraft = "test-model"
-	if err := tester.Click("Save model"); err != nil {
-		t.Fatal(err)
-	}
+	tester.Frame()
 	if s.settings.Workbench.CommitAPI.Model != "test-model" {
 		t.Fatal("model not persisted")
 	}
@@ -112,10 +105,7 @@ func TestGitEndpointKeepsCustomTextAfterBlur(t *testing.T) {
 	if got := s.settingsCommitEndpointDraft; got != "https://llm.example.com/v1" {
 		t.Fatalf("custom endpoint was reverted on blur: %q", got)
 	}
-	if err := tester.Click("Save endpoint"); err != nil {
-		t.Fatal(err)
-	}
 	if got := s.settings.Workbench.CommitAPI.Endpoint; got != "https://llm.example.com/v1" {
-		t.Fatalf("custom endpoint not persisted: %q", got)
+		t.Fatalf("custom endpoint not persisted on blur: %q", got)
 	}
 }
