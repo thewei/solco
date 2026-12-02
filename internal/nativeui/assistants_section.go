@@ -27,8 +27,12 @@ func (s *Shell) assistantsSection(c *ui.Context) {
 	// Groups are not listed here (2026-11-07): they live under the Primary
 	// Assistant's page (⋯ → Groups…), or are started by telling the Primary.
 	add := &treeRowAction{Label: "New Assistant", Glyph: iconPlus, Run: s.openNewAssistant}
+	count := 0
+	if len(rows) > 1 {
+		count = len(rows)
+	}
 	s.sidebarSection(c, sidebarSectionSpec{
-		Key: "section:assistants", Title: "Assistants", Count: len(rows), Action: add,
+		Key: "section:assistants", Title: "Assistants", Count: count, Action: add,
 		Menu: func(m *ui.Menu) {
 			if m.Item("New Assistant").Chosen() {
 				s.openNewAssistant()
@@ -76,9 +80,6 @@ func assistantDot(row personalagent.OverviewRow) operationalState {
 // assistantTip names the facts the row's slot stands for.
 func assistantTip(row personalagent.OverviewRow) string {
 	text := row.Name
-	if row.Primary {
-		text += " · Primary"
-	}
 	if row.Status != "active" {
 		return text + " · paused"
 	}

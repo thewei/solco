@@ -751,9 +751,9 @@ func TestAssistantsWriteTimeoutSaysItMayHaveGoneThrough(t *testing.T) {
 	}
 }
 
-// The Primary is named in its row's tooltip; nobody else is.
-func TestAssistantTipNamesThePrimary(t *testing.T) {
-	if got := assistantTip(personalagent.OverviewRow{Name: "Ada", Status: "active", Primary: true}); got != "Ada · Primary" {
+// Tooltip keeps the coordinator's real name clean without internal "Primary" jargon.
+func TestAssistantTipOmitsPrimaryJargon(t *testing.T) {
+	if got := assistantTip(personalagent.OverviewRow{Name: "Solco", Status: "active", Primary: true}); got != "Solco" {
 		t.Fatalf("tip = %q", got)
 	}
 	if got := assistantTip(personalagent.OverviewRow{Name: "Bo", Status: "active"}); got != "Bo" {
