@@ -1160,7 +1160,14 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
         stream.getTracks().forEach((track) => track.stop());
         if (cancelledRef.current || !mountedRef.current) return; // Cancel: the clip is thrown away
         const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
-        if (blob.size < 1024) return; // an accidental tap: nothing to transcribe
+        if (blob.size < 1024) {
+          setVoiceError("Recording was too short.");
+          window.setTimeout(() => {
+            if (mountedRef.current) setVoiceError((cur) => (cur === "Recording was too short." ? "" : cur));
+          }, 2500);
+          requestAnimationFrame(() => composerRef.current?.focus());
+          return; // an accidental tap: nothing to transcribe
+        }
         setTranscribing(true);
         void blob.arrayBuffer().then((buffer) => {
           const bytes = new Uint8Array(buffer);
