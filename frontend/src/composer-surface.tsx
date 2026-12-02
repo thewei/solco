@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, type ReactNode, type RefObject, type TextareaHTMLAttributes } from "react";
+import { forwardRef, useLayoutEffect, type ReactNode, type RefObject, type TextareaHTMLAttributes } from "react";
 
 /**
  * One Chat composer presentation for a live Agent and a not-yet-started
@@ -21,10 +21,20 @@ export const ChatComposerTextarea = forwardRef<HTMLTextAreaElement, TextareaHTML
 
 /** Same text growth rule for pre-launch and live Chat. */
 export function useComposerAutoSize(ref: RefObject<HTMLTextAreaElement>, value: string) {
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    el.style.height = "auto";
-    el.style.height = String(Math.min(el.scrollHeight, Math.floor(window.innerHeight * 0.4))) + "px";
+    const fit = () => {
+      el.style.height = "auto";
+      el.style.height = String(Math.min(el.scrollHeight, Math.floor(window.innerHeight * 0.4))) + "px";
+    };
+    fit();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(fit) : null;
+    ro?.observe(el);
+    window.addEventListener("resize", fit);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener("resize", fit);
+    };
   }, [ref, value]);
 }

@@ -9,6 +9,10 @@
 
 const INDEX = "solco:chat-drafts";
 const TTL_MS = 14 * 24 * 3600 * 1000;
+const FLUSH_MS = 250;
+
+const pending = new Map<string, { value: string; empty: string }>();
+let flushTimer: ReturnType<typeof setTimeout> | null = null;
 
 function readIndex(): Record<string, number> {
   try {
@@ -19,14 +23,40 @@ function readIndex(): Record<string, number> {
   }
 }
 
-function touch(key: string, keep: boolean) {
-  const index = readIndex();
-  if (keep) index[key] = Date.now();
-  else delete index[key];
-  localStorage.setItem(INDEX, JSON.stringify(index));
+export function flushStored() {
+  if (flushTimer !== null) {
+    clearTimeout(flushTimer);
+    flushTimer = null;
+  }
+  if (pending.size === 0) return;
+  try {
+    const index = readIndex();
+    let indexChanged = false;
+    for (const [key, { value, empty }] of pending) {
+      if (value === empty) {
+        localStorage.removeItem(key);
+        sessionStorage.removeItem(key);
+        if (key in index) {
+          delete index[key];
+          indexChanged = true;
+        }
+      } else {
+        localStorage.setItem(key, value);
+        index[key] = Date.now();
+        indexChanged = true;
+      }
+    }
+    if (indexChanged) localStorage.setItem(INDEX, JSON.stringify(index));
+  } catch {
+    // storage unavailable: the draft just does not outlive the page
+  } finally {
+    pending.clear();
+  }
 }
 
 export function loadStored(key: string, empty: string): string {
+  const buffered = pending.get(key);
+  if (buffered) return buffered.value;
   try {
     return localStorage.getItem(key) ?? sessionStorage.getItem(key) ?? empty;
   } catch {
@@ -35,17 +65,18 @@ export function loadStored(key: string, empty: string): string {
 }
 
 export function saveStored(key: string, value: string, empty: string) {
-  try {
-    if (value === empty) {
-      localStorage.removeItem(key);
-      sessionStorage.removeItem(key);
-      touch(key, false);
-    } else {
-      localStorage.setItem(key, value);
-      touch(key, true);
-    }
-  } catch {
-    // storage unavailable: the draft just does not outlive the page
+  pending.set(key, { value, empty });
+  if (flushTimer !== null) clearTimeout(flushTimer);
+  flushTimer = setTimeout(flushStored, FLUSH_MS);
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", flushStored);
+  window.addEventListener("beforeunload", flushStored);
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") flushStored();
+    });
   }
 }
 
