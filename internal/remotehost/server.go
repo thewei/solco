@@ -675,17 +675,6 @@ func (s *Server) Handler() http.Handler {
 	for _, action := range []string{"approve", "pause", "resume", "cancel"} {
 		mux.Handle("POST "+pa+"/goals/{id}/"+action, s.auth(s.handlePAGoalAction(action)))
 	}
-	mux.Handle("GET "+pa+"/groups", s.auth(s.handlePAGroups))
-	mux.Handle("GET "+pa+"/groups/archived", s.auth(s.handlePAArchivedGroups))
-	mux.Handle("GET "+pa+"/groups/{id}", s.auth(s.handlePAGroupFeed))
-	mux.Handle("POST "+pa+"/groups", s.auth(s.handlePACreateGroup))
-	mux.Handle("POST "+pa+"/groups/{id}/messages", s.auth(s.handlePAGroupMessage))
-	mux.Handle("POST "+pa+"/groups/{id}/rename", s.auth(s.handlePAGroupRename))
-	for _, action := range []string{"archive", "restore", "delete"} {
-		mux.Handle("POST "+pa+"/groups/{id}/"+action, s.auth(s.handlePAGroupLifecycle(action)))
-	}
-	mux.Handle("POST "+pa+"/groups/{id}/members/add", s.auth(s.handlePAGroupMember(true)))
-	mux.Handle("POST "+pa+"/groups/{id}/members/remove", s.auth(s.handlePAGroupMember(false)))
 	mux.Handle("GET "+pa+"/assistants/{id}/instructions", s.auth(s.handlePAInstructions))
 	mux.Handle("POST "+pa+"/assistants/{id}/instructions", s.auth(s.handlePASetInstructions))
 	mux.Handle("POST "+pa+"/assistants/{id}/instructions/restore", s.auth(s.handlePARestoreInstructions))
@@ -958,8 +947,6 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request, _ Devic
 			capabilities["personalAgent"] = true
 			capabilities["personalAgentManage"] = true
 			capabilities["personalAgentApprove"] = true
-			capabilities["personalAgentGroups"] = true
-			capabilities["personalAgentGroupArchive"] = true
 			capabilities["personalAgentPersona"] = true
 			capabilities["personalAgentMemory"] = true
 			capabilities["personalAgentProactivity"] = true
