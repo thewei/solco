@@ -20,8 +20,8 @@ func TestHistoryRouteBoundaryDoesNotIncludeSimilarNames(t *testing.T) {
 		history bool
 	}{
 		{routeHistory, true},
-		{"/history-projects", true},
 		{"/history/abc", true},
+		{"/history-projects", false},
 		{"/history-old", false},
 		{"/historyless", false},
 		{"/settings/general", false},
@@ -39,7 +39,7 @@ func TestHistoryRouteBoundaryDoesNotIncludeSimilarNames(t *testing.T) {
 }
 
 func TestHistoryViewNestedFirstReturnsIndexThenTerminal(t *testing.T) {
-	for _, nested := range []string{"/history-projects", "/history/session-direct"} {
+	for _, nested := range []string{"/history/session-direct"} {
 		t.Run(nested, func(t *testing.T) {
 			s := NewShell()
 			s.loading = false

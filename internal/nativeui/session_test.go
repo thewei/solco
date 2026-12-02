@@ -19,7 +19,7 @@ func TestPersistableRouteNormalization(t *testing.T) {
 	}{
 		{routeWorkspace, routeWorkspace},
 		{routeHistory, routeHistory},
-		{"/history-projects", "/history-projects"},
+		{"/history-projects", routeWorkspace},
 		{"/settings/terminal", "/settings/terminal"},
 		// Context-scoped detail routes normalize to the workspace page.
 		{"/history/session-42", routeWorkspace},

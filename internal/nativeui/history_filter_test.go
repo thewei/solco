@@ -56,11 +56,6 @@ func TestHistoryFiltersOnlyRenderWhereTheyApply(t *testing.T) {
 	if !tester.HasText("Search sessions") {
 		t.Fatalf("History list must offer search: %q", tester.Texts())
 	}
-	shell.router.Replace("/history-projects")
-	tester.Frame()
-	if tester.HasText("Search History") || tester.HasText("Filter") {
-		t.Fatalf("Project grouping must not expose inoperative list filters: %q", tester.Texts())
-	}
 	shell.router.Replace("/history/codex:22222222-aaaa-bbbb-cccc-000000000002")
 	tester.Frame()
 	if tester.HasText("Search History") || tester.HasText("Filter") {

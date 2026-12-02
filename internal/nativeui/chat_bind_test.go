@@ -15,8 +15,7 @@ import (
 // TestChatUnboundShowsEmptyState pins the pre-bind surface.
 func TestChatUnboundShowsEmptyState(t *testing.T) {
 	shell := NewShell()
-	shell.router.Replace("/chat")
-	tester := ui.NewTester(shell.View, 1200, 800)
+	tester := ui.NewTester(shell.chatPage, 1200, 800)
 	if !tester.HasText("No conversation") {
 		t.Fatalf("missing empty state; texts=%q", tester.Texts())
 	}
@@ -48,18 +47,12 @@ func TestChatBindFillsTurnsFromHistory(t *testing.T) {
 		t.Fatalf("turns = %+v", shell.chatTurns)
 	}
 
-	tester := ui.NewTester(shell.View, 1200, 800)
-	shell.router.Replace("/chat")
+	tester := ui.NewTester(shell.chatPage, 1200, 800)
 	tester.Frame()
 	for _, want := range []string{"USER", "ASSISTANT", "Implemented.", "Tool activity"} {
 		if !tester.HasText(want) {
 			t.Fatalf("chat page missing %q; texts=%q", want, tester.Texts())
 		}
-	}
-	// The title bar owns the page's title, so the status row starts one
-	// shared inset below it — not flush against the bar.
-	if pill, ok := tester.Find(shell.chatDispositionSummary()); !ok || pill.Y < float32(titlebarHeight(0))+pageTopInset() {
-		t.Fatalf("status row at %+v (found=%v) sits closer than pageTopInset to the title bar", pill, ok)
 	}
 	// Tool details live inside the collapsed tool-activity disclosure.
 	if err := tester.Click("Tool activity"); err != nil {
@@ -151,10 +144,9 @@ func TestOpenChatWithoutBindableSourceDegradesToTerminal(t *testing.T) {
 func TestChatOutcomeRenders(t *testing.T) {
 	s := NewShell()
 	s.loading = false
-	s.router.Replace("/chat")
 	s.chatConversationID = "live:codex:term-1"
 	s.chatOutcome = "Prompt delivery uncertain — do not resend; check the agent."
-	tester := ui.NewTester(s.View, 1200, 800)
+	tester := ui.NewTester(s.chatPage, 1200, 800)
 	if !tester.HasText("Prompt delivery uncertain — do not resend; check the agent.") {
 		t.Fatalf("outcome invisible; texts=%q", tester.Texts())
 	}
@@ -170,14 +162,13 @@ func TestChatOutcomeRenders(t *testing.T) {
 func TestChatDisclosuresArePerTurn(t *testing.T) {
 	s := NewShell()
 	s.loading = false
-	s.router.Replace("/chat")
 	s.chatConversationID = "live:codex:term-1"
 	think := "thinking text"
 	s.chatTurns = []conversation.TimelineTurn{
 		{Narration: "first", Thinking: &think, ToolRuns: []conversation.ConversationToolCall{{Name: "exec"}}},
 		{Narration: "second", Thinking: &think, ToolRuns: []conversation.ConversationToolCall{{Name: "exec"}}},
 	}
-	tester := ui.NewTester(s.View, 1200, 800)
+	tester := ui.NewTester(s.chatPage, 1200, 800)
 
 	// Expand turn 0's thinking only.
 	s.setChatTurnPartOpen(0, "thinking", true)

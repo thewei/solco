@@ -59,8 +59,8 @@ func TestBackFootBelongsToSettingsSessionsAndHosts(t *testing.T) {
 		}
 	}
 
-	// A session detail and the by-project page are Sessions pages too.
-	for _, path := range []string{"/history-projects", "/history/codex:abc", routeQuota} {
+	// A session detail and Quota are Sessions pages too.
+	for _, path := range []string{"/history/codex:abc", routeQuota} {
 		s := newMultiAgentHistoryShell(t)
 		s.router.Replace(path)
 		tester := ui.NewTester(s.View, 1200, height)

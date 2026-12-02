@@ -41,7 +41,7 @@ func (s *Shell) routeHeader() (routeHeaderSpec, bool) {
 		if s.surface.current() == WorkspaceSurfaceCommit {
 			return routeHeaderSpec{title: "Commit", actions: s.surfaceOverflowItems}, true
 		}
-	case path == routeHistory || path == "/history-projects":
+	case path == routeHistory:
 		return routeHeaderSpec{title: "Sessions"}, true
 	case path == routeQuota:
 		return s.usageRouteHeader(), true
@@ -57,8 +57,6 @@ func (s *Shell) routeHeader() (routeHeaderSpec, bool) {
 		return routeHeaderSpec{title: "Assistants"}, true
 	case path == routeFeedback:
 		return routeHeaderSpec{title: "Feedback", tools: s.feedbackWebTool}, true
-	case path == "/chat":
-		return routeHeaderSpec{title: "Chat"}, true
 	}
 	return routeHeaderSpec{}, false
 }

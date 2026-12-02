@@ -51,11 +51,6 @@ func headerRoutes() []headerRoute {
 			s.router.Replace("/settings/general")
 			return s
 		}},
-		{"chat", "Chat", func(t *testing.T) *Shell { // the legacy full page
-			s := NewShell()
-			s.router.Replace("/chat")
-			return s
-		}},
 	}
 }
 

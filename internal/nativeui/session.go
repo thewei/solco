@@ -23,7 +23,7 @@ import (
 // their targets may no longer exist.
 func persistableRoute(path string) string {
 	switch path {
-	case routeWorkspace, routeHosts, routeHistory, routeQuota, routeAutomations, "/history-projects":
+	case routeWorkspace, routeHosts, routeHistory, routeQuota, routeAutomations:
 		return path
 	}
 	if strings.HasPrefix(path, "/settings/") {
@@ -33,13 +33,15 @@ func persistableRoute(path string) string {
 }
 
 // migrateRoute maps a route saved under an old name onto its current one:
-// Usage became Quota on 2026-10-30.
+// Usage became Quota on 2026-10-30; /history-projects merged into /history.
 func migrateRoute(path string) string {
 	switch path {
 	case "/usage":
 		return routeQuota
 	case "/settings/usage":
 		return usageSettingsPath
+	case "/history-projects":
+		return routeHistory
 	}
 	return path
 }

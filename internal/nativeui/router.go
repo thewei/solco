@@ -30,7 +30,7 @@ const (
 // Prefix matching without the slash would accidentally classify paths such
 // as /history-old as History, despite the Router rendering Not Found.
 func isHistoryRoute(path string) bool {
-	return path == routeHistory || path == "/history-projects" || path == routeQuota ||
+	return path == routeHistory || path == routeQuota ||
 		strings.HasPrefix(path, routeHistory+"/")
 }
 
@@ -69,14 +69,6 @@ func (s *Shell) routeView(c *ui.Context) {
 		case r.Match("/history/{id}"):
 			r.Title("Session Detail")
 			gorexContentCard(c, gorexColorsOf(c.Theme().Dark), func() { s.historyDetailPage(c, r.Param("id")) })
-		case r.Match("/history-projects"):
-			// N19 #9: the grouped view IS the sessions page now; the old
-			// route serves it for compatibility (command palette, links).
-			r.Title("Sessions")
-			gorexContentCard(c, gorexColorsOf(c.Theme().Dark), func() { s.historyPage(c) })
-		case r.Match("/chat"):
-			r.Title("Chat")
-			gorexContentCard(c, gorexColorsOf(c.Theme().Dark), func() { s.chatPage(c) })
 		case r.Match("/settings/{section...}"):
 			gorexContentCard(c, gorexColorsOf(c.Theme().Dark), func() { s.settingsLayout(c, r) })
 		default:
@@ -111,10 +103,6 @@ func (s *Shell) currentRouteTitle() string {
 		return "Hosts"
 	case strings.HasPrefix(path, "/history/"):
 		return "Session Detail"
-	case path == "/history-projects":
-		return "Sessions"
-	case path == "/chat":
-		return "Chat"
 	case strings.HasPrefix(path, "/settings/"):
 		return "Settings"
 	default:
