@@ -427,7 +427,7 @@ func TestTitleBarActionsPulldownCarriesTheWorkspaceMenu(t *testing.T) {
 	}
 	tester.Frame()
 	menu := tester.Menu()
-	for _, want := range []string{"Split Right", "Rename Pane…", "New Tab", "Refresh Runtime"} {
+	for _, want := range []string{"New Tab", "Rename Tab…", "Close Tab…", "Refresh Runtime", "Active Pane"} {
 		if !containsText(menu, want) {
 			t.Fatalf("Actions menu %q missing %q", menu, want)
 		}

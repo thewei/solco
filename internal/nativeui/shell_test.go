@@ -128,7 +128,7 @@ func TestNativeSidebarContextMenus(t *testing.T) {
 		t.Fatal(err)
 	}
 	menu = tester.Menu()
-	for _, want := range []string{"Split Right", "Split Down", "Zoom", "Rename Pane…", "Close Pane…"} {
+	for _, want := range []string{"Pin Pane", "Rename Pane…", "Layout", "Move to", "Advanced", "Close Pane…"} {
 		if !containsText(menu, want) {
 			t.Fatalf("pane menu %q missing %q", menu, want)
 		}

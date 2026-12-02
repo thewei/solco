@@ -21,12 +21,9 @@ func TestAgentsAndAssistantsDoNotShareAGlyph(t *testing.T) {
 	for _, sec := range settingsSections {
 		byLabel[sec.label] = sec
 	}
-	agents, archived := byLabel["Agents"], byLabel["Archived Assistants"]
+	agents := byLabel["Agents"]
 	if agents.icon != iconAgent {
 		t.Error("Settings ▸ Agents must wear the generic Agent glyph")
-	}
-	if archived.icon != iconSparkles {
-		t.Error("Settings ▸ Archived Assistants must wear the Assistants glyph (sparkles), not the Agent one")
 	}
 	seen := map[*ui.SVG]string{}
 	for _, sec := range settingsSections {
