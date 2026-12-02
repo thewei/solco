@@ -661,10 +661,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST "+apiPrefix+"/automations/seen", s.auth(s.handleAutomationSeen))
 	pa := apiPrefix + "/personal-agent"
 	mux.Handle("GET "+pa+"/overview", s.auth(s.handlePAOverview))
-	mux.Handle("GET "+pa+"/assistants", s.auth(s.handlePAAssistants))
 	mux.Handle("GET "+pa+"/assistants/{id}", s.auth(s.handlePAAssistant))
-	mux.Handle("GET "+pa+"/goals", s.auth(s.handlePAGoals))
-	mux.Handle("GET "+pa+"/tasks/{id}", s.auth(s.handlePATask))
 	mux.Handle("GET "+pa+"/approvals", s.auth(s.handlePAApprovals))
 	mux.Handle("GET "+pa+"/inbox", s.auth(s.handlePAInbox))
 	mux.Handle("POST "+pa+"/assistants", s.auth(s.handlePACreateAssistant))

@@ -187,22 +187,6 @@ func (s *Server) handlePAOverview(w http.ResponseWriter, r *http.Request, dev De
 	writeJSON(w, http.StatusOK, out)
 }
 
-func (s *Server) handlePAAssistants(w http.ResponseWriter, r *http.Request, dev Device) {
-	c := s.paSeam(w, r)
-	if c == nil {
-		return
-	}
-	list, err := c.Assistants(r.Context())
-	if err != nil {
-		s.paRefuse(w, dev, "assistants", err)
-		return
-	}
-	if list == nil {
-		list = []personalagent.Assistant{}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"schema": 1, "assistants": list})
-}
-
 func (s *Server) handlePAAssistant(w http.ResponseWriter, r *http.Request, dev Device) {
 	c := s.paSeam(w, r)
 	if c == nil {
@@ -276,46 +260,6 @@ func paOpenTask(state string) bool {
 		return true
 	}
 	return false
-}
-
-func (s *Server) handlePAGoals(w http.ResponseWriter, r *http.Request, dev Device) {
-	c := s.paSeam(w, r)
-	if c == nil {
-		return
-	}
-	id, ok := paID(w, r.URL.Query().Get("assistant"))
-	if !ok {
-		return
-	}
-	goals, err := c.Goals(r.Context(), id)
-	if err != nil {
-		s.paRefuse(w, dev, "goals", err)
-		return
-	}
-	if goals == nil {
-		goals = []personalagent.Goal{}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"schema": 1, "goals": goals})
-}
-
-func (s *Server) handlePATask(w http.ResponseWriter, r *http.Request, dev Device) {
-	c := s.paSeam(w, r)
-	if c == nil {
-		return
-	}
-	id, ok := paID(w, r.PathValue("id"))
-	if !ok {
-		return
-	}
-	task, runs, err := c.TaskDetail(r.Context(), id)
-	if err != nil {
-		s.paRefuse(w, dev, "task", err)
-		return
-	}
-	if runs == nil {
-		runs = []personalagent.Run{}
-	}
-	writeJSON(w, http.StatusOK, PersonalTask{Task: task, Runs: runs})
 }
 
 func (s *Server) handlePAApprovals(w http.ResponseWriter, r *http.Request, dev Device) {

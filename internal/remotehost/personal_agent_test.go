@@ -221,7 +221,7 @@ func paHarness(t *testing.T, open bool) (*harness, *fakeCore) {
 
 func TestPersonalAgentAbsentWithoutSeamOrWithClosedGate(t *testing.T) {
 	h := newHarness(t)
-	for _, path := range []string{"/overview", "/assistants", "/assistants/" + paAssistantA, "/goals?assistant=" + paAssistantA, "/tasks/" + paTaskT, "/approvals"} {
+	for _, path := range []string{"/overview", "/assistants/" + paAssistantA, "/approvals"} {
 		if resp := h.get("/api/v3/personal-agent"+path, h.token, nil); resp.StatusCode != http.StatusNotFound || errCode(t, resp) != "personal_agent_unavailable" {
 			t.Fatalf("no seam %s: status %d", path, resp.StatusCode)
 		}
@@ -280,9 +280,6 @@ func TestPersonalAgentReadsForwardTheCore(t *testing.T) {
 	}
 	if resp := h.get("/api/v3/personal-agent/assistants/not%20an%20id", h.token, nil); resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("bad id: %d", resp.StatusCode)
-	}
-	if resp := h.get("/api/v3/personal-agent/goals", h.token, nil); resp.StatusCode != http.StatusBadRequest {
-		t.Fatalf("goals without assistant: %d", resp.StatusCode)
 	}
 	var approvals struct {
 		Approvals []personalagent.Approval `json:"approvals"`
@@ -675,10 +672,7 @@ func TestPersonalAgentGolden(t *testing.T) {
 	_, pushDisabled := h.send("POST", "/api/v3/notifications/push/disable", h.token, `{}`)
 	golden(t, "personal-agent-system-push-disabled.json", pushDisabled)
 	golden(t, "personal-agent-overview.json", bodyOf(t, h.get("/api/v3/personal-agent/overview", h.token, nil)))
-	golden(t, "personal-agent-assistants.json", bodyOf(t, h.get("/api/v3/personal-agent/assistants", h.token, nil)))
 	golden(t, "personal-agent-assistant.json", bodyOf(t, h.get("/api/v3/personal-agent/assistants/"+paAssistantA, h.token, nil)))
-	golden(t, "personal-agent-goals.json", bodyOf(t, h.get("/api/v3/personal-agent/goals?assistant="+paAssistantA, h.token, nil)))
-	golden(t, "personal-agent-task.json", bodyOf(t, h.get("/api/v3/personal-agent/tasks/"+paTaskT, h.token, nil)))
 	golden(t, "personal-agent-groups.json", bodyOf(t, h.get("/api/v3/personal-agent/groups", h.token, nil)))
 	golden(t, "personal-agent-groups-archived.json", bodyOf(t, h.get("/api/v3/personal-agent/groups/archived", h.token, nil)))
 	golden(t, "personal-agent-group-archive-request.json", []byte(`{"requestId":"5e2b8c14-7d9a-4a36-b1f0-3c6d8e0a2b47","expectedRevision":3}`))

@@ -95,9 +95,7 @@ func TestPersonalAgentAgainstTheRealCore(t *testing.T) {
 	save("assistant-renamed.json", raw)
 
 	save("overview.json", get("/overview"))
-	save("assistants.json", get("/assistants"))
 	save("assistant.json", get("/assistants/"+created.Assistant.ID))
-	save("goals.json", get("/goals?assistant="+created.Assistant.ID))
 	save("approvals.json", get("/approvals"))
 
 	var page PersonalAssistantDetail
