@@ -520,6 +520,7 @@ type Shell struct {
 	tabDrop           tabDropSide                              // the chip a dragged Tab hovers and the half of it
 	tabSpringTab      string                                   // target Tab chip hovered by a dragged Pane (500ms spring-load)
 	tabSpringTimer    *time.Timer                              // fires selectTab after 500ms pane hover on another Tab chip
+	draggingPaneID    string                                   // pane card currently being dragged (dimmed to 0.45 opacity)
 	tabBarWidth       float32                                  // the bar's width last frame: sizes this frame's chips
 	allTabs           struct {                                 // the bar\'s All Tabs menu
 		open   bool

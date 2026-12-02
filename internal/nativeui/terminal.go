@@ -504,6 +504,32 @@ func (s *Shell) resizePane(paneID, direction string, amount float64) bool {
 	return true
 }
 
+// dropGhostAnim is the 140ms ease-out duration for the pane drop-zone ghost
+// preview; MyGo's host.Animate automatically honors system Reduce Motion.
+const dropGhostAnim = 140 * time.Millisecond
+
+// paneDropGhostRect returns the target overlay rectangle inside a pane card for
+// each of the 5 drop zones (inset swap frame or 50% split half).
+func paneDropGhostRect(action paneCardDropAction, cardW, cardH float32) (x, y, w, h float32) {
+	bodyY := float32(gorexHeaderH) + 6
+	bodyW := max(0, cardW-12)
+	bodyH := max(0, cardH-bodyY-6)
+	switch action {
+	case paneCardDropSplitLeft:
+		return 6, bodyY, max(0, bodyW/2-3), bodyH
+	case paneCardDropSplitRight:
+		half := max(0, bodyW/2-3)
+		return 6 + bodyW - half, bodyY, half, bodyH
+	case paneCardDropSplitTop:
+		return 6, bodyY, bodyW, max(0, bodyH/2-3)
+	case paneCardDropSplitBottom:
+		half := max(0, bodyH/2-3)
+		return 6, bodyY + bodyH - half, bodyW, half
+	default: // paneCardDropSwap
+		return 8, float32(gorexHeaderH) + 8, max(0, cardW-16), max(0, cardH-float32(gorexHeaderH)-16)
+	}
+}
+
 // paneCard draws one attached Herdr Pane as a card: a rounded, opaque
 // surface with a hairline border — accent-tinted when the Pane is the
 // selected one — the pane header over its terminal. The gutter lives in the
@@ -516,20 +542,22 @@ func (s *Shell) paneCard(c *ui.Context, k *gorexColors, surface *terminalSurface
 	// Transparent-terminal preference swaps in a deliberately see-through
 	// paper — the user's opt-in look.
 	paneCardFaceOf(c.Theme().Dark, focused, s.settings.Terminal.Transparent).dress(card)
+	if s.draggingPaneID == surface.paneID {
+		card.Opacity(0.45)
+	}
 	var dropAction paneCardDropAction
 	var dropLabel string
+	bounds := card.Bounds()
 	if dragged, over := ui.DragOver[treeNodeDrag](card); over && s.canDropOnPaneCard(dragged, surface.paneID, s.selectedTabID) {
-		// Native drag ghost follows the pointer; preview action (swap vs split)
-		// without resizing the live PTY.
+		// Native drag ghost follows the pointer; preview action (swap vs 4-edge
+		// split) with an animated ghost rectangle without resizing the live PTY.
 		px, py, _ := card.PointerPosition()
-		bounds := card.Bounds()
 		dropAction, dropLabel = resolvePaneCardDropAction(dragged, surface.paneID, s.selectedTabID, px, py, bounds.W, bounds.H)
-		card.Border(2, c.Theme().Accent).Background(c.Theme().Accent.Alpha(0.08))
 	}
 	if dragged, dropped := ui.Drop[treeNodeDrag](card); dropped && s.canDropOnPaneCard(dragged, surface.paneID, s.selectedTabID) {
 		px, py, _ := card.PointerPosition()
-		bounds := card.Bounds()
 		action, _ := resolvePaneCardDropAction(dragged, surface.paneID, s.selectedTabID, px, py, bounds.W, bounds.H)
+		s.draggingPaneID = ""
 		s.handlePaneCardDrop(dragged, surface.paneID, s.selectedTabID, action)
 	}
 	card.Transition(ui.ElementTransition{Colors: true, Duration: motionPanel})
@@ -574,15 +602,37 @@ func (s *Shell) paneCard(c *ui.Context, k *gorexColors, surface *terminalSurface
 				}
 			}
 		})
+		// Persistent animated drop-zone ghost overlay (140ms ease-out via
+		// host.Animate; automatically snaps when Reduce Motion is enabled).
+		ghostHost := ui.Box(c.Key("drop-ghost:" + surface.paneID)).Absolute().Fill().PassThrough()
+		targetAlpha := float32(0)
+		tx, ty, tw, th := paneDropGhostRect(paneCardDropSwap, bounds.W, bounds.H)
 		if dropAction != paneCardDropNone {
-			ui.Row(c.Key("card-drop-target")).Absolute().Right(12).Top(gorexHeaderH+12).
-				Padding(6, 10).Radius(7).Background(c.Theme().Surface).
-				Border(1, c.Theme().Accent.Alpha(0.5)).
-				PassThrough().Transition(ui.ElementTransition{
-				Enter: &ui.Motion{Y: 6}, Exit: &ui.Motion{Y: -4}, Duration: motionRow,
-			}).Children(func() {
-				ui.Text(c, dropLabel).FontSize(Typography().BodySmall).FontWeight(WeightSemibold).
-					TextColor(c.Theme().Accent).PassThrough()
+			targetAlpha = 1
+			tx, ty, tw, th = paneDropGhostRect(dropAction, bounds.W, bounds.H)
+		}
+		gx := ghostHost.Animate("x", tx, dropGhostAnim)
+		gy := ghostHost.Animate("y", ty, dropGhostAnim)
+		gw := ghostHost.Animate("w", tw, dropGhostAnim)
+		gh := ghostHost.Animate("h", th, dropGhostAnim)
+		alpha := ghostHost.Animate("a", targetAlpha, dropGhostAnim)
+		if alpha > 0.02 && gw > 2 && gh > 2 {
+			t := c.Theme()
+			ghostHost.Children(func() {
+				ui.Box(c.Key("drop-ghost-rect")).Absolute().Left(gx).Top(gy).Width(gw).Height(gh).
+					Radius(8).Background(t.Accent.Alpha(0.14 * alpha)).
+					Border(1.5, t.Accent.Alpha(0.72 * alpha)).
+					Center().PassThrough().Children(func() {
+					if dropLabel != "" {
+						ui.Row(c.Key("card-drop-target")).Padding(5, 11).Radius(999).
+							Background(t.Surface.Alpha(0.95 * alpha)).
+							Border(1, t.Accent.Alpha(0.55 * alpha)).
+							PassThrough().Children(func() {
+							ui.Text(c, dropLabel).FontSize(Typography().BodySmall).FontWeight(WeightSemibold).
+								TextColor(t.Accent.Alpha(alpha)).SingleLine().PassThrough()
+						})
+					}
+				})
 			})
 		}
 	})
@@ -746,7 +796,10 @@ func (s *Shell) paneCardHeader(c *ui.Context, k *gorexColors, surface *terminalS
 				ID:       surface.paneID,
 			}).Cursor(ui.CursorGrab), "Drag to move or swap pane")
 			if caption.Dragging() {
-				caption.Opacity(0.4).Cursor(ui.CursorGrabbing)
+				s.draggingPaneID = surface.paneID
+				caption.Cursor(ui.CursorGrabbing)
+			} else if s.draggingPaneID == surface.paneID {
+				s.draggingPaneID = ""
 			}
 		}
 		caption.Children(func() {

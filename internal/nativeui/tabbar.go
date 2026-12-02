@@ -502,19 +502,28 @@ func (s *Shell) newTabDropZone(c *ui.Context, k *gorexColors, project herdr.Proj
 		}
 	}
 	zone.Children(func() {
+		pillHost := ui.Row(c.Key("new-tab-drop-host")).Height(Controls().RegularHeight).AlignItems(ui.Center).Shrink(0)
+		targetW := float32(0)
 		if paneOver {
-			ui.Row(c.Key("new-tab-drop-pill")).Height(Controls().RegularHeight - 2).
-				Padding(0, Spacing().M).Gap(Spacing().XS).Radius(Radius().Row).
-				AlignItems(ui.Center).Background(t.Accent.Alpha(0.14)).
-				Border(1.5, t.Accent).PassThrough().
-				Transition(ui.ElementTransition{Size: true, Colors: true, Duration: 140 * time.Millisecond}).
-				Children(func() {
-					ui.Icon(c, iconPlus).FontSize(12).TextColor(t.Accent).PassThrough()
-					ui.Text(c, "New Tab").FontSize(Typography().BodySmall).FontWeight(WeightSemibold).
-						TextColor(t.Accent).SingleLine().PassThrough()
-				})
+			targetW = 86
+		}
+		pillW := pillHost.Animate("w", targetW, dropGhostAnim)
+		if pillW > 1 {
+			pillHost.Children(func() {
+				ui.Row(c.Key("new-tab-drop-pill")).Width(pillW).Height(Controls().RegularHeight - 2).
+					Padding(0, Spacing().S).Gap(Spacing().XS).Radius(Radius().Row).Clip().
+					Justify(ui.Center).AlignItems(ui.Center).Background(t.Accent.Alpha(0.14)).
+					Border(1.5, t.Accent).PassThrough().
+					Children(func() {
+						ui.Icon(c, iconPlus).FontSize(12).TextColor(t.Accent).PassThrough()
+						ui.Text(c, "New Tab").FontSize(Typography().BodySmall).FontWeight(WeightSemibold).
+							TextColor(t.Accent).SingleLine().PassThrough()
+					})
+			})
 		} else {
-			s.newTabControl(c, k, project)
+			pillHost.Children(func() {
+				s.newTabControl(c, k, project)
+			})
 		}
 		ui.Box(c).Grow(1).MinWidth(0).PassThrough()
 	})
