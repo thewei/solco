@@ -262,8 +262,14 @@ func (s *Shell) openAgentCard(card agent.AgentCardModel) {
 	if s.holdCommitNavigation() {
 		return
 	}
-	s.workbench.markers.Visit(card.Key)
-	s.markAgentReviewedIfPending(card.Key)
+	hadUnread := false
+	if s.workbench.markers != nil {
+		hadUnread = s.workbench.markers.Get(card.Key).Unread
+		s.workbench.markers.Visit(card.Key)
+	}
+	if !s.markAgentReviewedIfPending(card.Key) && hadUnread {
+		s.reconcileWorkbenchMarkersOnly()
+	}
 	s.recordAgentVisit(card.Key)
 	if card.PaneID != "" {
 		s.selectPane(card.PaneID)
