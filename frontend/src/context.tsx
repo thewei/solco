@@ -75,15 +75,17 @@ export function ContextControl(props: {
       live = false;
     };
   }, [used]);
+  const closeRef = useRef(props.onClose);
+  closeRef.current = props.onClose;
   useEffect(() => {
     if (!open) return;
     const away = (event: MouseEvent) => {
-      if (!root.current?.contains(event.target as Node)) props.onClose();
+      if (!root.current?.contains(event.target as Node)) closeRef.current();
     };
     const key = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.stopPropagation();
-        props.onClose();
+        closeRef.current();
       }
     };
     window.addEventListener("mousedown", away, true);
@@ -92,7 +94,7 @@ export function ContextControl(props: {
       window.removeEventListener("mousedown", away, true);
       window.removeEventListener("keydown", key, true);
     };
-  }, [open, props.onClose]);
+  }, [open]);
 
   const window_ = usage?.window ?? 0;
   const fraction = window_ > 0 ? Math.min(1, used / window_) : null;
