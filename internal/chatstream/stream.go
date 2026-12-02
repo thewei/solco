@@ -351,11 +351,27 @@ func (b *Buffer) Overlay(base []chatsession.ChatTurn) []chatsession.ChatTurn {
 		strings.HasPrefix(b.Text, base[len(base)-1].Narration) {
 		out := append([]chatsession.ChatTurn(nil), base...)
 		previous := base[len(base)-1]
-		previous.Live = true
+		previous.Live = !b.Completed && (!b.Ended || !allToolsDone(b.Tools))
 		previous.Narration = b.Text
+		previous.Steps = append([]chatsession.ChatStep(nil), previous.Steps...)
+		previous.Tools = append([]chatsession.ChatTool(nil), previous.Tools...)
+		if b.Thinking != "" {
+			thinking := b.Thinking
+			previous.Thinking = &thinking
+			foundThinking := false
+			for i := len(previous.Steps) - 1; i >= 0; i-- {
+				if previous.Steps[i].Kind == "thinking" {
+					previous.Steps[i].Text = thinking
+					foundThinking = true
+					break
+				}
+			}
+			if !foundThinking {
+				previous.Steps = append([]chatsession.ChatStep{{Kind: "thinking", Text: thinking}}, previous.Steps...)
+			}
+		}
 		// Update the existing narration step in the same position; when
 		// no step matches, add the suffix as a final narration step.
-		previous.Steps = append([]chatsession.ChatStep(nil), previous.Steps...)
 		replaced := false
 		for i := len(previous.Steps) - 1; i >= 0; i-- {
 			if previous.Steps[i].Kind == "narration" && strings.HasPrefix(b.Text, previous.Steps[i].Text) {
@@ -366,6 +382,24 @@ func (b *Buffer) Overlay(base []chatsession.ChatTurn) []chatsession.ChatTurn {
 		}
 		if !replaced {
 			previous.Steps = append(previous.Steps, chatsession.ChatStep{Kind: "narration", Text: b.Text[len(base[len(base)-1].Narration):]})
+		}
+		matched := make([]bool, len(previous.Steps))
+		for _, item := range b.Tools {
+			found := false
+			for j := range previous.Steps {
+				if !matched[j] && previous.Steps[j].Kind == "tool" && previous.Steps[j].ToolName == item.name {
+					previous.Steps[j].ToolDone = previous.Steps[j].ToolDone || item.done
+					previous.Steps[j].ToolError = previous.Steps[j].ToolError || item.failed
+					matched[j] = true
+					found = true
+					break
+				}
+			}
+			if !found {
+				previous.Tools = append(previous.Tools, chatsession.ChatTool{Name: item.name, IsError: item.failed})
+				previous.Steps = append(previous.Steps, chatsession.ChatStep{Kind: "tool", ToolName: item.name, ToolDone: item.done, ToolError: item.failed})
+				matched = append(matched, true)
+			}
 		}
 		out[len(out)-1] = previous
 		return out
