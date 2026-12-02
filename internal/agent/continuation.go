@@ -159,6 +159,9 @@ func PlanHistoryContinuation(source ContinuationSource, target *history.AgentID,
 // Antigravity IDE conversations live outside antigravity-cli's store and must
 // hand over via ContextTransfer instead of `agy --conversation`.
 func canNativeResume(source ContinuationSource) bool {
+	if !source.ResumeSupported {
+		return false
+	}
 	if !ResumeSupported(source.Agent) {
 		return false
 	}
