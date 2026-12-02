@@ -129,18 +129,13 @@ func (s *Shell) chatSurfaceHeader(c *ui.Context, k *gorexColors) {
 		})
 		ui.Text(c, title).FontSize(Typography().Body).FontWeight(WeightSemibold).TextColor(k.text).
 			SingleLine().Ellipsis("…").Shrink(0).MaxWidthPercent(60)
-		if !launching {
-			if _, hasCard := s.agentCardForPane(s.chatPaneID); hasCard && s.chatConversationID != "" {
-				statusPill(c, s.chatDispositionSummary(), s.chatDispositionTone())
+		if !launching && (len(s.terminals) > 1 || !s.settings.General.TabsInTitleBar()) {
+			if a := s.paneAgent(s.chatPaneID); a != nil && a.Status != "" {
+				statusIndicator(c, agent.ParseOperationalState(a.Status))
 			}
 		}
 		ui.Spacer(c)
 		s.detailReturnButton(c, k, gorexIconBtn, gorexIconGlyph)
 		s.surfaceToggle(c, k, WorkspaceSurfaceChat, s.chatPaneID)
-		if !launching {
-			if a := s.paneAgent(s.chatPaneID); a != nil && a.Status != "" {
-				statusIndicator(c, agent.ParseOperationalState(a.Status))
-			}
-		}
 	})
 }
