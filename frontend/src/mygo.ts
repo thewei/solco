@@ -309,12 +309,6 @@ export interface AssistantsView {
   selected: string;
   detail?: AssistantsDetail;
   /**
-   * Groups are the Group rows; SelectedGroup, when set, is the Group the
-   * page is on instead of an Assistant's chat (no Detail is read then).
-   */
-  groups: OverviewGroup[];
-  selectedGroup: string;
-  /**
    * Agents are the Herdr agents a Coordinator may run on (Chat-capable and
    * switched on in Settings → Agents, last used first); DefaultAgent is the
    * first of them.
@@ -395,6 +389,7 @@ export interface ChatBridgeState {
    */
   seq: number;
   conversationId: string;
+  paneId?: string;
   title?: string;
   provider?: string;
   /**
@@ -1015,83 +1010,6 @@ export interface GoalPlan {
   updatedAt: number;
 }
 
-/** Group is a conversation of the person with two or more Assistants. */
-export interface Group {
-  id: string;
-  title: string;
-  status: string;
-  members: GroupMember[];
-  lastSeq: number;
-  revision: number;
-  createdAt: number;
-  updatedAt: number;
-}
-
-/**
- * GroupAgentState is the Agent an Assistant runs for a Group (none until the
- * first @-mention starts it).
- */
-export interface GroupAgentState {
-  assistantId: string;
-  state: string;
-  paneId?: string;
-}
-
-/** GroupDelivery says whether a mentioned Assistant has been told of a message. */
-export interface GroupDelivery {
-  id: string;
-  messageId: string;
-  assistantId: string;
-  state: string;
-  attempts: number;
-}
-
-/** GroupFeed is what a client renders. */
-export interface GroupFeed {
-  group: Group;
-  messages: GroupMessage[];
-  deliveries: GroupDelivery[];
-  tasks: GroupTaskCard[];
-  agents: GroupAgentState[];
-  seq: number;
-}
-
-/** GroupMember is one Assistant in a Group. */
-export interface GroupMember {
-  assistantId: string;
-  name: string;
-  status: string;
-}
-
-/**
- * GroupMessage is one row of a Group's log. A `fact` is a receipt the core
- * wrote itself (Fact says which); a `task` row points at a live task.
- */
-export interface GroupMessage {
-  seq: number;
-  id: string;
-  groupId: string;
-  authorKind: string;
-  authorId?: string;
-  kind: string;
-  body: string;
-  mentions: string[];
-  replyTo?: string;
-  taskId?: string;
-  fact?: unknown;
-  createdAt: number;
-}
-
-/** GroupTaskCard is a task's live state for a card in a Group. */
-export interface GroupTaskCard {
-  taskId: string;
-  assistantId: string;
-  title: string;
-  state: string;
-  needsYou: boolean;
-  updatedAt: number;
-}
-
 /**
  * Inbox is the snapshot: items by priority, the count that needs a person and
  * the event watermark it was read at.
@@ -1220,19 +1138,6 @@ export interface Notes {
   assistantId: string;
   user: NoteFile;
   assistant: NoteFile;
-}
-
-/**
- * OverviewGroup is one Group's light row: members, log length, @-mentions
- * still on their way.
- */
-export interface OverviewGroup {
-  id: string;
-  title: string;
-  members: GroupMember[];
-  lastSeq: number;
-  open: number;
-  updatedAt: number;
 }
 
 /** OverviewRow is one Assistant's counters. */
@@ -1534,20 +1439,19 @@ export const chat = {
     return call("chat.CancelQueuedItem", requestID);
   },
   /**
-   * SendQueuedNow atomically withdraws one unclaimed follow-up by request id
-   * and delivers it immediately via InterruptAndSend, or returns the current
-   * projection without interrupting if it was already claimed or delivered.
-   */
-  sendQueuedNow(requestID: string): Promise<ChatBridgeState> {
-    return call("chat.SendQueuedNow", requestID);
-  },
-  /**
    * Catalog lists the Skills, commands and models the composer can offer. It
    * reads the provider's own files (and pi/omp's read-only model listing, cached
    * ten minutes) and executes no command.
    */
   catalog(): Promise<ChatCatalog> {
     return call("chat.Catalog");
+  },
+  /**
+   * CloseTUIComposer hides the TUI composer overlay for the currently selected
+   * Agent pane and returns focus to the terminal.
+   */
+  closeTUIComposer(): Promise<void> {
+    return call("chat.CloseTUIComposer");
   },
   /**
    * ContextUsage reads the bound live session's usage once (the card's open)
@@ -1665,6 +1569,30 @@ export const chat = {
     return call("chat.Send", text);
   },
   /**
+   * SendQueuedNow atomically withdraws one unclaimed follow-up by request id
+   * and immediately delivers it via InterruptAndSend. If the background worker
+   * already claimed or delivered the item, it returns the current projection
+   * without interrupting or re-sending.
+   */
+  sendQueuedNow(requestID: string): Promise<ChatBridgeState> {
+    return call("chat.SendQueuedNow", requestID);
+  },
+  /**
+   * SetTUIComposerFocused tracks whether the /tui-composer WebView owns keyboard
+   * focus so terminal.View does not steal focus back via AutoFocus.
+   */
+  setTUIComposerFocused(focused: boolean): Promise<void> {
+    return call("chat.SetTUIComposerFocused", focused);
+  },
+  /**
+   * SetTUIComposerHeight updates the overlay height reported by /tui-composer's
+   * ResizeObserver so the transparent WebView expands cleanly for wrapped lines
+   * or open popovers and shrinks back when they close.
+   */
+  setTUIComposerHeight(height: number): Promise<void> {
+    return call("chat.SetTUIComposerHeight", height);
+  },
+  /**
    * ShowContextMenu pops up the chat's macOS context menu at the pointer. The
    * page calls it from its contextmenu handler (editable fields keep the
    * system's own editing menu). It returns once the menu closes.
@@ -1724,14 +1652,6 @@ export const assistants = {
   archiveAssistant(requestID: string, id: string, revision: number): Promise<void> {
     return call("assistants.ArchiveAssistant", requestID, id, revision);
   },
-  /**
-   * ArchiveGroup hides a Group, keeping its log (Settings → Archived Assistants
-   * restores or deletes it). The core refuses while a Group Agent's Herdr pane is
-   * not verified closed; the page shows that refusal in its dialog.
-   */
-  archiveGroup(requestID: string, id: string, revision: number): Promise<void> {
-    return call("assistants.ArchiveGroup", requestID, id, revision);
-  },
   /** Behavior reads the proactivity rules (defaults when never set). */
   behavior(id: string): Promise<Proactivity> {
     return call("assistants.Behavior", id);
@@ -1749,10 +1669,6 @@ export const assistants = {
   /** CreateAssistant adds an Assistant and selects it. */
   createAssistant(requestID: string, name: string, description: string): Promise<string> {
     return call("assistants.CreateAssistant", requestID, name, description);
-  },
-  /** CreateGroup records a Group of at least two Assistants and opens it. */
-  createGroup(requestID: string, title: string, members: string[]): Promise<string> {
-    return call("assistants.CreateGroup", requestID, title, members);
   },
   /** CreateTask queues a task for an Assistant. */
   createTask(requestID: string, in_: CreateTaskInput): Promise<void> {
@@ -1792,17 +1708,6 @@ export const assistants = {
   /** GrantMCP allows or withdraws one server for the Assistant (next start). */
   grantMCP(requestID: string, id: string, serverID: string, granted: boolean): Promise<void> {
     return call("assistants.GrantMCP", requestID, id, serverID, granted);
-  },
-  /**
-   * GroupFeed reads a Group's log: the newest page when since is 0, else what
-   * came after it. The page asks every couple of seconds while it is visible.
-   */
-  groupFeed(id: string, since: number): Promise<GroupFeed> {
-    return call("assistants.GroupFeed", id, since);
-  },
-  /** GroupMember adds or removes one Assistant. */
-  groupMember(requestID: string, id: string, assistantID: string, add: boolean): Promise<void> {
-    return call("assistants.GroupMember", requestID, id, assistantID, add);
   },
   /** MergeReview merges a review whose card was approved and still describes the branch. */
   mergeReview(reviewID: string): Promise<void> {
@@ -1844,13 +1749,6 @@ export const assistants = {
     return call("assistants.Persona", id);
   },
   /**
-   * PostGroupMessage is the person's own message. mentions are member ids; each
-   * member's @Name must be in the text, and only those Assistants are woken.
-   */
-  postGroupMessage(requestID: string, groupID: string, text: string, mentions: string[], replyTo: string): Promise<void> {
-    return call("assistants.PostGroupMessage", requestID, groupID, text, mentions, replyTo);
-  },
-  /**
    * PreviewCoordinator shows the Assistant's previous Coordinator conversation,
    * read-only, until a live Coordinator is bound. It is a no-op (and reports
    * false) while the Chat already sits on the Coordinator's own pane, so a late
@@ -1878,10 +1776,6 @@ export const assistants = {
   /** RenameAssistant renames one Assistant. */
   renameAssistant(requestID: string, id: string, name: string, revision: number): Promise<void> {
     return call("assistants.RenameAssistant", requestID, id, name, revision);
-  },
-  /** RenameGroup changes a Group's title. */
-  renameGroup(requestID: string, id: string, title: string, revision: number): Promise<void> {
-    return call("assistants.RenameGroup", requestID, id, title, revision);
   },
   /**
    * ResolveCoordinatorReport is an explicit choice after the person checks
@@ -1927,10 +1821,6 @@ export const assistants = {
    */
   saveRuntime(requestID: string, id: string, agent: string, model: string, effort: string, revision: number, idleSleepMin: number): Promise<void> {
     return call("assistants.SaveRuntime", requestID, id, agent, model, effort, revision, idleSleepMin);
-  },
-  /** SelectGroup records the Group the page is on (the sidebar row follows). */
-  selectGroup(id: string): Promise<void> {
-    return call("assistants.SelectGroup", id);
   },
   /** SetAssistantEnabled pauses or resumes one Assistant. */
   setAssistantEnabled(requestID: string, id: string, enabled: boolean, revision: number): Promise<void> {
@@ -2076,4 +1966,9 @@ export const events = {
    * inside a thread; the desktop has no such bar and never sends it (the generated client still declares it).
    */
   feedbackBack: event<string>("feedback:back"),
+  /**
+   * tuiComposerFocus asks the /tui-composer page to focus its textarea after
+   * opening or switching to another open Agent pane.
+   */
+  chatTuiComposerFocus: event<string>("chat:tui-composer-focus"),
 } as const;

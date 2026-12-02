@@ -60,6 +60,7 @@ type ChatBridgeState struct {
 	// next change).
 	Seq            uint64 `json:"seq"`
 	ConversationID string `json:"conversationId"`
+	PaneID         string `json:"paneId,omitempty"`
 	Title          string `json:"title,omitempty"`
 	Provider       string `json:"provider,omitempty"`
 	// VoiceSource is "chatgpt" while dictation goes through the ChatGPT
@@ -191,6 +192,48 @@ func (b *ChatBridge) Snapshot(ctx context.Context) (ChatBridgeState, error) {
 		state = b.shell.deliverChatBridgeState()
 	})
 	return state, nil
+}
+
+// SetTUIComposerHeight updates the overlay height reported by /tui-composer's
+// ResizeObserver so the transparent WebView expands cleanly for wrapped lines
+// or open popovers and shrinks back when they close.
+func (b *ChatBridge) SetTUIComposerHeight(ctx context.Context, height float64) error {
+	b.shell.callOnWindow(func() {
+		next := float32(height)
+		if next < 0 {
+			next = 0
+		}
+		diff := next - b.shell.tuiComposer.reportedHeight
+		if diff < 0 {
+			diff = -diff
+		}
+		if diff < 1 {
+			return
+		}
+		b.shell.tuiComposer.reportedHeight = next
+	})
+	return nil
+}
+
+// SetTUIComposerFocused tracks whether the /tui-composer WebView owns keyboard
+// focus so terminal.View does not steal focus back via AutoFocus.
+func (b *ChatBridge) SetTUIComposerFocused(ctx context.Context, focused bool) error {
+	b.shell.callOnWindow(func() {
+		if b.shell.tuiComposer.focused == focused {
+			return
+		}
+		b.shell.tuiComposer.focused = focused
+	})
+	return nil
+}
+
+// CloseTUIComposer hides the TUI composer overlay for the currently selected
+// Agent pane and returns focus to the terminal.
+func (b *ChatBridge) CloseTUIComposer(ctx context.Context) error {
+	b.shell.callOnWindow(func() {
+		b.shell.closeTUIComposer(b.shell.selectedPaneID)
+	})
+	return nil
 }
 
 // Send routes the prompt through the same disposition decision as the
@@ -779,6 +822,7 @@ func (s *Shell) chatBridgeState() ChatBridgeState {
 	state := ChatBridgeState{
 		Seq:            s.chatStateSeq,
 		ConversationID: s.chatConversationID,
+		PaneID:         s.chatPaneID,
 		Loading:        s.chatLoading,
 		Disposition:    chatBridgeDisposition(s.chatDispositionNow()),
 		Outcome:        s.chatOutcome,

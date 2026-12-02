@@ -3211,3 +3211,56 @@ html[data-host="phone"] .sess-state.invite.draft {
     animation: none;
   }
 }
+
+/* Agent TUI bottom-anchored rich composer overlay (/tui-composer). */
+html[data-surface="tui-composer"],
+html[data-surface="tui-composer"] body,
+html[data-surface="tui-composer"] #root {
+  background: transparent;
+}
+
+.chat.composer-only {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  background: transparent;
+}
+
+.chat.composer-only .composer {
+  padding: 0;
+  background: transparent;
+}
+
+.chat.composer-only .composer > .col {
+  max-width: none;
+  width: 100%;
+  padding: 0;
+}
+
+/* Keep popovers in normal flow above the mask so ResizeObserver reports the
+   combined height cleanly without clipping or circular vh loops. */
+.chat.composer-only .completions {
+  position: static;
+  margin: 0 8px 6px;
+  max-height: 220px;
+}
+
+.chat.composer-only .queue-card,
+.chat.composer-only .ctxhint,
+.chat.composer-only .outcome {
+  margin-left: 8px;
+  margin-right: 8px;
+}
+
+/* Solid card backdrop behind the composer box so the underlying Agent TUI's
+   native input box and cursor never bleed through margins or rounded corners. */
+.chat.composer-only .tui-composer-mask {
+  background: var(--content);
+  border-top: 1px solid var(--hair1);
+  padding: 6px 8px 6px;
+}
+
+.chat.composer-only .cmp {
+  box-shadow: var(--float-shadow);
+}

@@ -135,6 +135,9 @@ func (s *Shell) applyPaneSelection(paneID string) {
 	s.setProjectExpanded(pane.ProjectID, true)
 	s.setTabExpanded(pane.TabID, true)
 	s.syncSelectionPresentation()
+	if s.surface.current() == WorkspaceSurfaceTerminal && s.tuiComposerOpenFor(pane.ID) {
+		s.syncTUIComposerBinding(pane.ID)
+	}
 	s.markAgentReviewedForPane(pane.ID)
 	s.retireForeignLaunch(s.selectedProjectID)
 }

@@ -515,6 +515,7 @@ type Shell struct {
 	tabBarSelected    string
 	tabBarRevealUntil time.Time                                // the selected chip is kept scrolled into view until then
 	onReorder         func(from, to treeNodeDrag, before bool) // test seam: a drop that passed canReorderTree
+	onMerge           func(from, to treeNodeDrag)              // test seam: a Tab dropped onto the middle of another Tab (mergeTabs)
 	tabRects          map[string]ui.Rect                       // each Tab chip's box last frame (tabbar.go)
 	tabGapBefore      map[string]float32                       // the open width before each chip last frame
 	tabDrop           tabDropSide                              // the chip a dragged Tab hovers and the half of it
@@ -660,6 +661,7 @@ type Shell struct {
 	// chatWebviewBroken latches a failed creation so the native chat stays.
 	chatWebview       *mygo.WebView
 	chatWebviewBroken bool
+	tuiComposer       tuiComposerState
 	// filesWebview is the AVIF/ICO preview page's embedded WebView (product
 	// decision 2026-11-08); it exists only while one of those two formats is
 	// the open file, and filesWebviewBroken latches a failed creation so the

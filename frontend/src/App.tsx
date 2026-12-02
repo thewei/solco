@@ -114,7 +114,7 @@ function offlineState(base: ChatBridgeState | null, history = false): ChatBridge
   };
 }
 
-export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.ReactNode; offline?: OfflineChat; localCommands?: LocalCommand[] } = {}) {
+export function App({ dockAbove, offline, localCommands, composerOnly = false }: { dockAbove?: React.ReactNode; offline?: OfflineChat; localCommands?: LocalCommand[]; composerOnly?: boolean } = {}) {
   const [bridgeState, setStateRaw] = useState<ChatBridgeState | null>(null);
   const isOffline = offline !== undefined;
   const offlineHistory = offline?.history === true;
@@ -404,7 +404,7 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
 
   // Drafts persist per conversation across pane switches and page reloads
   // (local storage, keyed by conversation id; see drafts.ts).
-  const conversationId = state?.conversationId ?? "";
+  const conversationId = state?.conversationId || (composerOnly && state?.paneId ? `pane:${state.paneId}` : "");
   const convIdRef = useRef(conversationId);
   convIdRef.current = conversationId;
   // A past session opened from Sessions: the transcript alone, nothing to
@@ -1570,6 +1570,82 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
     (transcribing ? "Transcribing…" : recording ? "Listening… ⏎ or ■ finishes · Esc cancels" : "");
   const hasHint = note !== "" || micDenied || (clipFailed && !transcribing);
 
+  const composerOverlayRef = useRef<HTMLDivElement>(null);
+  const lastReportedHeightRef = useRef(0);
+
+  useEffect(() => {
+    if (!composerOnly) return;
+    document.documentElement.dataset.surface = "tui-composer";
+    return () => {
+      if (document.documentElement.dataset.surface === "tui-composer") {
+        delete document.documentElement.dataset.surface;
+      }
+    };
+  }, [composerOnly]);
+
+  useEffect(() => {
+    if (!composerOnly) return;
+    const focusBox = () => {
+      requestAnimationFrame(() => composerRef.current?.focus());
+    };
+    focusBox();
+    return events.chatTuiComposerFocus.on(focusBox);
+  }, [composerOnly]);
+
+  useEffect(() => {
+    if (!composerOnly) return;
+    const el = composerOverlayRef.current;
+    if (!el) return;
+    const measure = () => {
+      const rect = el.getBoundingClientRect();
+      let top = rect.top;
+      const ctxCard = el.querySelector<HTMLElement>(".ctxcard");
+      if (ctxCard) {
+        const cr = ctxCard.getBoundingClientRect();
+        if (cr.height > 0 && cr.top < top) top = cr.top - 6;
+      }
+      const next = Math.ceil(Math.max(0, rect.bottom - top));
+      if (Math.abs(next - lastReportedHeightRef.current) >= 1) {
+        lastReportedHeightRef.current = next;
+        void chat.setTUIComposerHeight(next).catch(() => {});
+      }
+    };
+    measure();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    ro?.observe(el);
+    window.addEventListener("resize", measure);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [composerOnly, panel, slash.length, completions.length, files.length, draft, hasHint, state?.queuedItems?.length, state?.outcome]);
+
+  const onComposerOverlayFocus = useCallback(() => {
+    if (!composerOnly) return;
+    void chat.setTUIComposerFocused(true).catch(() => {});
+  }, [composerOnly]);
+
+  const onComposerOverlayBlur = useCallback(
+    (event: React.FocusEvent<HTMLDivElement>) => {
+      if (!composerOnly) return;
+      const next = event.relatedTarget as Node | null;
+      if (next && event.currentTarget.contains(next)) return;
+      void chat.setTUIComposerFocused(false).catch(() => {});
+    },
+    [composerOnly],
+  );
+
+  const onComposerOverlayKeyDown = useCallback(
+    (event: React.KeyboardEvent<HTMLDivElement>) => {
+      if (!composerOnly || event.key !== "Escape" || event.nativeEvent.isComposing) return;
+      if (panel !== null || slash.length > 0 || completions.length > 0 || recording || transcribing) return;
+      if (draft.trim() !== "") return;
+      event.preventDefault();
+      void chat.closeTUIComposer().catch(() => {});
+    },
+    [composerOnly, panel, slash.length, completions.length, recording, transcribing, draft],
+  );
+
   // A browser's right-click menu (Reload, Inspect) has no place in an app:
   // the system menu below is built from what is under the pointer. Editable
   // fields keep the system's own editing menu (Cut/Copy/Paste, Spelling,
@@ -1593,8 +1669,8 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
   return (
     <SubagentContext.Provider value={subCtx}>
     <div
-      className={subOpen ? "chat with-drawer" : "chat"}
-      style={subOpen ? ({ "--drawer-w": `${drawerW}px` } as React.CSSProperties) : undefined}
+      className={composerOnly ? "chat composer-only" : subOpen ? "chat with-drawer" : "chat"}
+      style={!composerOnly && subOpen ? ({ "--drawer-w": `${drawerW}px` } as React.CSSProperties) : undefined}
       onContextMenu={onContextMenu}
       onDragEnter={(event) => {
         if (readOnly || voiceBusy || !canAttach || !hasFiles(event)) return;
@@ -1619,6 +1695,8 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
       }}
     >
       {dragging ? <div className="dropveil">Drop to attach</div> : null}
+      {composerOnly ? null : (
+      <>
       <div className={`topline${scrolled ? " on" : ""}`} aria-hidden="true" />
       {linkHint ? (
         <div className="linkhint" aria-hidden="true">
@@ -1795,6 +1873,8 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
           </button>
         </div>
       ) : null}
+      </>
+      )}
       {readOnly ? (
         dockAbove ? (
           <div className="composer">
@@ -1802,10 +1882,16 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
           </div>
         ) : null
       ) : (
-        <div className="composer">
+        <div
+          ref={composerOverlayRef}
+          className="composer"
+          onFocus={onComposerOverlayFocus}
+          onBlur={onComposerOverlayBlur}
+          onKeyDown={onComposerOverlayKeyDown}
+        >
           <div className="col">
             {dockAbove}
-            {planVisible || runningSubagents ? (
+            {!composerOnly && (planVisible || runningSubagents) ? (
               <TasksTray
                 plan={planVisible ? state?.plan : undefined}
                 subagents={state?.subagents}
@@ -1815,7 +1901,7 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
                 onToggle={(open) => setPanel(open ? "tasks" : null)}
               />
             ) : null}
-            {state?.interactions?.length ? (
+            {!composerOnly && state?.interactions?.length ? (
               state.interactions.map((interaction, index) => (
                 <QuestionDock
                   key={interaction.id}
@@ -1835,7 +1921,7 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
                   }}
                 />
               ))
-            ) : disposition === "terminal" ? (
+            ) : !composerOnly && disposition === "terminal" ? (
               <BlockedDock onOpenTerminal={openTerminal} reason={state?.terminalReason} />
             ) : null}
             {state?.outcome && !outbox ? <div className="outcome">{state.outcome}</div> : null}
@@ -1915,7 +2001,7 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
                 </button>
               </div>
             ) : null}
-            {state?.canReview && (state.changedFiles ?? 0) > 0 ? (
+            {!composerOnly && state?.canReview && (state.changedFiles ?? 0) > 0 ? (
               <div className="changes-pill" role="group" aria-label="Changes in this workspace">
                 <span>
                   <Icon name="filediff" size={18} />
@@ -1926,6 +2012,7 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
                 </button>
               </div>
             ) : null}
+            <div className={composerOnly ? "tui-composer-mask" : undefined}>
             <ChatComposerBox rest={atRest}>
               <AttachChips files={files} previews={previews.current} onRemove={removeFile} />
               <ChatComposerTextarea
@@ -2089,10 +2176,11 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
               ) : null}
             </div>
             ) : null}
+            </div>
           </div>
         </div>
       )}
-      {subOpen && openSub ? (
+      {!composerOnly && subOpen && openSub ? (
         <SubagentDrawer
           id={openSub}
           onWidth={setDrawerW}

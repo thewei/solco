@@ -340,6 +340,10 @@ type TerminalSettings struct {
 	// gorex gradient shows through. Presentation only: it never touches
 	// Herdr-owned terminal identity or program output.
 	Transparent bool `json:"transparent"`
+	// TUIComposerButtonY remembers the vertical anchor ratio (0.08..0.88) of
+	// the right-edge TUI composer toggle button along Agent terminal cards;
+	// 0 uses the default resting position.
+	TUIComposerButtonY float64 `json:"tui_composer_button_y,omitempty"`
 }
 
 // WorkbenchSettings holds Git Workbench presentation preferences (0.10).

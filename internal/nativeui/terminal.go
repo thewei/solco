@@ -565,6 +565,7 @@ func (s *Shell) paneCard(c *ui.Context, k *gorexColors, surface *terminalSurface
 	card.Children(func() {
 		s.paneCardHeader(c, k, surface, focused, hovered)
 		body := ui.Box(c).Grow(1).MinHeight(0).Padding(0, 5, 6, 5)
+		bodyBounds := body.Bounds()
 		body.Children(func() {
 			// Real-terminal semantics (F144, routing in attach_mouse.go):
 			// the view owns every pointer event — no overlay child. It
@@ -578,19 +579,26 @@ func (s *Shell) paneCard(c *ui.Context, k *gorexColors, surface *terminalSurface
 					s.terminalPaneMenu(c, m, surface)
 				})
 			}
-			if surface.focused && !s.terminalFind.open {
+			if surface.focused && !s.terminalFind.open && !s.tuiComposerBlocksTerminalFocus(surface.paneID) {
 				view.AutoFocus()
 			}
 			if view.Focused() {
 				if surface.paneID != s.selectedPaneID {
 					s.selectPane(surface.paneID)
 				}
+				if s.tuiComposer.focused {
+					s.tuiComposer.focused = false
+				}
 				s.markAgentReviewedForPane(surface.paneID)
 			}
 			s.takenOverBanner(c, surface)
 			if surface.scrollOffset > 0 && !surface.takenOver && !surface.disconnected {
 				t := c.Theme()
-				btn := ui.ButtonBase(c.Key("scroll-latest")).Absolute().Right(14).Bottom(12).
+				scrollBottom := float32(12)
+				if surface.focused && s.tuiComposerOpenFor(surface.paneID) {
+					scrollBottom = s.tuiComposerOverlayHeight(surface, bodyBounds.H) + 10
+				}
+				btn := ui.ButtonBase(c.Key("scroll-latest")).Absolute().Right(14).Bottom(scrollBottom).
 					Padding(4, 10).Radius(999).Background(t.Surface).
 					Border(1, designTokens(t.Dark).BorderSubtle).FocusRing(false).Label("Jump to latest")
 				btn.Children(func() {
@@ -601,6 +609,8 @@ func (s *Shell) paneCard(c *ui.Context, k *gorexColors, surface *terminalSurface
 					s.dispatchPaneScroll(surface.paneID, 0)
 				}
 			}
+			s.renderTUIComposerOverlay(c, surface, bodyBounds.H)
+			s.renderTUIComposerToggle(c, surface, bodyBounds.H)
 		})
 		// Persistent animated drop-zone ghost overlay (140ms ease-out via
 		// host.Animate; automatically snaps when Reduce Motion is enabled).
@@ -620,13 +630,13 @@ func (s *Shell) paneCard(c *ui.Context, k *gorexColors, surface *terminalSurface
 			t := c.Theme()
 			ghostHost.Children(func() {
 				ui.Box(c.Key("drop-ghost-rect")).Absolute().Left(gx).Top(gy).Width(gw).Height(gh).
-					Radius(8).Background(t.Accent.Alpha(0.14 * alpha)).
-					Border(1.5, t.Accent.Alpha(0.72 * alpha)).
+					Radius(8).Background(t.Accent.Alpha(0.14*alpha)).
+					Border(1.5, t.Accent.Alpha(0.72*alpha)).
 					Center().PassThrough().Children(func() {
 					if dropLabel != "" {
 						ui.Row(c.Key("card-drop-target")).Padding(5, 11).Radius(999).
-							Background(t.Surface.Alpha(0.95 * alpha)).
-							Border(1, t.Accent.Alpha(0.55 * alpha)).
+							Background(t.Surface.Alpha(0.95*alpha)).
+							Border(1, t.Accent.Alpha(0.55*alpha)).
 							PassThrough().Children(func() {
 							ui.Text(c, dropLabel).FontSize(Typography().BodySmall).FontWeight(WeightSemibold).
 								TextColor(t.Accent.Alpha(alpha)).SingleLine().PassThrough()

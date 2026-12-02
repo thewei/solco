@@ -18,6 +18,7 @@ const FeedbackPage = React.lazy(() =>
 
 const isFeedback = /\/feedback\/?$/.test(window.location.pathname);
 const isAssistants = /\/assistants\/?$/.test(window.location.pathname);
+const isTuiComposer = /\/tui-composer\/?$/.test(window.location.pathname);
 
 // Dev-only crash visor: an embedded WKWebView has no inspector in the
 // acceptance loop, so surface fatal page errors on the page itself.
@@ -51,6 +52,8 @@ root.render(
       <React.Suspense fallback={<div className="as-boot" />}>
         <AssistantsPage />
       </React.Suspense>
+    ) : isTuiComposer ? (
+      <App composerOnly />
     ) : (
       <App />
     )}
