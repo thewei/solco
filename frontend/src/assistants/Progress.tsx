@@ -16,11 +16,11 @@ export function WorkPulse({ row, onTasks }: { row?: OverviewRow; onTasks: () => 
     row.done > 0 ? String(row.done) + " finished" : "",
     other > 0 ? String(other) + " other statuses" : "",
   ].filter(Boolean);
+  const summary = parts.join(" · ") || "Preparing work";
+  const compact = row.running > 0 ? `${row.running} running` : row.queued > 0 ? `${row.queued} queued` : `${row.tasks} ${row.tasks === 1 ? "task" : "tasks"}`;
   return (
-    <section className="as-workpulse" aria-label="Assistant task progress">
-      <span className="as-workpulse-title">Work</span>
-      <span className="as-workpulse-stats">{parts.join(" · ") || "Preparing work"}</span>
-      <button type="button" className="as-link" onClick={onTasks}>View tasks</button>
-    </section>
+    <button type="button" className="as-workpulse" aria-label={`Assistant task progress: ${summary}`} title={summary} onClick={onTasks}>
+      {compact}
+    </button>
   );
 }

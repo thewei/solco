@@ -1061,21 +1061,24 @@
   padding-left: 24px;
 }
 
-/* One status lane for every independent task owned by a Coordinator. */
+/* Compact header pill for independent tasks owned by a Coordinator. */
 .as-workpulse {
   flex: none;
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 10px;
-  min-height: 29px;
-  padding: 3px 20px;
-  border-bottom: 1px solid var(--hair);
-  font-size: 12px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--hair);
+  border-radius: 999px;
+  background: transparent;
+  font-size: 11px;
   color: var(--text-muted);
+  cursor: pointer;
 }
-.as-workpulse-title { font-weight: 600; color: var(--text); }
-.as-workpulse-stats { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.as-workpulse .as-link { flex: none; }
+.as-workpulse:hover {
+  color: var(--text);
+  border-color: var(--border);
+}
 
 .as-review {
   display: flex;

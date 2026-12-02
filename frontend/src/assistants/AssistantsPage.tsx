@@ -269,6 +269,7 @@ export function AssistantsPage() {
             {needsCount} {needsCount === 1 ? "needs" : "need"} you
           </button>
         ) : null}
+        <WorkPulse row={row} onTasks={() => { setFilter("open"); setTab("tasks"); }} />
         <span className="as-grow" />
         <button type="button" className={`as-ib ${tab ? "on" : ""}`} onClick={() => setTab(tab ? null : needsCount > 0 ? "needs" : "tasks")}>
           More
@@ -285,9 +286,6 @@ export function AssistantsPage() {
                   New task…
                 </button>
                 <hr />
-                <button type="button" role="menuitem" onClick={choose(() => setTab("settings"))}>
-                  Settings…
-                </button>
                 <button type="button" role="menuitem" onClick={choose(() => setForm("rename"))}>
                   Rename…
                 </button>
@@ -316,8 +314,7 @@ export function AssistantsPage() {
           </button>
         </div>
       ) : null}
-      {needsCount > 0 ? <Strip pending={pending} others={others} open={stripOpen} setOpen={setStripOpen} act={act} more={(to, f) => { if (f) setFilter(f); setTab(to ?? "needs"); }} /> : null}
-      <WorkPulse row={row} onTasks={() => { setFilter("open"); setTab("tasks"); }} />
+      {needsCount > 0 && stripOpen ? <Strip pending={pending} others={others} setOpen={setStripOpen} act={act} more={(to, f) => { if (f) setFilter(f); setTab(to ?? "needs"); }} /> : null}
       {report?.state === "uncertain" ? (
         <section className="as-note warn as-report" aria-label="Progress update needs review">
           <strong>Progress update needs review</strong>
@@ -434,54 +431,50 @@ function coordinatorStatus(assistant: string, state: string, open: boolean, work
   return { label: "Sleeping", tone: "", hint: sleeps };
 }
 
-/** What needs the person, above the chat: approvals decide here, anything else points at the drawer. */
-function Strip({ pending, others, open, setOpen, act, more }: { pending: Approval[]; others: InboxItem[]; open: boolean; setOpen: (v: boolean) => void; act: Act; more: (to?: Tab, filter?: TaskFilter) => void }) {
-  const first = pending[0]?.action ?? others[0]?.title ?? "";
+/** What needs the person, expanded from the header pill: approvals decide here, anything else points at the drawer. */
+function Strip({ pending, others, setOpen, act, more }: { pending: Approval[]; others: InboxItem[]; setOpen: (v: boolean) => void; act: Act; more: (to?: Tab, filter?: TaskFilter) => void }) {
   return (
     <section className="as-strip" aria-label="Needs you">
       <div className="as-strip-top">
         <strong>{pending.length + others.length === 1 ? "1 needs you" : `${pending.length + others.length} need you`}</strong>
-        {!open ? <span className="as-meta as-ellipsis">{first}</span> : null}
         <span className="as-grow" />
-        <button type="button" className="as-link" onClick={() => setOpen(!open)}>
-          {open ? "Hide" : "Review"}
+        <button type="button" className="as-link" onClick={() => setOpen(false)}>
+          Hide
         </button>
       </div>
-      {open ? (
-        <>
-          {pending.map((p) => (
-            <div key={p.id} className="as-strip-item">
-              <div className="as-strip-text">
-                <strong>Approve?</strong>
-                <p className="as-text">{p.action}</p>
-                <span className="as-meta">{p.subjectKind}</span>
-              </div>
-              <button type="button" className="as-btn primary" onClick={() => act(() => assistants.decideApproval(rid(), p.id, p.actionHash, true))}>
-                Approve
-              </button>
-              <button type="button" className="as-btn" onClick={() => act(() => assistants.decideApproval(rid(), p.id, p.actionHash, false))}>
-                Deny
-              </button>
+      <>
+        {pending.map((p) => (
+          <div key={p.id} className="as-strip-item">
+            <div className="as-strip-text">
+              <strong>Approve?</strong>
+              <p className="as-text">{p.action}</p>
+              <span className="as-meta">{p.subjectKind}</span>
             </div>
-          ))}
-          {others.map((i) => (
-            <div key={i.id} className="as-strip-item">
-              <div className="as-strip-text">
-                <strong>{i.title}</strong>
-                <p className="as-meta">{i.detail}</p>
-              </div>
-              {i.paneId && i.actions?.includes("open_pane") ? (
-                <button type="button" className="as-btn" onClick={() => void assistants.openPane(i.paneId as string)}>
-                  Open Pane
-                </button>
-              ) : null}
-              <button type="button" className="as-btn" onClick={() => more()}>
-                Open
-              </button>
+            <button type="button" className="as-btn primary" onClick={() => act(() => assistants.decideApproval(rid(), p.id, p.actionHash, true))}>
+              Approve
+            </button>
+            <button type="button" className="as-btn" onClick={() => act(() => assistants.decideApproval(rid(), p.id, p.actionHash, false))}>
+              Deny
+            </button>
+          </div>
+        ))}
+        {others.map((i) => (
+          <div key={i.id} className="as-strip-item">
+            <div className="as-strip-text">
+              <strong>{i.title}</strong>
+              <p className="as-meta">{i.detail}</p>
             </div>
-          ))}
-        </>
-      ) : null}
+            {i.paneId && i.actions?.includes("open_pane") ? (
+              <button type="button" className="as-btn" onClick={() => void assistants.openPane(i.paneId as string)}>
+                Open Pane
+              </button>
+            ) : null}
+            <button type="button" className="as-btn" onClick={() => more()}>
+              Open
+            </button>
+          </div>
+        ))}
+      </>
     </section>
   );
 }
