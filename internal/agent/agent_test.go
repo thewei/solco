@@ -176,3 +176,21 @@ func indexOf(haystack, needle string) int {
 	}
 	return -1
 }
+
+func TestNotificationForContract(t *testing.T) {
+	for _, transition := range []AgentTransition{
+		TransitionReadyForReview, TransitionNeedsAttention, TransitionFailed, TransitionReady,
+	} {
+		if NotificationFor(transition, "X") == nil {
+			t.Fatalf("missing notification for %q", transition)
+		}
+	}
+	for _, transition := range []AgentTransition{
+		TransitionNone, TransitionFirstObservation, TransitionStartedWorking,
+		TransitionReviewCleared, TransitionInterrupted,
+	} {
+		if NotificationFor(transition, "X") != nil {
+			t.Fatalf("unexpected notification for %q", transition)
+		}
+	}
+}

@@ -39,22 +39,3 @@ func NotificationFor(transition AgentTransition, agentTitle string) *AgentNotifi
 		Body:  body,
 	}
 }
-
-// Test-adjacent contract: the exact transition set is preserved.
-func init() {
-	for _, transition := range []AgentTransition{
-		TransitionReadyForReview, TransitionNeedsAttention, TransitionFailed, TransitionReady,
-	} {
-		if NotificationFor(transition, "X") == nil {
-			panic("agent: missing notification for " + string(transition))
-		}
-	}
-	for _, transition := range []AgentTransition{
-		TransitionNone, TransitionFirstObservation, TransitionStartedWorking,
-		TransitionReviewCleared, TransitionInterrupted,
-	} {
-		if NotificationFor(transition, "X") != nil {
-			panic("agent: unexpected notification for " + string(transition))
-		}
-	}
-}
