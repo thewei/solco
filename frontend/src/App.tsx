@@ -386,6 +386,8 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
   // Drafts persist per conversation across pane switches and page reloads
   // (local storage, keyed by conversation id; see drafts.ts).
   const conversationId = state?.conversationId ?? "";
+  const convIdRef = useRef(conversationId);
+  convIdRef.current = conversationId;
   // A past session opened from Sessions: the transcript alone, nothing to
   // send, answer or queue.
   const readOnly = state?.readOnly === true;
@@ -936,15 +938,19 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
       setDraft((current) => current + inserted);
       return;
     }
-    const start = el.selectionStart ?? draft.length;
-    const end = el.selectionEnd ?? draft.length;
-    setDraft(draft.slice(0, start) + inserted + draft.slice(end));
+    const start = el.selectionStart;
+    const end = el.selectionEnd;
+    setDraft((current) => {
+      const s = start ?? current.length;
+      const e = end ?? current.length;
+      return current.slice(0, s) + inserted + current.slice(e);
+    });
     requestAnimationFrame(() => {
       el.focus();
-      const caret = start + inserted.length;
+      const caret = (start ?? el.value.length) + inserted.length;
       el.setSelectionRange(caret, caret);
     });
-  }, [draft]);
+  }, []);
 
   const addFile = (path: string) => setFiles((current) => (current.includes(path) ? current : [...current, path]));
   const attach = async () => {
@@ -1033,15 +1039,18 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
   // transcribeClip sends one clip and splices the text in; a failure keeps the
   // clip for Retry (the permission and the voice are the user's to spend once).
   const transcribeClip = (base64: string, mime: string) => {
+    const originConv = convIdRef.current;
     setTranscribing(true);
     setVoiceError("");
     setClipFailed(false);
     failedClipRef.current = null;
     chat.transcribe(base64, mime)
       .then((text) => {
+        if (convIdRef.current !== originConv) return;
         if (text) insertAtCaret(text + " ");
       })
       .catch((err) => {
+        if (convIdRef.current !== originConv) return;
         failedClipRef.current = { base64, mime };
         setClipFailed(true);
         setVoiceError(err instanceof Error ? err.message : "Transcription failed");
@@ -1049,7 +1058,9 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
       .finally(() => {
         setTranscribing(false);
         // The textarea is enabled again only after this render.
-        requestAnimationFrame(() => composerRef.current?.focus());
+        if (convIdRef.current === originConv) {
+          requestAnimationFrame(() => composerRef.current?.focus());
+        }
       });
   };
   const retryClip = () => {
@@ -1157,6 +1168,9 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
   // discards it instead of dictating into another draft.
   useEffect(() => {
     if (recorderRef.current?.state === "recording") cancelDictation();
+    failedClipRef.current = null;
+    setClipFailed(false);
+    setVoiceError("");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conversationId]);
 
