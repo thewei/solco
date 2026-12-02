@@ -101,9 +101,10 @@ func (s *Shell) closePaneAction(paneID string) {
 	s.openConfirm("close-pane", paneID, "Close Pane?", "This closes the Herdr Pane and its running terminal process.")
 }
 
-// paneOverflowItems is the ONE pane menu builder (2026-10-05 round two):
-// the attached pane's right-click menu, the project tree row's right-click
-// menu and the title-bar Actions pane section all render these items.
+// paneOverflowItems is the ONE pane menu builder (2026-10-05 round two,
+// reorganized with m.Submenu in UX-R04): the attached pane's right-click/⋯
+// menu, the project tree row's right-click menu, and the title-bar Actions'
+// Active Pane submenu all render these items.
 func (s *Shell) paneOverflowItems(m *ui.Menu, paneID, label string) {
 	if s.isPanePinned(paneID) {
 		if m.Item("Unpin").Chosen() {
@@ -112,21 +113,61 @@ func (s *Shell) paneOverflowItems(m *ui.Menu, paneID, label string) {
 	} else if m.Item("Pin Pane").Chosen() {
 		s.togglePanePin(paneID)
 	}
-	if m.Item("Split Right").Chosen() {
-		s.splitPaneAction(paneID, "right")
-	}
-	if m.Item("Split Down").Chosen() {
-		s.splitPaneAction(paneID, "down")
-	}
-	zoomLabel := "Zoom"
-	if s.paneIsZoomed(paneID) {
-		zoomLabel = "Unzoom"
-	}
-	if m.Item(zoomLabel).Chosen() {
-		s.zoomPaneAction(paneID)
-	}
 	if m.Item("Rename Pane…").Chosen() {
 		s.openTextDialog("rename-pane", paneID, "Rename Pane", "Name", label)
+	}
+	m.Submenu("Layout", func(sub *ui.Menu) {
+		if sub.Item("Split Right").Chosen() {
+			s.splitPaneAction(paneID, "right")
+		}
+		if sub.Item("Split Down").Chosen() {
+			s.splitPaneAction(paneID, "down")
+		}
+		zoomLabel := "Zoom"
+		if s.paneIsZoomed(paneID) {
+			zoomLabel = "Unzoom"
+		}
+		if sub.Item(zoomLabel).Chosen() {
+			s.zoomPaneAction(paneID)
+		}
+	})
+	pane := paneByID(s.projection, paneID)
+	if pane != nil && pane.ProjectID != "" && !tabZoomed(s.projection, pane.TabID) {
+		m.Submenu("Move to", func(sub *ui.Menu) {
+			if sub.Item("New Tab").Chosen() {
+				s.movePaneDrop(pane.ID, herdr.PaneMoveDestination{
+					Type:        "new_tab",
+					WorkspaceID: pane.ProjectID,
+				})
+			}
+			var others []herdr.Tab
+			for _, tab := range s.projection.Tabs {
+				if tab.ProjectID == pane.ProjectID && tab.ID != pane.TabID {
+					others = append(others, tab)
+				}
+			}
+			if len(others) > 0 {
+				sub.Separator()
+				for _, tab := range others {
+					tabLabel := tab.Label
+					if tabLabel == "" {
+						tabLabel = tab.ID
+					}
+					if sub.Item(tabLabel).Chosen() {
+						s.movePaneDrop(pane.ID, herdr.PaneMoveDestination{
+							Type:  "tab",
+							TabID: tab.ID,
+							Split: "right",
+						})
+					}
+				}
+			}
+		})
+	}
+	if card, ok := s.agentCardForPane(paneID); ok && card.ReviewPending {
+		if m.Item("Mark Reviewed").Chosen() {
+			s.markAgentReviewed(card.Key)
+		}
 	}
 	if runtimeAgent, ok := s.paneRuntimeAgent(paneID); ok && canReleaseAgent(runtimeAgent) {
 		if m.Item("Release Agent").Chosen() {
@@ -134,16 +175,12 @@ func (s *Shell) paneOverflowItems(m *ui.Menu, paneID, label string) {
 				"Herdr stops listing "+runtimeAgent.Kind+" on this pane; its output stays in the terminal scrollback.")
 		}
 	}
-	if card, ok := s.agentCardForPane(paneID); ok && card.ReviewPending {
-		m.Separator()
-		if m.Item("Mark Reviewed").Chosen() {
-			s.markAgentReviewed(card.Key)
-		}
-	}
-	if pane := paneByID(s.projection, paneID); pane != nil && pane.ProjectID != "" {
-		if m.Item("Copy Workspace and Pane IDs").Chosen() {
-			s.copyToClipboard(fmt.Sprintf("workspace_id=%s\npane_id=%s", pane.ProjectID, pane.ID))
-		}
+	if pane != nil && pane.ProjectID != "" {
+		m.Submenu("Advanced", func(sub *ui.Menu) {
+			if sub.Item("Copy Workspace and Pane IDs").Chosen() {
+				s.copyToClipboard(fmt.Sprintf("workspace_id=%s\npane_id=%s", pane.ProjectID, pane.ID))
+			}
+		})
 	}
 	m.Separator()
 	if m.Item("Close Pane…").Chosen() {
@@ -152,7 +189,7 @@ func (s *Shell) paneOverflowItems(m *ui.Menu, paneID, label string) {
 }
 
 // surfaceOverflowItems fills the title-bar Actions menu with the current
-// surface's actions (plan §8.2..8.4).
+// surface's actions (plan §8.2..8.4, reorganized with Active Pane ▸ in UX-R04).
 func (s *Shell) surfaceOverflowItems(m *ui.Menu) {
 	switch s.surface.current() {
 	case WorkspaceSurfaceCommit:
@@ -165,19 +202,33 @@ func (s *Shell) surfaceOverflowItems(m *ui.Menu) {
 		s.detailOverflowItems(m)
 		return
 	}
+	if project := s.selectedProject(); project != nil {
+		m.Submenu("New Tab", func(sub *ui.Menu) { s.newTabMenu(sub, *project) })
+	}
+	if tab := tabByID(s.projection, s.selectedTabID); tab != nil {
+		tabLabel := tab.Label
+		if tabLabel == "" {
+			tabLabel = "Tab"
+		}
+		if m.Item("Rename Tab…").Chosen() {
+			s.openTextDialog("rename-tab", tab.ID, "Rename Tab", "Name", tabLabel)
+		}
+		if m.Item("Close Tab…").Chosen() {
+			s.openConfirm("close-tab", tab.ID, "Close Tab?", "This closes the selected Herdr Tab and all Panes in it.")
+		}
+	}
+	if m.Item("Refresh Runtime").Chosen() {
+		s.reloadInstances(false)
+	}
 	if s.selectedPaneID != "" {
+		m.Separator()
 		label := "Pane"
 		if pane := s.selectedPane(); pane != nil && pane.Label != "" {
 			label = pane.Label
 		}
-		s.paneOverflowItems(m, s.selectedPaneID, label)
-		m.Separator()
-	}
-	if project := s.selectedProject(); project != nil {
-		m.Submenu("New Tab", func(sub *ui.Menu) { s.newTabMenu(sub, *project) })
-	}
-	if m.Item("Refresh Runtime").Chosen() {
-		s.reloadInstances(false)
+		m.Submenu("Active Pane", func(sub *ui.Menu) {
+			s.paneOverflowItems(sub, s.selectedPaneID, label)
+		})
 	}
 }
 

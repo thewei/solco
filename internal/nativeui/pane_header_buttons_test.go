@@ -174,7 +174,7 @@ func TestPaneHeaderMoreButtonOpensPaneMenu(t *testing.T) {
 	tt.Frame()
 	menu := tt.Menu()
 	joined := strings.Join(menu, ",")
-	for _, want := range []string{"Split Right", "Split Down", "Zoom", "Rename Pane…", "Close Pane…"} {
+	for _, want := range []string{"Pin Pane", "Rename Pane…", "Layout", "Move to", "Advanced", "Close Pane…"} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("pane ⋯ menu missing %q: %v", want, menu)
 		}
