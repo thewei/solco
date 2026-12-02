@@ -252,10 +252,6 @@ type UsageSettings struct {
 	Configured bool `json:"configured,omitempty"`
 	// Enabled maps a provider id (internal/usage.ID) to its opt-in.
 	Enabled map[string]bool `json:"enabled,omitempty"`
-	// SignInAllowed is deprecated: retained for backwards-compatible JSON
-	// decoding; Antigravity now reads through the agy CLI without touching
-	// any saved sign-in.
-	SignInAllowed map[string]bool `json:"sign_in_allowed,omitempty"`
 	// ZhipuSite is "global" (api.z.ai, the default) or "china" (open.bigmodel.cn).
 	ZhipuSite string `json:"zhipu_site,omitempty"`
 	// ShowLeft shows what is left instead of what is used.
@@ -546,7 +542,6 @@ func (s Settings) Clone() Settings {
 	out.Session.ScriptPanes = maps.Clone(s.Session.ScriptPanes)
 	out.Session.SessionOrder = slices.Clone(s.Session.SessionOrder)
 	out.Usage.Enabled = maps.Clone(s.Usage.Enabled)
-	out.Usage.SignInAllowed = maps.Clone(s.Usage.SignInAllowed)
 	out.Remote.Enabled = cloneBoolPtr(s.Remote.Enabled)
 	out.RemoteDesktop.Trusted = slices.Clone(s.RemoteDesktop.Trusted)
 	out.RemoteDesktop.IsolatedStage = cloneBoolPtr(s.RemoteDesktop.IsolatedStage)

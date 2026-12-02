@@ -376,7 +376,7 @@ func (s *Shell) requestUsageProvider(id usage.ID, on bool) {
 // first run was committed, the saved preference after.
 func (s *Shell) setUsageProvider(id usage.ID, on bool) {
 	if !on {
-		s.setUsageSignIn(id, false)
+		s.forgetUsageSignin(id)
 	}
 	if !s.settings.Usage.Configured {
 		s.usage.firstRun[id] = on
@@ -401,28 +401,6 @@ func (s *Shell) setUsageEnabled(id usage.ID, on bool) {
 		return
 	}
 	s.usage.svc.Clear(id)
-}
-
-// setUsageSignIn records (or withdraws) the user's yes for reading another
-// app's saved sign-in.
-func (s *Shell) setUsageSignIn(id usage.ID, allowed bool) {
-	if !allowed {
-		s.forgetUsageSignin(id)
-	}
-	if s.settings.Usage.SignInAllowed[string(id)] == allowed {
-		return
-	}
-	s.applySettings(func(v *settings.Settings) error {
-		if allowed {
-			if v.Usage.SignInAllowed == nil {
-				v.Usage.SignInAllowed = map[string]bool{}
-			}
-			v.Usage.SignInAllowed[string(id)] = true
-		} else {
-			delete(v.Usage.SignInAllowed, string(id))
-		}
-		return nil
-	})
 }
 
 // commitUsageFirstRun is the first-run "Show Quota": the chosen switches
@@ -458,6 +436,5 @@ func (s *Shell) setUsageZhipuSite(site string) {
 func (s *Shell) usageConsentAllowed() {
 	id := s.usage.consentFor
 	s.usage.consentOpen = false
-	s.setUsageSignIn(id, true)
 	s.setUsageProvider(id, true)
 }
