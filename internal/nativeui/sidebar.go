@@ -663,7 +663,6 @@ func (s *Shell) agentCardItem(c *ui.Context, card agent.AgentCardModel, dupProje
 	}
 	row.FocusRing(false)
 	if s.nav.agents.showsCursor(row) || row.Focused() {
-		s.markAgentReviewedIfPending(card.Key)
 		row.Background(designTokens(c.Theme().Dark).SidebarSelect)
 	}
 	if row.Clicked() {
