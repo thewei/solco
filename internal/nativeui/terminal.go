@@ -442,10 +442,40 @@ func clampAbs(v, limit float32) float32 {
 	return v
 }
 
-// resetSplitRatio brings the grabbed split back to an even 50/50 with one
-// pane.resize: grow whichever side is smaller by the exact missing ratio.
+// resetSplitRatio brings the two panes adjacent to the grabbed split to equal
+// size with one pane.resize: in a 2-pane split this is 50/50, and in a 3+ pane
+// coaxial split it centers the boundary between its two immediate neighbours
+// without squeezing outer panes.
 func (s *Shell) resetSplitRatio(layout herdr.Layout, split herdr.LayoutSplit) {
 	delta := 0.5 - split.Ratio
+	firstID, _ := splitGrowTarget(layout.Panes, split, 1)
+	secondID, _ := splitGrowTarget(layout.Panes, split, -1)
+	if firstID != "" && secondID != "" {
+		var firstPane, secondPane *herdr.LayoutPane
+		for i := range layout.Panes {
+			if layout.Panes[i].PaneID == firstID {
+				firstPane = &layout.Panes[i]
+			}
+			if layout.Panes[i].PaneID == secondID {
+				secondPane = &layout.Panes[i]
+			}
+		}
+		if firstPane != nil && secondPane != nil {
+			var total, firstExtent, secondExtent float64
+			if split.Direction == "down" {
+				total = float64(split.Rect.Height)
+				firstExtent = float64(firstPane.Rect.Height)
+				secondExtent = float64(secondPane.Rect.Height)
+			} else {
+				total = float64(split.Rect.Width)
+				firstExtent = float64(firstPane.Rect.Width)
+				secondExtent = float64(secondPane.Rect.Width)
+			}
+			if total > 0 {
+				delta = (secondExtent - firstExtent) / (2 * total)
+			}
+		}
+	}
 	if math.Abs(delta) < 0.001 {
 		return
 	}
