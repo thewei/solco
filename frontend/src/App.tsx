@@ -596,6 +596,7 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
   // into Not delivered · Retry · Edit, an "uncertain" outcome never offers
   // Retry (the agent may already hold it), and anything else is delivered.
   const deliver = async (text: string, via: (text: string) => Promise<ChatBridgeState>, keepDraft = false) => {
+    const origin = convIdRef.current;
     setOutbox({ text, status: "sending" });
     if (!keepDraft) {
       setDraft("");
@@ -605,6 +606,7 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
     stickToBottom.current = true;
     try {
       const next = await via(text);
+      if (convIdRef.current !== origin) return;
       setState(next);
       const outcome = next.outcome ?? "";
       if (outcome && !/already (?:being )?delivered/i.test(outcome)) {
@@ -613,6 +615,7 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
         setOutbox(null);
       }
     } catch (err) {
+      if (convIdRef.current !== origin) return;
       setOutbox({ text, status: "failed", reason: err instanceof Error ? err.message : "The prompt could not be sent" });
       refresh();
     }
@@ -960,10 +963,12 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
   // Pasted and dropped files travel page → bridge as base64 and come back as
   // a saved path (the only form every agent CLI turns into an image/file).
   const takeFiles = async (list: File[]) => {
+    const origin = convIdRef.current;
     setVoiceError("");
     for (const file of list) {
       try {
         const path = await chat.saveAttachment(await fileToBase64(file), file.type, file.name);
+        if (convIdRef.current !== origin) return;
         if (IMAGE_EXT.test(path)) {
           const prev = previews.current.get(path);
           if (prev) URL.revokeObjectURL(prev);
@@ -971,10 +976,13 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
         }
         addFile(path);
       } catch (err) {
+        if (convIdRef.current !== origin) return;
         setVoiceError(err instanceof Error ? err.message : "Could not attach the file");
       }
     }
-    composerRef.current?.focus();
+    if (convIdRef.current === origin) {
+      composerRef.current?.focus();
+    }
   };
   const onPaste = (event: React.ClipboardEvent) => {
     const list = Array.from(event.clipboardData.files);
