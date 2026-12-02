@@ -174,8 +174,9 @@ export function QuestionDock(props: QuestionDockProps) {
     setTicked((current) => (current.includes(option) ? current.filter((o) => o !== option) : [...current, option]));
   const submitMany = () => props.onPickMany(options.filter((o) => ticked.includes(o)));
 
-  // 1-9 pick the matching row (tick it, for a multi-select) while focus is not in a text field.
-  const { onPick } = props;
+  // 1-9 pick the matching row (tick it, for a multi-select) while focus is not in a text field;
+  // Enter submits a multi-select once at least one option is ticked.
+  const { onPick, onPickMany } = props;
   const shortcutsActive = props.shortcutsActive !== false;
   useEffect(() => {
     if (typing || answering || !shortcutsActive) return;
@@ -184,6 +185,11 @@ export function QuestionDock(props: QuestionDockProps) {
       const target = event.target as HTMLElement | null;
       if (target && (/^(input|textarea)$/i.test(target.tagName) || target.isContentEditable)) return;
       if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (multi && event.key === "Enter" && !event.shiftKey && ticked.length > 0) {
+        event.preventDefault();
+        onPickMany(options.filter((o) => ticked.includes(o)));
+        return;
+      }
       const index = Number(event.key) - 1;
       if (Number.isInteger(index) && index >= 0 && index < options.length) {
         event.preventDefault();
@@ -197,7 +203,7 @@ export function QuestionDock(props: QuestionDockProps) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [typing, answering, shortcutsActive, options, onPick, multi]);
+  }, [typing, answering, shortcutsActive, options, onPick, onPickMany, multi, ticked]);
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (composing.current || event.nativeEvent.isComposing) return;
@@ -272,7 +278,7 @@ export function QuestionDock(props: QuestionDockProps) {
           })}
           {multi ? (
             <div className="answer-row multi-row">
-              <span className="answer-hint">{ticked.length === 0 ? "Tick any that apply" : `${ticked.length} selected`}</span>
+              <span className="answer-hint">{ticked.length === 0 ? "Tick any that apply" : `${ticked.length} selected · Enter submits`}</span>
               <button type="button" className="answer-send" disabled={props.answering || ticked.length === 0} onClick={submitMany}>
                 {props.answering ? "Sending…" : "Submit"}
               </button>
