@@ -20,7 +20,9 @@ import (
 // memory.
 func (s *Shell) surfaceToggle(c *ui.Context, k *gorexColors, from WorkspaceSurfaceKind) {
 	if from == WorkspaceSurfaceChat {
-		if gorexIconButton(c, k, iconTerminal, "Terminal", "Switch to Terminal", false, gorexIconBtn, gorexIconGlyph).Clicked() {
+		term := gorexIconButton(c, k, iconTerminal, "Terminal", "", false, gorexIconBtn, gorexIconGlyph)
+		tipped(c, term, "Switch to Terminal", tipKeys(chatSwitchBinding.keycaps()))
+		if term.Clicked() {
 			s.showViewTerminal()
 		}
 		return
@@ -91,12 +93,18 @@ func (s *Shell) chatSurfaceHeader(c *ui.Context, k *gorexColors) {
 				mark = agentMark(provider, dark)
 			}
 			title = fallbackText(s.pendingLaunch.Kind.Label, title)
+			if proj := projectByID(s.projection, s.pendingLaunch.ProjectID); proj != nil && proj.Label != "" {
+				title = title + " · " + proj.Label
+			}
 		} else if p := s.pendingAgentOpen; p != nil && p.PaneID == s.selectedPaneID && p.Kind.ID != "" {
 			if _, hasCard := s.agentCardForPane(p.PaneID); !hasCard {
 				if provider, ok := history.ParseAgentID(p.Kind.ID); ok {
 					mark = agentMark(provider, dark)
 				}
 				title = fallbackText(p.Kind.Label, title)
+				if proj := s.selectedProject(); proj != nil && proj.Label != "" {
+					title = title + " · " + proj.Label
+				}
 				launching = true
 			}
 		}
