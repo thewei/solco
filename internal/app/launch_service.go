@@ -555,14 +555,14 @@ func (s *LaunchService) executeContinuationAttemptFor(ctx context.Context, sessi
 		if err != nil {
 			return agent.LaunchOutcomeRecord{}, err
 		}
-		return agent.LaunchOutcomeRecord{Launched: !outcome.ReusedLive, AgentKey: outcome.PaneID}, nil
+		return agent.LaunchOutcomeRecord{Launched: !outcome.ReusedLive, AgentKey: outcome.PaneID, TabID: outcome.TabID}, nil
 	})
 	if err != nil {
 		return agent.ContinuationOutcome{}, err
 	}
 	// Mirror ExecuteContinuation's own shapes: AlreadyLive reports
 	// ReusedLive without a strategy, launched continuations carry theirs.
-	outcome := agent.ContinuationOutcome{ReusedLive: !record.Launched, PaneID: record.AgentKey}
+	outcome := agent.ContinuationOutcome{ReusedLive: !record.Launched, PaneID: record.AgentKey, TabID: record.TabID}
 	if !outcome.ReusedLive {
 		outcome.Strategy = plan.Strategy
 	}

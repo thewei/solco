@@ -61,6 +61,8 @@ type LaunchOutcomeRecord struct {
 	Launched  bool   `json:"launched"`
 	// AgentKey identifies the created Agent once the transaction exists.
 	AgentKey string `json:"agent_key,omitempty"`
+	// TabID identifies the tab that hosts the created or reused Agent pane.
+	TabID string `json:"tab_id,omitempty"`
 	// PromptPending: the Agent exists but is blocked on a human (a first-run trust prompt) before
 	// it could take the initial prompt, which was therefore NOT delivered.
 	PromptPending bool `json:"prompt_pending,omitempty"`
