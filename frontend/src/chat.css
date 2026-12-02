@@ -669,6 +669,7 @@ html[data-host="phone"] .turn:not(.open):not(.last) .foot {
 }
 
 .composer .col {
+  position: relative;
   padding-top: 0;
 }
 
@@ -1351,18 +1352,24 @@ html[data-host="phone"] .queueCard .qcEdit {
 }
 
 .completions {
+  position: absolute;
+  left: 24px;
+  right: 24px;
+  bottom: calc(100% + 4px);
+  z-index: 15;
   display: flex;
   flex-direction: column;
   border: 1px solid var(--hair2);
   border-radius: 14px;
   background: var(--panel);
+  box-shadow: var(--float-shadow);
   /* A fixed ceiling that also follows the viewport: with the phone keyboard up the
      page is short, and a taller list would squeeze the conversation out of view. */
   max-height: min(220px, 32vh);
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain; /* the list scrolls itself, never the page behind it */
-  margin: 0 0 8px;
+  margin: 0;
   padding: 4px;
 }
 
@@ -3025,6 +3032,8 @@ html[data-host="phone"] .queueCard .qcHeadBtn {
 
 /* Panels over the composer (slash, @, Add, model). */
 html[data-host="phone"] .completions {
+  left: 12px;
+  right: 12px;
   border: 0;
   border-radius: 20px;
   background: var(--menu);
