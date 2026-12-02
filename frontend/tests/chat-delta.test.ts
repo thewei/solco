@@ -5,7 +5,7 @@
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 import { describe, expect, test } from "bun:test";
-import { applyChatDelta } from "../src/chat-delta";
+import { applyChatDelta, CHAT_DELTA_TAIL_LIMIT } from "../src/chat-delta";
 import type { ChatBridgeState, ChatDelta } from "../src/mygo";
 
 const baseline = {
@@ -49,5 +49,25 @@ describe("Chat View stream suffix merge", () => {
     }));
     expect(next?.turns).toHaveLength(4);
     expect(next?.turns[2].narration).toBe("partial");
+  });
+
+  test("rejects patches outside the bounded tail window or non-integer start", () => {
+    const longBase = {
+      ...baseline,
+      turns: Array.from({ length: 10 }, (_, i) => ({ user: i % 2 === 0, narration: `t-${i}` })),
+    } as ChatBridgeState;
+    expect(applyChatDelta(longBase, patch({ start: 0 }))).toBeNull();
+    expect(applyChatDelta(longBase, patch({ start: 10 - CHAT_DELTA_TAIL_LIMIT - 1 }))).toBeNull();
+    expect(applyChatDelta(longBase, patch({ start: 7.5 }))).toBeNull();
+    expect(
+      applyChatDelta(
+        longBase,
+        patch({
+          start: 10 - CHAT_DELTA_TAIL_LIMIT,
+          turns: Array.from({ length: CHAT_DELTA_TAIL_LIMIT + 1 }, () => ({ user: false, narration: "x" })),
+        }),
+      ),
+    ).toBeNull();
+    expect(applyChatDelta(longBase, patch({ start: 10 - CHAT_DELTA_TAIL_LIMIT }))).not.toBeNull();
   });
 });
