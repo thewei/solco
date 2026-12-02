@@ -25,6 +25,8 @@ type Step = ChatStep;
 
 export interface TurnProps {
   turn: Turn;
+  /** Forces the assistant turn to render as live without cloning `turn` (preserves React.memo). */
+  forceLive?: boolean;
   /** Stable key for this turn so virtualized rows preserve expanded fold state. */
   turnKey?: string;
   /** Conversation-scoped map persisting thinking/tool fold state across virtual unmount. */
@@ -123,7 +125,8 @@ export function OutboxRow({
   );
 }
 
-function AssistantRow({ turn, turnKey, expandedMap, startMs, root, canReview, onReview, isLast, tap }: TurnProps & { tap: { cls: string; onClick: (event: React.MouseEvent<HTMLElement>) => void } }) {
+function AssistantRow({ turn, forceLive, turnKey, expandedMap, startMs, root, canReview, onReview, isLast, tap }: TurnProps & { tap: { cls: string; onClick: (event: React.MouseEvent<HTMLElement>) => void } }) {
+  const isLive = Boolean(turn.live || forceLive);
   const steps = effectiveSteps(turn);
   const { byId } = useContext(SubagentContext);
   const segs = segments(steps, byId);
@@ -131,7 +134,7 @@ function AssistantRow({ turn, turnKey, expandedMap, startMs, root, canReview, on
   // Between steps the agent is busy but nothing is visibly running: the
   // Working line stands in, after a short grace so it never flashes.
   const idle =
-    !!turn.live &&
+    isLive &&
     (segs.length === 0 ||
       (lastSeg.kind === "tools" && !lastSeg.items.some(isRunning)) ||
       (lastSeg.kind === "agents" && !lastSeg.ids.some((id) => byId.get(id)?.status === "running")));
@@ -142,13 +145,13 @@ function AssistantRow({ turn, turnKey, expandedMap, startMs, root, canReview, on
   const body = segs.map((seg, index) => {
     if (seg.kind === "text") {
       boundary = seg.step.tsMs ?? boundary;
-      const streaming = !!turn.live && index === segs.length - 1;
+      const streaming = isLive && index === segs.length - 1;
       return <Markdown key={seg.at} text={seg.step.text ?? ""} caret={streaming} />;
     }
     if (seg.kind === "agents") return <SubagentBlock key={seg.at} ids={seg.ids} />;
     const from = boundary;
     boundary = seg.items[seg.items.length - 1].tsMs ?? boundary;
-    const live = !!turn.live && index === segs.length - 1;
+    const live = isLive && index === segs.length - 1;
     if (seg.kind === "thinking") {
       return (
         <ThinkingBlock
@@ -179,8 +182,8 @@ function AssistantRow({ turn, turnKey, expandedMap, startMs, root, canReview, on
 
   const changes = turn.changes ?? [];
   return (
-    <LiveTurnContext.Provider value={Boolean(turn.live)}>
-      <div className={`turn assistant${turn.live ? " live" : ""}${isLast ? " last" : ""}${tap.cls}`} onClick={tap.onClick}>
+    <LiveTurnContext.Provider value={isLive}>
+      <div className={`turn assistant${isLive ? " live" : ""}${isLast ? " last" : ""}${tap.cls}`} onClick={tap.onClick}>
         {body}
         {showWorking ? (
           <div className="run" role="status" aria-live="polite">
@@ -193,10 +196,10 @@ function AssistantRow({ turn, turnKey, expandedMap, startMs, root, canReview, on
             Stopped
           </div>
         ) : null}
-        {!turn.live && changes.length > 0 ? (
+        {!isLive && changes.length > 0 ? (
           <ChangesCard changes={changes} canReview={canReview} onReview={onReview} />
         ) : null}
-        {turn.live ? null : <Foot turn={turn} source={turn.narration ?? ""} startMs={startMs} markdown />}
+        {isLive ? null : <Foot turn={turn} source={turn.narration ?? ""} startMs={startMs} markdown />}
       </div>
     </LiveTurnContext.Provider>
   );

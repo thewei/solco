@@ -1707,7 +1707,8 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
                         // Only Claude's streaming tail marks a turn live; the agent
                         // card's working phase covers every provider (omp, Codex),
                         // so the last assistant turn shimmers while it works.
-                        turn={working && index === turns.length - 1 && !turn.user && !turn.live ? { ...turn, live: true } : turn}
+                        turn={turn}
+                        forceLive={working && index === turns.length - 1 && !turn.user && !turn.live}
                         turnKey={keys[index]}
                         expandedMap={expandedStepsRef.current}
                         startMs={index > 0 && turns[index - 1].user ? turns[index - 1].tsMs : undefined}
