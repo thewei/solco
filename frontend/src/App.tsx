@@ -529,9 +529,14 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
 
   const acceptCompletion = (index: number) => {
     const at = draft.lastIndexOf("@");
-    if (at === -1 || completions[index] === undefined) return;
-    setDraft(`${draft.slice(0, at + 1)}${completions[index]} `);
-    setCompletions([]);
+    const entry = completions[index];
+    if (at === -1 || entry === undefined) return;
+    const token = draft.slice(at + 1);
+    const slash = token.lastIndexOf("/");
+    const prefix = slash >= 0 ? token.slice(0, slash + 1) : "";
+    const suffix = entry.endsWith("/") ? "" : " ";
+    setDraft(`${draft.slice(0, at + 1)}${prefix}${entry}${suffix}`);
+    if (!entry.endsWith("/")) setCompletions([]);
     composerRef.current?.focus();
   };
 

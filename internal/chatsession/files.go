@@ -22,10 +22,12 @@ func ListFiles(dir, token string, contained bool) []string {
 	if dir == "" {
 		return nil
 	}
-	sub, name := "", strings.ToLower(strings.TrimPrefix(token, "./"))
-	if at := strings.LastIndex(name, "/"); at != -1 {
-		sub, name = name[:at], name[at+1:]
+	raw := strings.TrimPrefix(token, "./")
+	sub, name := "", raw
+	if at := strings.LastIndex(raw, "/"); at != -1 {
+		sub, name = raw[:at], raw[at+1:]
 	}
+	name = strings.ToLower(name)
 	target := filepath.Join(dir, filepath.FromSlash(sub))
 	if contained && !within(dir, target) {
 		return nil
