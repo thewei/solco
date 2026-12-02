@@ -72,60 +72,55 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* Chat ink ramp: one ink colour at four alphas (reading text i1, secondary
-   i2, quiet i3, placeholder/decoration i4) plus hairlines and tints, so every
-   shade follows the theme. Increase contrast (data-contrast="high", set from
-   the bridge) lifts i2-i4 and the hairlines; i4 reaches 4.5:1 there.
-   Contrast was computed against --content and --panel (designs/chat-view). The
-   2026-11-07 palette (ink 39,39,42 over #fcfcfc) is lighter than the one that
-   figure was drawn for, so light i3 moved .60 -> .65 and light high-contrast i4
-   .62 -> .65: both still clear 4.5:1 on --content and --panel. */
+/* Chat ink ramp mapped onto the unified design tokens (--text, --text-muted,
+   --border-subtle, --working) so both token sets stay in lockstep across light,
+   dark, and high-contrast modes. Increase contrast (data-contrast="high", set
+   from the bridge) lifts both the unified tokens and the derived ramp. */
 
 :root {
-  --ink: 39, 39, 42;
-  --i1: rgba(var(--ink), 0.9);
-  --i2: rgba(var(--ink), 0.7);
-  --i3: rgba(var(--ink), 0.65);
-  --i4: rgba(var(--ink), 0.38);
-  --hair: rgba(var(--ink), 0.09);
-  --hair2: rgba(var(--ink), 0.17);
-  --hair3: rgba(var(--ink), 0.34);
-  --tint: rgba(var(--ink), 0.04);
-  --tint2: rgba(var(--ink), 0.07);
-  --link: #1b4ed8;
+  --i1: color-mix(in srgb, var(--text) 90%, transparent);
+  --i2: color-mix(in srgb, var(--text) 70%, transparent);
+  --i3: var(--text-muted);
+  --i4: color-mix(in srgb, var(--text) 38%, transparent);
+  --hair: var(--border-subtle);
+  --hair2: color-mix(in srgb, var(--text) 17%, transparent);
+  --hair3: color-mix(in srgb, var(--text) 34%, transparent);
+  --tint: color-mix(in srgb, var(--text) 4%, transparent);
+  --tint2: color-mix(in srgb, var(--text) 7%, transparent);
+  --link: var(--working);
   --col: 748px;
   --ff-prose: inherit;
 }
 
 :root[data-theme="dark"] {
-  --ink: 245, 245, 245;
-  --i1: rgba(var(--ink), 0.92);
-  --i2: rgba(var(--ink), 0.66);
-  --i3: rgba(var(--ink), 0.52);
-  --i4: rgba(var(--ink), 0.34);
-  --hair: rgba(var(--ink), 0.08);
-  --hair2: rgba(var(--ink), 0.152);
-  --link: #6b92f5;
+  --i1: color-mix(in srgb, var(--text) 92%, transparent);
+  --i2: color-mix(in srgb, var(--text) 66%, transparent);
+  --i4: color-mix(in srgb, var(--text) 34%, transparent);
+  --hair2: color-mix(in srgb, var(--text) 15.2%, transparent);
 }
 
 :root:not([data-theme="dark"])[data-contrast="high"] {
-  --i1: rgba(var(--ink), 1);
-  --i2: rgba(var(--ink), 0.8);
-  --i3: rgba(var(--ink), 0.7);
-  --i4: rgba(var(--ink), 0.65);
-  --hair: rgba(var(--ink), 0.22);
-  --hair2: rgba(var(--ink), 0.34);
-  --hair3: rgba(var(--ink), 0.55);
+  --text-muted: color-mix(in srgb, var(--text) 70%, transparent);
+  --border-subtle: color-mix(in srgb, var(--text) 22%, transparent);
+  --i1: var(--text);
+  --i2: color-mix(in srgb, var(--text) 80%, transparent);
+  --i3: var(--text-muted);
+  --i4: color-mix(in srgb, var(--text) 65%, transparent);
+  --hair: var(--border-subtle);
+  --hair2: color-mix(in srgb, var(--text) 34%, transparent);
+  --hair3: color-mix(in srgb, var(--text) 55%, transparent);
 }
 
 :root[data-theme="dark"][data-contrast="high"] {
-  --i1: rgba(var(--ink), 1);
-  --i2: rgba(var(--ink), 0.78);
-  --i3: rgba(var(--ink), 0.64);
-  --i4: rgba(var(--ink), 0.52);
-  --hair: rgba(var(--ink), 0.22);
-  --hair2: rgba(var(--ink), 0.34);
-  --hair3: rgba(var(--ink), 0.55);
+  --text-muted: color-mix(in srgb, var(--text) 64%, transparent);
+  --border-subtle: color-mix(in srgb, var(--text) 22%, transparent);
+  --i1: var(--text);
+  --i2: color-mix(in srgb, var(--text) 78%, transparent);
+  --i3: var(--text-muted);
+  --i4: color-mix(in srgb, var(--text) 52%, transparent);
+  --hair: var(--border-subtle);
+  --hair2: color-mix(in srgb, var(--text) 34%, transparent);
+  --hair3: color-mix(in srgb, var(--text) 55%, transparent);
 }
 
 /* Serif reading text (Settings -> General -> "Serif chat text"): assistant
