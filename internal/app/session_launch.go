@@ -161,7 +161,11 @@ func (l *SessionStarter) Kinds() []SessionKind {
 // `agent start`, so it offers exactly the agents Solco has a command line for
 // (herdr.CoreAgentKinds); every other instance answers as Kinds does.
 func (l *SessionStarter) KindsFor(instance string) []SessionKind {
-	if !herdr.ParseRef(instance).Core {
+	ref := herdr.ParseRef(instance)
+	if ref.IsRemote() {
+		return []SessionKind{{ID: TerminalKind, Label: "Terminal"}}
+	}
+	if !ref.Core {
 		return l.Kinds()
 	}
 	startable := map[string]bool{}
