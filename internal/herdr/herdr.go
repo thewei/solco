@@ -289,6 +289,9 @@ func (m *Manager) TerminalTakeoverCommand(session, terminalID string) ([]string,
 	if err != nil {
 		return nil, err
 	}
+	if _, ok := coreSessionOf(session); ok {
+		return argv, nil
+	}
 	return append(argv, "--takeover"), nil
 }
 

@@ -58,27 +58,27 @@ var takenOverMarker = []byte("terminal attach taken over")
 // was there first). Automatic attach never retries with --takeover, so the card offers the same Take Back button.
 var heldElsewhereMarker = []byte("already has an attached client")
 
-// noteTakeover scans one read for the marker, keeping a short tail across chunks.
+// noteTakeover scans one read for the marker within a rolling 256-byte tail,
+// so mid-session stdout mentioning the text clears once newer output follows.
 func (c *attachConn) noteTakeover(chunk []byte) {
-	if c.takenOver.Load() {
-		return
-	}
+	const maxTail = 256
 	buf := append(append([]byte(nil), c.tail...), chunk...)
+	if len(buf) > maxTail {
+		buf = buf[len(buf)-maxTail:]
+	}
+	c.tail = buf
 	if bytes.Contains(buf, takenOverMarker) {
 		c.takenOver.Store(true)
-		c.tail = nil
+		c.heldElsewhere.Store(false)
 		return
 	}
 	if bytes.Contains(buf, heldElsewhereMarker) {
 		c.heldElsewhere.Store(true)
 		c.takenOver.Store(true)
-		c.tail = nil
 		return
 	}
-	if keep := max(len(takenOverMarker), len(heldElsewhereMarker)) - 1; len(buf) > keep {
-		buf = buf[len(buf)-keep:]
-	}
-	c.tail = buf
+	c.takenOver.Store(false)
+	c.heldElsewhere.Store(false)
 }
 
 // newAttachConn spawns the given command (an `herdr terminal attach …`
