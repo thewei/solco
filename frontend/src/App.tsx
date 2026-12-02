@@ -651,11 +651,11 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
     if (outbox) void send(outbox.text);
   };
   // A sent prompt comes back to the composer (after what is already typed) to be edited and sent again.
-  const reuseText = (text: string) => {
+  const reuseText = useCallback((text: string) => {
     setDraft((current) => (current.trim() === "" ? text : `${current.replace(/\s+$/, "")}\n${text}`));
     setPanel(null);
     composerRef.current?.focus();
-  };
+  }, []);
   const editOutbox = () => {
     if (!outbox) return;
     setDraft(outbox.text);
@@ -1459,16 +1459,16 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
   useLayoutEffect(() => {
     const margin = listRef.current?.offsetTop ?? 0;
     setListMargin((prev) => (prev === margin ? prev : margin));
-  });
+  }, [state?.hasOlder, state?.loading, state?.waiting, turns.length > 0]);
   // Rows are measured after they mount; keep the latest turn pinned as the
   // measured height settles.
   useLayoutEffect(() => {
     const log = logRef.current;
     if (log && stickToBottom.current) log.scrollTop = log.scrollHeight;
   }, [list.total]);
-  const reviewChanges = (path: string) => {
+  const reviewChanges = useCallback((path: string) => {
     void chat.reviewChanges(path).catch(() => {});
-  };
+  }, []);
   // One line under the composer, only for what needs saying: dictation and its
   // failures. State the Working line, the placeholder and the buttons already show stays out.
   const note =

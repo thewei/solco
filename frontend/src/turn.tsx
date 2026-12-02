@@ -57,7 +57,7 @@ function useFootTap() {
   return { cls: open ? " open" : "", onClick };
 }
 
-export function TurnRow(props: TurnProps) {
+export const TurnRow = React.memo(function TurnRow(props: TurnProps) {
   const { turn } = props;
   const tap = useFootTap();
   if (turn.user) {
@@ -70,7 +70,7 @@ export function TurnRow(props: TurnProps) {
     );
   }
   return <AssistantRow {...props} tap={tap} />;
-}
+});
 
 /** A prompt on its way to the agent (or one that did not arrive). */
 export interface Outbox {
