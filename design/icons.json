@@ -497,8 +497,7 @@
    "tabler": "chevron-right",
    "filled": false,
    "go": [
-    "iconChevron",
-    "iconChevronRight"
+    "iconChevron"
    ],
    "chat": [
     "chev"

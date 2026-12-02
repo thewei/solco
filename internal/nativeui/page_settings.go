@@ -58,7 +58,7 @@ var settingsSections = []settingsSection{
 	{"/settings/providers", "Agents", iconAgent, TilePurple},
 	{"/settings/git", "Git", iconBranch, TileOrange},
 	{usageSettingsPath, "Quota", iconQuota, TileTeal},
-	{"/settings/notifications", "Notifications", iconChat, TileBlue},
+	{"/settings/notifications", "Notifications", iconBell, TileBlue},
 	{remoteSettingsPath, "Remote", iconGlobe, TileIndigo},
 	{"/settings/about", "About", iconAbout, TileGray},
 }

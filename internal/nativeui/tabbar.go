@@ -235,7 +235,7 @@ func (s *Shell) tabBarRow(c *ui.Context) bool {
 			}
 		})
 		if overflowLeft || overflowRight {
-			scrollButton(c, k, iconChevronRight, "Scroll Tabs Right", overflowRight, func() {
+			scrollButton(c, k, iconChevron, "Scroll Tabs Right", overflowRight, func() {
 				s.tabBarScroll.X = min(s.tabBarScroll.MaxX, s.tabBarScroll.X+tabScrollStep)
 			})
 		}
