@@ -394,8 +394,12 @@ func (s *Shell) tabChip(c *ui.Context, k *gorexColors, tab titlebarTab, reveal b
 			}
 		})
 		tippedCard(c, b, tabTipSpec(tab, s.workspaceLabel()))
-		if b.Clicked() && !tab.Selected {
-			s.selectTab(tab.ID)
+		if b.Clicked() {
+			if !tab.Selected {
+				s.selectTab(tab.ID)
+			} else if s.router.Path() != routeWorkspace {
+				s.landSelectedPane()
+			}
 		}
 		b.ContextMenu(func(m *ui.Menu) {
 			if herdrTab := tabByID(s.projection, tab.ID); herdrTab != nil {
@@ -441,7 +445,17 @@ func (s *Shell) tabGap(c *ui.Context, w float32, key string, bar bool) ui.Elemen
 
 // closeTabChip is a chip's ×: a Herdr Tab goes through the shared close confirm.
 func (s *Shell) closeTabChip(tab titlebarTab) {
-	s.openConfirm("close-tab", tab.ID, "Close Tab?", "This closes the selected Herdr Tab and all Panes in it.")
+	body := "This closes the selected Herdr Tab and all Panes in it."
+	active := 0
+	for _, pane := range panesForTab(s.projection, tab.ID) {
+		if a := s.paneAgent(pane.ID); a != nil && (a.Status == "working" || a.Status == "blocked") {
+			active++
+		}
+	}
+	if active > 0 {
+		body = "This closes the selected Herdr Tab and all Panes in it (" + itoa(active) + " active or waiting agent" + pluralS(active) + " will be stopped)."
+	}
+	s.openConfirm("close-tab", tab.ID, "Close Tab?", body)
 }
 
 // firstLetter is the glyph a compact chip falls back to when it has no mark.
@@ -525,6 +539,8 @@ func (s *Shell) allTabsRow(c *ui.Context, tab titlebarTab) {
 	if row.Clicked() {
 		if !tab.Selected {
 			s.selectTab(tab.ID)
+		} else if s.router.Path() != routeWorkspace {
+			s.landSelectedPane()
 		}
 		s.allTabs.open = false
 	}
