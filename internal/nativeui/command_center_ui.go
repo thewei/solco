@@ -226,9 +226,13 @@ func (s *Shell) buildCommandCenterActions() []commandcenter.Action {
 
 	// Agents from the reconciled workbench.
 	for _, card := range s.workbenchCards() {
+		keywords := []string{"agent", "open agent", card.Provider.DisplayName()}
+		if card.ProjectName != "" {
+			keywords = append(keywords, card.ProjectName)
+		}
 		actions = append(actions, commandcenter.Action{
 			ID: "agent.open." + card.Key.TerminalID, Title: card.Title,
-			Section: "Agents", Keywords: []string{"agent", "open agent", card.Provider.DisplayName()},
+			Section: "Agents", Keywords: keywords,
 			Kind: commandcenter.TargetAgent, TargetID: card.Key.TerminalID,
 			Available: true,
 		})
@@ -513,6 +517,9 @@ func (s *Shell) commandCenterRow(c *ui.Context, i int, result commandcenter.Resu
 		// Truncated titles stay recoverable via tooltip (F157, same
 		// contract as the commits list).
 		tipped(c, ui.Text(c, result.Action.Title).FontSize(Typography().Body).Grow(1).SingleLine(), result.Action.Title)
+		if live && card.ProjectName != "" {
+			ui.Text(c, card.ProjectName).FontSize(Typography().Caption).TextColor(c.Theme().TextMuted).SingleLine().Shrink(0)
+		}
 		if live {
 			statusIndicator(c, agentIndicatorState(card))
 		}
@@ -621,7 +628,7 @@ func (s *Shell) executeCommandCenterResult(result commandcenter.Result) {
 		s.router.Push(routeWorkspace)
 	case commandcenter.TargetAgent:
 		if card, ok := s.workbench.directory.Get(agent.AgentKey{InstanceID: s.activeInstance, TerminalID: action.TargetID}); ok {
-			s.openAgentCard(card)
+			s.openAgentFromSidebar(card)
 			return
 		}
 		s.status = "That agent is no longer live."

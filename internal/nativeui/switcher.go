@@ -126,7 +126,7 @@ func (s *Shell) commitAgentSwitcher() {
 	}
 	card := cards[s.workbench.switcherIndex]
 	s.workbench.switcherOpen = false
-	s.openAgentCard(card)
+	s.openAgentFromSidebar(card)
 }
 
 // agentSwitcherOverlay renders the MRU overlay while it is open (0.5 §13):
