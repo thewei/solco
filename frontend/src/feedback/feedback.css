@@ -1064,12 +1064,6 @@
   margin-left: 4px;
 }
 
-.fb-clip {
-  position: fixed;
-  opacity: 0;
-  pointer-events: none;
-}
-
 .fb-jump {
   position: absolute;
   right: 16px;

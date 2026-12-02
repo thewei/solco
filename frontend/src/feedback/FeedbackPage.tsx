@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../icons";
+import { copyText } from "../clipboard";
 import { applyOrder, HEDGE_MS, pollDelay } from "./poll";
 import { events, feedback, type Answer, type Ask, type ContextRef, type FeedbackView, type Question, type Thread, type ThreadSummary } from "../mygo";
 import { Markdown } from "../turn";
@@ -200,21 +201,6 @@ function useArmed(): [boolean, () => void, () => void] {
   return [armed, () => setArmed(true), () => setArmed(false)];
 }
 
-function copyText(text: string): Promise<void> {
-  if (navigator.clipboard?.writeText) return navigator.clipboard.writeText(text);
-  return new Promise((resolve, reject) => {
-    const ta = document.createElement("textarea");
-    ta.className = "fb-clip";
-    ta.value = text;
-    document.body.appendChild(ta);
-    ta.select();
-    const ok = document.execCommand("copy");
-    ta.remove();
-    if (ok) resolve();
-    else reject(new Error("copy failed"));
-  });
-}
-
 function CopyButton({ text, label }: { text: string; label: string }) {
   const [done, setDone] = useState(false);
   return (
@@ -223,12 +209,11 @@ function CopyButton({ text, label }: { text: string; label: string }) {
       aria-label={label}
       title={label}
       onClick={() =>
-        copyText(text)
-          .then(() => {
-            setDone(true);
-            window.setTimeout(() => setDone(false), 1400);
-          })
-          .catch(() => {})
+        copyText(text).then((ok) => {
+          if (!ok) return;
+          setDone(true);
+          window.setTimeout(() => setDone(false), 1400);
+        })
       }
     >
       <Icon name={done ? "check" : "copy"} size={14} />
