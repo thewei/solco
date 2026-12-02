@@ -75,7 +75,16 @@ func (s *Shell) terminalFindBar(c *ui.Context) {
 			s.terminalFind.revision = 0
 			s.terminalFind.lastMatch = nil
 			s.terminalFind.cursor = herdr.PaneTextPoint{}
-			s.runTerminalFind("forward")
+			if strings.TrimSpace(s.terminalFind.query) == "" {
+				s.terminalFind.gen.Add(1)
+				s.terminalFind.busy = false
+				s.terminalFind.searched = false
+				s.terminalFind.total = 0
+				s.terminalFind.current = 0
+				s.terminalFind.errText = ""
+			} else {
+				s.runTerminalFind("forward")
+			}
 		}
 		count := terminalFindCountLabel(&s.terminalFind)
 		ui.Text(c, count).FontSize(Typography().Micro).TextColor(t.TextMuted).SingleLine()
