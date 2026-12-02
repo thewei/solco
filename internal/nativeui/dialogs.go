@@ -207,8 +207,6 @@ func (s *Shell) submitConfirm(kind, target string) {
 		s.deleteWorkspace(target)
 	case "assistant-delete":
 		s.runArchiveAction("delete", target)
-	case "group-delete":
-		s.runGroupArchiveAction("delete", target)
 	case "forget-machine":
 		s.forgetMachine(target)
 	case "revoke-phone":

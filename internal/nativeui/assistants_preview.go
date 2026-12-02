@@ -64,9 +64,6 @@ func (s *Shell) canPreviewAssistant(assistantID string) bool {
 	if s.router.Path() != routeAssistants {
 		return false
 	}
-	if s.assistants.selectedGroup != "" {
-		return false
-	}
 	if s.assistants.selected != "" && s.assistants.selected != assistantID {
 		return false
 	}

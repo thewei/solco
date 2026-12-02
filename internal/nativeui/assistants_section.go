@@ -41,7 +41,7 @@ func (s *Shell) assistantsSection(c *ui.Context) {
 	}, &s.tasksOpen, func() {
 		for _, row := range rows {
 			row := row
-			onPage := s.router.Path() == routeAssistants && s.assistants.selectedGroup == "" && s.assistants.selected == row.ID
+			onPage := s.router.Path() == routeAssistants && s.assistants.selected == row.ID
 			entry := treeRow(c, treeRowSpec{
 				Height:   s.sidebarRowHeight(),
 				Key:      "assistant:" + row.ID,
@@ -120,7 +120,6 @@ func (s *Shell) showAssistant(id string) {
 	}
 	if id != "" {
 		s.assistants.selected = id
-		s.assistants.selectedGroup = ""
 	}
 	s.hideQuickPanel()
 	if s.router.Path() != routeAssistants {

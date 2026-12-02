@@ -18,7 +18,6 @@ import {
   type InboxItem,
   type Routine,
 } from "../mygo";
-import { GroupChat, GroupsSheet, NewGroup } from "./GroupChat";
 import { WorkPulse } from "./Progress";
 import { WorkStyle } from "./WorkStyle";
 import { MemoryTab } from "./MemoryTab";
@@ -42,7 +41,7 @@ import "./assistants.css";
 type Tab = "needs" | "tasks" | "memory" | "settings";
 /** The Tasks tab is one list with three views: what is open, scheduled routines, what is done. */
 type TaskFilter = "open" | "routines" | "done";
-type Form = "assistant" | "group" | "groups" | "task" | "rename" | null;
+type Form = "assistant" | "task" | "rename" | null;
 
 const rid = () => crypto.randomUUID();
 const OPEN_TASK = new Set(["draft", "waiting", "queued", "claimed", "starting", "running", "blocked", "review_required", "uncertain"]);
@@ -218,15 +217,6 @@ export function AssistantsPage() {
       </div>
     );
   }
-  if (view.selectedGroup) {
-    return (
-      <>
-        <GroupChat view={view} id={view.selectedGroup} refresh={pull} />
-        {form === "assistant" ? <NewAssistant onClose={() => setForm(null)} onCreated={pull} /> : null}
-        {form === "group" ? <NewGroup view={view} onClose={() => setForm(null)} onCreated={pull} /> : null}
-      </>
-    );
-  }
   const detail = view.detail;
   if (!detail) {
     return (
@@ -237,7 +227,6 @@ export function AssistantsPage() {
           New Assistant
         </button>
         {form === "assistant" ? <NewAssistant onClose={() => setForm(null)} onCreated={pull} /> : null}
-        {form === "group" ? <NewGroup view={view} onClose={() => setForm(null)} onCreated={pull} /> : null}
       </div>
     );
   }
@@ -313,11 +302,6 @@ export function AssistantsPage() {
                 <button type="button" role="menuitem" onClick={choose(() => setForm("assistant"))}>
                   New Assistant…
                 </button>
-                {a.primary ? (
-                  <button type="button" role="menuitem" onClick={choose(() => setForm("groups"))}>
-                    Groups…
-                  </button>
-                ) : null}
               </div>
             </>
           ) : null}
@@ -392,9 +376,7 @@ export function AssistantsPage() {
         ) : null}
       </main>
       {form === "assistant" ? <NewAssistant onClose={() => setForm(null)} onCreated={pull} /> : null}
-      {form === "group" ? <NewGroup view={view} onClose={() => setForm(null)} onCreated={pull} /> : null}
       {form === "rename" ? <Rename assistant={a} onClose={() => setForm(null)} act={act} /> : null}
-      {form === "groups" ? <GroupsSheet view={view} onClose={() => setForm(null)} onOpen={(id) => { setForm(null); void assistants.selectGroup(id).then(pull); }} onNew={() => setForm("group")} /> : null}
       {form === "task" ? <NewTask assistantId={a.id} agents={view.agents} onClose={() => setForm(null)} act={act} /> : null}
       {reportDecision?.assistantId === a.id && report?.state === "uncertain" && report.throughSeq === reportDecision.throughSeq ? (
         <Sheet title={reportDecision.action === "skip" ? "Confirm report already delivered" : "Send the progress report again?"}

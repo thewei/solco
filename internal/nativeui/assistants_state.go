@@ -41,15 +41,11 @@ type assistantsState struct {
 	// Archived identities are cached for the Settings page only; the plugin
 	// remains authoritative and reads happen off the UI lane.
 	archived       []personalagent.Assistant
-	archivedGroups []personalagent.Group
 	archiveLoaded  bool
 	archiveLoading bool
 	archiveError   string
 	// selected is the Assistant the page is on (client-local navigation).
 	selected string
-	// selectedGroup is the Group the page is on ("" = an Assistant's chat);
-	// choosing either clears the other.
-	selectedGroup string
 	// intent is the sidebar's outstanding ask of the page (assistants_intent.go).
 	intent intentState
 	// webview is the page's embedded WebView; broken latches a failed creation.
@@ -147,9 +143,6 @@ func (s *Shell) applyAssistantsOverview(overview personalagent.Overview, err err
 	if st.selected != "" && st.overviewRow(st.selected) == nil {
 		st.selected = ""
 	}
-	if st.selectedGroup != "" && st.overviewGroup(st.selectedGroup) == nil {
-		st.selectedGroup = ""
-	}
 }
 
 // defaultPrimaryName / defaultPrimaryBrief are the Primary Assistant a fresh
@@ -212,16 +205,6 @@ func (st *assistantsState) overviewRow(id string) *personalagent.OverviewRow {
 	for i := range st.overview.Assistants {
 		if st.overview.Assistants[i].ID == id {
 			return &st.overview.Assistants[i]
-		}
-	}
-	return nil
-}
-
-// overviewGroup finds one Group's row.
-func (st *assistantsState) overviewGroup(id string) *personalagent.OverviewGroup {
-	for i := range st.overview.Groups {
-		if st.overview.Groups[i].ID == id {
-			return &st.overview.Groups[i]
 		}
 	}
 	return nil

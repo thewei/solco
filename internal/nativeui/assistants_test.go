@@ -603,27 +603,15 @@ func TestAssistantsGroupsLiveUnderThePrimaryNotTheSidebar(t *testing.T) {
 	}
 	s.router.Push(routeAssistants)
 	b := NewAssistantsBridge(s)
-	b.SelectGroup("gr_1")
-	if s.assistants.selectedGroup != "gr_1" {
-		t.Fatalf("group=%q, want gr_1", s.assistants.selectedGroup)
-	}
 	view, err := b.Snapshot(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if view.SelectedGroup != "gr_1" || view.Detail != nil || len(view.Groups) != 1 {
-		t.Fatalf("a Group snapshot is the Group alone: %+v", view)
+	if view.Detail == nil || view.Selected == "" {
+		t.Fatalf("expected an Assistant snapshot: %+v", view)
 	}
-	// Choosing an Assistant leaves the Group; a vanished Group clears itself.
 	b.Select("a_2")
-	if s.assistants.selectedGroup != "" {
-		t.Fatalf("Select kept the Group: %q", s.assistants.selectedGroup)
-	}
-	s.assistants.selectedGroup = "gr_gone"
-	s.applyAssistantsOverview(personalagent.Overview{Assistants: view.Assistants, Groups: view.Groups}, nil)
-	if s.assistants.selectedGroup != "" {
-		t.Fatalf("an unknown Group stayed selected: %q", s.assistants.selectedGroup)
-	}
+	s.applyAssistantsOverview(personalagent.Overview{Assistants: view.Assistants}, nil)
 }
 
 func TestAssistantsMemoryAndBehaviorBridge(t *testing.T) {
@@ -760,57 +748,6 @@ func TestAssistantsWriteTimeoutSaysItMayHaveGoneThrough(t *testing.T) {
 	err = b.write(context.Background(), func(context.Context, *personalagent.Client) error { return personalagent.ErrUnavailable })
 	if err == nil || !strings.Contains(err.Error(), "not running") {
 		t.Fatalf("unavailable text = %v", err)
-	}
-}
-
-func TestAssistantsBridgeArchiveGroupSendsTheRevisionAndInvalidatesTheArchiveCache(t *testing.T) {
-	calls := stubAssistants(t, false)
-	s := openAssistantsShell(t)
-	s.assistants.archiveLoaded = true
-	b := NewAssistantsBridge(s)
-	if err := b.ArchiveGroup(context.Background(), "req-ga", "gr_1", 3); err != nil {
-		t.Fatal(err)
-	}
-	var stdin string
-	for _, c := range *calls {
-		if c[0] == "group archive gr_1" {
-			stdin = c[1]
-		}
-	}
-	if !strings.Contains(stdin, `"requestId":"req-ga"`) || !strings.Contains(stdin, `"expectedRevision":3`) {
-		t.Fatalf("archive body = %q", stdin)
-	}
-	if s.assistants.archiveLoaded {
-		t.Fatal("the Settings archive must be re-read after a group joins it")
-	}
-}
-
-func TestSettingsArchiveListsGroupsAndRestoresOrDeletesThemWithTheirRevision(t *testing.T) {
-	calls := stubAssistants(t, false)
-	s := openAssistantsShell(t)
-	s.loadArchivedAssistants(true)
-	if len(s.assistants.archivedGroups) != 1 || s.assistants.archivedGroups[0].ID != "gr_1" {
-		t.Fatalf("archived groups = %+v", s.assistants.archivedGroups)
-	}
-	s.runGroupArchiveAction("restore", "gr_1")
-	s.runGroupArchiveAction("delete", "gr_1")
-	var restore, del string
-	for _, c := range *calls {
-		switch c[0] {
-		case "group restore gr_1":
-			restore = c[1]
-		case "group delete-forever gr_1":
-			del = c[1]
-		}
-	}
-	if !strings.Contains(restore, `"expectedRevision":4`) || !strings.Contains(del, `"expectedRevision":4`) {
-		t.Fatalf("restore=%q delete=%q", restore, del)
-	}
-	s.runGroupArchiveAction("delete", "gr_unknown") // a stale row never reaches the core
-	for _, c := range *calls {
-		if strings.Contains(c[0], "gr_unknown") {
-			t.Fatalf("unknown group reached the core: %v", c)
-		}
 	}
 }
 
