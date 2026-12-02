@@ -61,7 +61,10 @@ func (s *Shell) SwitchAgentFromMenu(delta int) {
 		}
 		s.openAgentSwitcher()
 		if s.workbench.switcherOpen && delta < 0 {
-			s.stepAgentSwitcher(delta) // ⌃⇧⇥ from closed starts from the other end
+			cards := s.AgentMRUList()
+			if len(cards) > 0 {
+				s.workbench.switcherIndex = len(cards) - 1 // ⌃⇧⇥ from closed starts from the other end
+			}
 		}
 	})
 }
@@ -84,7 +87,11 @@ func (s *Shell) openAgentSwitcher() {
 		return
 	}
 	s.workbench.switcherOpen = true
-	s.workbench.switcherIndex = 0
+	if len(cards) >= 2 {
+		s.workbench.switcherIndex = 1
+	} else {
+		s.workbench.switcherIndex = 0
+	}
 	s.workbench.switcherFresh = true
 	s.workbench.switcherPointer = switcherPointer{}
 	if card, ok := s.workbench.directory.Get(selectedAgentKeyOf(s)); ok {
@@ -169,35 +176,39 @@ func (s *Shell) agentSwitcherOverlay(c *ui.Context) {
 					break
 				}
 			}
-			for index, card := range cards {
-				index, card := index, card
-				highlighted := index == s.workbench.switcherIndex
-				var row ui.Element
-				ui.Box(c).Children(func() {
-					row = ui.Row(c).FillWidth().Padding(sp.S, sp.M).Gap(sp.S).
-						AlignItems(ui.Center).Radius(Radius().Control).Children(func() {
-						providerBadge(c, card.Provider)
-						ui.Text(c, card.Title).FontSize(Typography().Body).Grow(1).SingleLine()
-						if multiProject && card.ProjectName != "" {
-							ui.Text(c, card.ProjectName).FontSize(Typography().Caption).TextColor(c.Theme().TextMuted).SingleLine().Shrink(0)
+			ui.Scroll(c).FillWidth().MaxHeight(360).Children(func() {
+				ui.Column(c).FillWidth().Gap(sp.XS).Children(func() {
+					for index, card := range cards {
+						index, card := index, card
+						highlighted := index == s.workbench.switcherIndex
+						var row ui.Element
+						ui.Box(c).Children(func() {
+							row = ui.Row(c).FillWidth().Padding(sp.S, sp.M).Gap(sp.S).
+								AlignItems(ui.Center).Radius(Radius().Control).Children(func() {
+								providerBadge(c, card.Provider)
+								ui.Text(c, card.Title).FontSize(Typography().Body).Grow(1).SingleLine()
+								if multiProject && card.ProjectName != "" {
+									ui.Text(c, card.ProjectName).FontSize(Typography().Caption).TextColor(c.Theme().TextMuted).SingleLine().Shrink(0)
+								}
+								if card.Unread {
+									ui.Box(c).Size(6, 6).Radius(3).Background(designTokens(c.Theme().Dark).StatusColor(ToneAttention, c.Theme().Dark)).Shrink(0)
+								}
+								statusPill(c, agent.OperationalLabel(card.Attention), operationalTone(card.Attention))
+							})
+						})
+						if highlighted {
+							row.Background(designTokens(c.Theme().Dark).StatusBackground(ToneInfo, c.Theme().Dark))
 						}
-						if card.Unread {
-							ui.Box(c).Size(6, 6).Radius(3).Background(designTokens(c.Theme().Dark).StatusColor(ToneAttention, c.Theme().Dark)).Shrink(0)
+						if x, y, over := row.PointerPosition(); over {
+							s.hoverSwitcherRow(index, x, y, fresh)
 						}
-						statusPill(c, agent.OperationalLabel(card.Attention), operationalTone(card.Attention))
-					})
+						if row.Clicked() {
+							s.workbench.switcherIndex = index
+							s.commitAgentSwitcher()
+						}
+					}
 				})
-				if highlighted {
-					row.Background(designTokens(c.Theme().Dark).StatusBackground(ToneInfo, c.Theme().Dark))
-				}
-				if x, y, over := row.PointerPosition(); over {
-					s.hoverSwitcherRow(index, x, y, fresh)
-				}
-				if row.Clicked() {
-					s.workbench.switcherIndex = index
-					s.commitAgentSwitcher()
-				}
-			}
+			})
 		})
 	})
 }
@@ -243,5 +254,9 @@ func (s *Shell) handleSwitcherKeys(c *ui.Context) {
 		s.closeAgentSwitcher(false)
 	case c.Shortcut(0, ui.KeyEnter):
 		s.commitAgentSwitcher()
+	case c.Shortcut(0, ui.KeyDown):
+		s.stepAgentSwitcher(1)
+	case c.Shortcut(0, ui.KeyUp):
+		s.stepAgentSwitcher(-1)
 	}
 }
