@@ -234,7 +234,7 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
   const stickToBottom = useRef(true);
   // Which sent prompt ↑ is showing (0 = newest); null while typing normally.
   const recallRef = useRef<number | null>(null);
-  const turnsRef = useRef(0);
+  const lastTailKeyRef = useRef<string | null>(null);
 
   const refresh = useCallback(() => {
     chat.snapshot().then(setState).catch(() => {});
@@ -312,7 +312,7 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
   // of a newly selected conversation always lands at the bottom.
   useLayoutEffect(() => {
     stickToBottom.current = true;
-    turnsRef.current = 0;
+    lastTailKeyRef.current = null;
     setShowJump(false);
     setUnread(0);
   }, [state?.conversationId]);
@@ -323,16 +323,26 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
   // the top and then jumped.
   useLayoutEffect(() => {
     const log = logRef.current;
-    const count = state?.turns.length ?? 0;
+    const listTurns = state?.turns ?? [];
+    const tailKey = (turn: ChatBridgeState["turns"][number]) =>
+      `${turn.user ? "u" : "a"}:${turn.tsMs ?? "x"}:${(turn.text ?? "").slice(0, 64)}`;
+    const nextTail = listTurns.length > 0 ? tailKey(listTurns[listTurns.length - 1]) : null;
     if (log && stickToBottom.current) {
       log.scrollTop = log.scrollHeight;
       setShowJump(false);
       setUnread(0);
-    } else if (count > turnsRef.current) {
+    } else if (nextTail !== null && lastTailKeyRef.current !== null && nextTail !== lastTailKeyRef.current) {
+      let added = 1;
+      for (let i = listTurns.length - 2; i >= 0; i--) {
+        if (tailKey(listTurns[i]) === lastTailKeyRef.current) {
+          added = listTurns.length - 1 - i;
+          break;
+        }
+      }
       setShowJump(true);
-      setUnread((current) => current + count - turnsRef.current);
+      setUnread((current) => current + added);
     }
-    turnsRef.current = count;
+    lastTailKeyRef.current = nextTail;
   }, [state]);
 
   // The reader's own upward gesture (wheel, finger drag, PageUp/↑) lets go of the
