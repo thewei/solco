@@ -222,42 +222,6 @@ func (s *Shell) settingsGeneral(c *ui.Context) {
 				})
 			}
 		}),
-		row("Increase contrast", "", func() {
-			if hc, changed := settingSwitch(c, "Increase contrast", s.settings.General.HighContrast); changed {
-				s.applySettings(func(v *settings.Settings) error {
-					v.General.HighContrast = hc
-					return nil
-				})
-			}
-		}),
-		row("Serif chat text", "Sets the assistant's reading text in Chat in a serif face. Code, tool rows and the interface stay sans.", func() {
-			if on, changed := settingSwitch(c, "Serif chat text", s.settings.General.ChatSerif); changed {
-				s.applySettings(func(v *settings.Settings) error {
-					v.General.ChatSerif = on
-					return nil
-				})
-			}
-		}),
-		row("Chat outline (TOC)", "Shows a tick rail beside the conversation that jumps between your messages. It appears once a chat has three or more of them. Default off.", func() {
-			if on, changed := settingSwitch(c, "Chat outline (TOC)", s.settings.General.ChatOutline); changed {
-				s.applySettings(func(v *settings.Settings) error {
-					v.General.ChatOutline = on
-					return nil
-				})
-			}
-		}),
-		row("Window opacity", "", func() {
-			pct := math.Round(s.settings.General.EffectiveOpacity() * 100)
-			ui.Row(c).AlignItems(ui.Center).Gap(Spacing().M).Children(func() {
-				if ui.Slider(c, &pct, 50, 100).Step(1).Width(160).Label("Window opacity").Changed() {
-					s.applySettings(func(v *settings.Settings) error {
-						v.General.Opacity = pct / 100
-						return nil
-					})
-				}
-				ui.Text(c, fmt.Sprintf("%d%%", int(pct))).Width(36).FontSize(Typography().Body).TextColor(t.TextMuted)
-			})
-		}),
 	)
 	settingsGroup(c, "Window",
 		row("Show Tabs in Sidebar", "On lists each Workspace's Tabs in the sidebar tree. Off (default) puts them in a Tab bar across the top of the window, like a browser.", func() {
@@ -268,15 +232,55 @@ func (s *Shell) settingsGeneral(c *ui.Context) {
 				})
 			}
 		}),
-		row("Restore window position", "", func() {
-			if restore, changed := settingSwitch(c, "Restore window position", s.settings.General.RestoreWindow); changed {
-				s.applySettings(func(v *settings.Settings) error {
-					v.General.RestoreWindow = restore
-					return nil
-				})
-			}
-		}),
 	)
+	if settingsDisclosure(c, "general-advanced", "Advanced", "contrast, reading, opacity, window", &s.generalAdvancedOpen) {
+		settingsGroup(c, "Advanced",
+			row("Increase contrast", "", func() {
+				if hc, changed := settingSwitch(c, "Increase contrast", s.settings.General.HighContrast); changed {
+					s.applySettings(func(v *settings.Settings) error {
+						v.General.HighContrast = hc
+						return nil
+					})
+				}
+			}),
+			row("Serif chat text", "Sets the assistant's reading text in Chat in a serif face. Code, tool rows and the interface stay sans.", func() {
+				if on, changed := settingSwitch(c, "Serif chat text", s.settings.General.ChatSerif); changed {
+					s.applySettings(func(v *settings.Settings) error {
+						v.General.ChatSerif = on
+						return nil
+					})
+				}
+			}),
+			row("Chat outline (TOC)", "Shows a tick rail beside the conversation that jumps between your messages. It appears once a chat has three or more of them. Default off.", func() {
+				if on, changed := settingSwitch(c, "Chat outline (TOC)", s.settings.General.ChatOutline); changed {
+					s.applySettings(func(v *settings.Settings) error {
+						v.General.ChatOutline = on
+						return nil
+					})
+				}
+			}),
+			row("Window opacity", "", func() {
+				pct := math.Round(s.settings.General.EffectiveOpacity() * 100)
+				ui.Row(c).AlignItems(ui.Center).Gap(Spacing().M).Children(func() {
+					if ui.Slider(c, &pct, 50, 100).Step(1).Width(160).Label("Window opacity").Changed() {
+						s.applySettings(func(v *settings.Settings) error {
+							v.General.Opacity = pct / 100
+							return nil
+						})
+					}
+					ui.Text(c, fmt.Sprintf("%d%%", int(pct))).Width(36).FontSize(Typography().Body).TextColor(t.TextMuted)
+				})
+			}),
+			row("Restore window position", "", func() {
+				if restore, changed := settingSwitch(c, "Restore window position", s.settings.General.RestoreWindow); changed {
+					s.applySettings(func(v *settings.Settings) error {
+						v.General.RestoreWindow = restore
+						return nil
+					})
+				}
+			}),
+		)
+	}
 }
 
 func (s *Shell) settingsTerminal(c *ui.Context) {
@@ -294,34 +298,8 @@ func (s *Shell) settingsTerminal(c *ui.Context) {
 				})
 			}
 		}),
-		row("Line height", "", func() {
-			height := s.settings.Terminal.LineHeight
-			if ui.NumberInput(c, &height, 1.0, 2.5, 0.02).Label("Line height").Changed() {
-				s.applySettings(func(v *settings.Settings) error {
-					v.Terminal.LineHeight = height
-					return nil
-				})
-			}
-		}),
 	)
-	settingsGroup(c, "Behavior",
-		row("Scrollback (MB)", "", func() {
-			megabytes := float64(s.settings.Terminal.Scrollback) / (1024 * 1024)
-			if ui.NumberInput(c, &megabytes, 1, 1024, 1).Label("Scrollback").Changed() {
-				s.applySettings(func(v *settings.Settings) error {
-					v.Terminal.Scrollback = int(megabytes) * 1024 * 1024
-					return nil
-				})
-			}
-		}),
-		row("Use Option as Alt", "", func() {
-			if alt, changed := settingSwitch(c, "Use Option as Alt", s.settings.Terminal.OptionAsAlt); changed {
-				s.applySettings(func(v *settings.Settings) error {
-					v.Terminal.OptionAsAlt = alt
-					return nil
-				})
-			}
-		}),
+	settingsGroup(c, "Appearance",
 		row("Transparent background", "", func() {
 			if transparent, changed := settingSwitch(c, "Transparent background", s.settings.Terminal.Transparent); changed {
 				s.applySettings(func(v *settings.Settings) error {
@@ -343,6 +321,36 @@ func (s *Shell) settingsTerminal(c *ui.Context) {
 			}
 		}),
 	)
+	if settingsDisclosure(c, "terminal-advanced", "Advanced", "line height, scrollback, keyboard", &s.terminalAdvancedOpen) {
+		settingsGroup(c, "Behavior",
+			row("Line height", "", func() {
+				height := s.settings.Terminal.LineHeight
+				if ui.NumberInput(c, &height, 1.0, 2.5, 0.02).Label("Line height").Changed() {
+					s.applySettings(func(v *settings.Settings) error {
+						v.Terminal.LineHeight = height
+						return nil
+					})
+				}
+			}),
+			row("Scrollback (MB)", "", func() {
+				megabytes := float64(s.settings.Terminal.Scrollback) / (1024 * 1024)
+				if ui.NumberInput(c, &megabytes, 1, 1024, 1).Label("Scrollback").Changed() {
+					s.applySettings(func(v *settings.Settings) error {
+						v.Terminal.Scrollback = int(megabytes) * 1024 * 1024
+						return nil
+					})
+				}
+			}),
+			row("Use Option as Alt", "", func() {
+				if alt, changed := settingSwitch(c, "Use Option as Alt", s.settings.Terminal.OptionAsAlt); changed {
+					s.applySettings(func(v *settings.Settings) error {
+						v.Terminal.OptionAsAlt = alt
+						return nil
+					})
+				}
+			}),
+		)
+	}
 	ui.Text(c, "Changes apply to terminals opened afterwards.").
 		FontSize(Typography().Caption).TextColor(c.Theme().TextMuted).Padding(0, 0, 0, Spacing().XS)
 }

@@ -534,11 +534,14 @@ type Shell struct {
 	interruptProbeTick  *time.Timer
 	interruptProbeCache map[string]interruptProbeEntry
 
-	// diagnostics state (0.9 P16/P17)
-	diagLogLevelFilter string
-	diagSearchQuery    string
-	diagExportStatus   string
-	diagLogsOpen       bool
+	// diagnostics & settings disclosure state
+	diagLogLevelFilter   string
+	diagSearchQuery      string
+	diagExportStatus     string
+	diagLogsOpen         bool
+	generalAdvancedOpen  bool
+	terminalAdvancedOpen bool
+	notifAdvancedOpen    bool
 
 	// chat owns the 0.6 Native Conversation surface state (bounded). The
 	// composer disposition is derived live from the projection (0.6 §10):

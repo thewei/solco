@@ -72,8 +72,11 @@ func TestSettingsGeneralPageUpdatesService(t *testing.T) {
 	s.router.Replace("/settings/general")
 	tester := ui.NewTester(s.View, 1200, 800)
 
-	if !tester.HasText("Appearance") || !tester.HasText("Restore window position") || !tester.HasText("Window opacity") {
-		t.Fatalf("general page missing controls; texts=%q", tester.Texts())
+	if !tester.HasText("Appearance") || !tester.HasText("Show Tabs in Sidebar") || !tester.HasText("Advanced") {
+		t.Fatalf("general page missing primary controls; texts=%q", tester.Texts())
+	}
+	if tester.HasText("Window opacity") {
+		t.Fatalf("Window opacity should be folded under Advanced by default")
 	}
 	if err := tester.Click("Light"); err != nil {
 		t.Fatal(err)
@@ -83,6 +86,13 @@ func TestSettingsGeneralPageUpdatesService(t *testing.T) {
 	}
 	if s.settings.General.Appearance != "light" {
 		t.Fatal("presentation snapshot was not refreshed")
+	}
+	if err := tester.Click("Advanced"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if !tester.HasText("Restore window position") || !tester.HasText("Window opacity") {
+		t.Fatalf("Advanced disclosure did not reveal controls; texts=%q", tester.Texts())
 	}
 	if err := tester.Click("Restore window position"); err != nil {
 		t.Fatal(err)
@@ -111,9 +121,21 @@ func TestSettingsTerminalPageUpdatesService(t *testing.T) {
 	s.router.Replace("/settings/terminal")
 	tester := ui.NewTester(s.View, 1200, 800)
 
-	for _, want := range []string{"Font family", "Font size", "Line height", "Scrollback", "Use Option as Alt"} {
+	for _, want := range []string{"Font family", "Font size", "Transparent background", "Advanced"} {
 		if !tester.HasText(want) {
 			t.Fatalf("terminal page missing %q; texts=%q", want, tester.Texts())
+		}
+	}
+	if tester.HasText("Use Option as Alt") {
+		t.Fatalf("Use Option as Alt should be folded under Advanced by default")
+	}
+	if err := tester.Click("Advanced"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	for _, want := range []string{"Line height", "Scrollback", "Use Option as Alt"} {
+		if !tester.HasText(want) {
+			t.Fatalf("terminal Advanced missing %q; texts=%q", want, tester.Texts())
 		}
 	}
 	if err := tester.Click("Use Option as Alt"); err != nil {

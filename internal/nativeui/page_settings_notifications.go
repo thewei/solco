@@ -155,17 +155,6 @@ func (s *Shell) settingsNotifications(c *ui.Context) {
 	})
 
 	settingsGroup(c, "Delivery",
-		row("Phone grace", "A connected phone gets this long to open a waiting question before the channels are called. A phone that is not connected does not wait.", func() {
-			label := notifyGraceLabel(s.settings.Notifications.Grace())
-			if selectField(c, &label, notifyGraceLabels()).Label("Phone grace").Width(160).Changed() {
-				for _, ch := range notifyGraceChoices {
-					if ch.label == label {
-						seconds := ch.seconds
-						s.applySettings(func(cur *settings.Settings) error { cur.Notifications.GraceSeconds = seconds; return nil })
-					}
-				}
-			}
-		}),
 		row("Check", "Sends one test message to every enabled channel.", func() {
 			ui.Column(c).Gap(sp.XXS).Children(func() {
 				ui.Row(c).Gap(sp.S).AlignItems(ui.Center).Children(func() {
@@ -184,6 +173,22 @@ func (s *Shell) settingsNotifications(c *ui.Context) {
 			})
 		}),
 	)
+
+	if settingsDisclosure(c, "notifications-advanced", "Advanced", "phone grace timing", &s.notifAdvancedOpen) {
+		settingsGroup(c, "Timing",
+			row("Phone grace", "A connected phone gets this long to open a waiting question before the channels are called. A phone that is not connected does not wait.", func() {
+				label := notifyGraceLabel(s.settings.Notifications.Grace())
+				if selectField(c, &label, notifyGraceLabels()).Label("Phone grace").Width(160).Changed() {
+					for _, ch := range notifyGraceChoices {
+						if ch.label == label {
+							seconds := ch.seconds
+							s.applySettings(func(cur *settings.Settings) error { cur.Notifications.GraceSeconds = seconds; return nil })
+						}
+					}
+				}
+			}),
+		)
+	}
 }
 
 // addNotificationChannel validates the drafts, keeps the URL and token in the credential file and the channel's

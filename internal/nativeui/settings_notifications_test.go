@@ -22,10 +22,20 @@ func TestNotificationsPageAddsATogglesAndRemovesAChannel(t *testing.T) {
 	s.commitSecrets = commitMapSecrets{}
 	s.router.Replace("/settings/notifications")
 	tester := ui.NewTester(s.View, 1200, 900)
-	for _, title := range []string{"Webhook channels", "No channels", "Add a channel", "Add channel", "Phone grace", "Send test"} {
+	for _, title := range []string{"Webhook channels", "No channels", "Add a channel", "Add channel", "Send test", "Advanced"} {
 		if !tester.HasText(title) {
 			t.Fatalf("Notifications page missing %q: %q", title, tester.Texts())
 		}
+	}
+	if tester.HasText("Phone grace") {
+		t.Fatalf("Phone grace should be folded under Advanced by default")
+	}
+	if err := tester.Click("Advanced"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if !tester.HasText("Phone grace") {
+		t.Fatalf("Advanced disclosure did not reveal Phone grace: %q", tester.Texts())
 	}
 
 	s.notifyUI.name, s.notifyUI.url = "Feishu", "http://example.com/hook"
