@@ -412,9 +412,10 @@ function ToolRow({
 
   let object: React.ReactNode = null;
   if (cat === "read" || cat === "edit") {
-    // Some agents' one-line preview is their arguments' JSON; the path is
-    // the first path-like token in it.
-    const path = input.startsWith("{") ? input.match(JSON_PATH)?.[0] : input;
+    // Some agents' one-line preview is their arguments' JSON; parse known path
+    // fields first (covers extensionless files like Makefile/Dockerfile), then
+    // fall back to matching a path-like token.
+    const path = input.startsWith("{") ? extractToolPath(input) : input;
     object = path ? <PathLabel path={relativeTo(path, root)} /> : <span className="q">{input || name}</span>;
   } else if (cat === "command") {
     object = input ? <code className="cmd">{input}</code> : <span className="q">{name}</span>;
@@ -454,7 +455,22 @@ function ToolRow({
   );
 }
 
-const JSON_PATH = /(?:\/?[\w@.+~-]+\/)+[\w@.+~-]+\.[A-Za-z0-9]{1,8}/;
+const JSON_PATH = /(?:\/?[\w@.+~-]+\/)+[\w@.+~-]+(?:\.[A-Za-z0-9]{1,8})?/;
+
+function extractToolPath(input: string): string | undefined {
+  try {
+    const parsed = JSON.parse(input) as Record<string, unknown>;
+    if (parsed && typeof parsed === "object") {
+      for (const key of ["path", "file_path", "target_file", "filePath", "targetFile"]) {
+        const val = parsed[key];
+        if (typeof val === "string" && val.trim() !== "") return val.trim();
+      }
+    }
+  } catch {
+    // truncated or non-JSON preview: fall through to regex token match
+  }
+  return input.match(JSON_PATH)?.[0];
+}
 
 function relativeTo(path: string, root?: string): string {
   return root && path.startsWith(`${root}/`) ? path.slice(root.length + 1) : path;
@@ -695,16 +711,28 @@ function UserBubble({ text, className }: { text: string; className: string }) {
 
 /** @path mentions in a user message read as inline chips (@"a path with spaces" is one chip). */
 function mentions(text: string): React.ReactNode {
-  return text.split(/(@"[^"\n]+"|@\S+)/g).map((part, index) => {
-    if (!(part.startsWith("@") && part.length > 1)) return part;
-    const path = part.replace(/^@"?|"$/g, "");
+  const re = /(^|[\s([{"'])(@"[^"\n]+"|@\S+)/g;
+  const nodes: React.ReactNode[] = [];
+  let cursor = 0;
+  let key = 0;
+  for (const hit of text.matchAll(re)) {
+    const start = hit.index ?? 0;
+    const lead = hit[1] ?? "";
+    const token = hit[2] ?? "";
+    const tokenStart = start + lead.length;
+    if (tokenStart > cursor) nodes.push(text.slice(cursor, tokenStart));
+    const path = token.replace(/^@"?|"$/g, "");
     // An absolute path (an attachment's cache file, say) reads as its file name; the whole path stays in data-path and the tooltip.
     const absolute = /^(\/|~\/)/.test(path);
     const name = absolute ? path.slice(path.lastIndexOf("/") + 1) || path : path;
-    return (
-      <span key={index} className="mention" data-path={path} title={absolute ? path : undefined}>@{name}</span>
+    nodes.push(
+      <span key={key++} className="mention" data-path={path} title={absolute ? path : undefined}>@{name}</span>,
     );
-  });
+    cursor = tokenStart + token.length;
+  }
+  if (cursor === 0) return text;
+  if (cursor < text.length) nodes.push(text.slice(cursor));
+  return nodes;
 }
 // useDelayed turns a condition on only after it has held for ms; any change
 // of key restarts the wait (the anti-flicker rule for the Working line).
