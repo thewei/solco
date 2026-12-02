@@ -307,6 +307,16 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
     root.dataset.prose = state?.serifProse ? "serif" : "sans";
   }, [state?.highContrast, state?.serifProse]);
 
+  // A different conversation opens at its newest message, wherever the last
+  // one was scrolled to. Registered before sticky-bottom so the first commit
+  // of a newly selected conversation always lands at the bottom.
+  useLayoutEffect(() => {
+    stickToBottom.current = true;
+    turnsRef.current = 0;
+    setShowJump(false);
+    setUnread(0);
+  }, [state?.conversationId]);
+
   // Sticky bottom: follow the tail until the user scrolls up; turns added
   // while scrolled up raise the "New messages" pill instead. A layout effect,
   // so a conversation's first frame is already at its end — never painted at
@@ -323,27 +333,6 @@ export function App({ dockAbove, offline, localCommands }: { dockAbove?: React.R
       setUnread((current) => current + count - turnsRef.current);
     }
     turnsRef.current = count;
-  }, [state]);
-
-  // Prepend anchoring: when a history page lands above, keep the viewport
-  // pinned to the messages the user was reading.
-  const headRef = useRef("");
-  const heightRef = useRef(0);
-  // A different conversation opens at its newest message, wherever the last
-  // one was scrolled to.
-  useLayoutEffect(() => {
-    stickToBottom.current = true;
-  }, [state?.conversationId]);
-  useLayoutEffect(() => {
-    const log = logRef.current;
-    if (!log) return;
-    const first = state?.turns[0];
-    const head = first ? `${first.user ? "u" : "a"}:${first.tsMs ?? ""}:${(first.text ?? first.narration ?? "").slice(0, 32)}` : "";
-    if (headRef.current && head !== headRef.current && log.scrollHeight > heightRef.current) {
-      log.scrollTop += log.scrollHeight - heightRef.current;
-    }
-    headRef.current = head;
-    heightRef.current = log.scrollHeight;
   }, [state]);
 
   // The reader's own upward gesture (wheel, finger drag, PageUp/↑) lets go of the
