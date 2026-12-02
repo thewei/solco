@@ -115,10 +115,13 @@ func (s *LaunchService) Sessions() *SessionStarter {
 // Kinds is Terminal plus every Solco-known agent that Herdr can start.
 func (l *SessionStarter) Kinds() []SessionKind {
 	l.mu.Lock()
-	defer l.mu.Unlock()
 	if l.kinds != nil && l.now().Sub(l.kindsAt) < kindsTTL {
-		return l.enabledKinds(l.kinds)
+		out := l.enabledKinds(l.kinds)
+		l.mu.Unlock()
+		return out
 	}
+	l.mu.Unlock()
+
 	supported := map[string]bool{}
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 	defer cancel()
@@ -142,7 +145,15 @@ func (l *SessionStarter) Kinds() []SessionKind {
 			}
 		}
 	}
-	l.kinds, l.kindsAt = kinds, l.now()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(supported) > 0 {
+		l.kinds, l.kindsAt = kinds, l.now()
+	} else {
+		// Short-lived fallback cache (10s) so cold-start failures recover quickly.
+		l.kinds = kinds
+		l.kindsAt = l.now().Add(-kindsTTL + 10*time.Second)
+	}
 	return l.enabledKinds(kinds)
 }
 
