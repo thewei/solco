@@ -2921,9 +2921,6 @@ body.resizing-drawer {
   .shim.working {
     font-size: 14px;
   }
-  .workline .dots {
-    display: none;
-  }
   .workline .elapsed {
     font-size: 14px;
     color: var(--text-muted);

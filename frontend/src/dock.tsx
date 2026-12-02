@@ -331,9 +331,7 @@ export function WorkingLine({ sinceMs }: { sinceMs?: number }) {
   const seconds = Math.max(0, Math.floor((now - (sinceMs ?? origin)) / 1000));
   return (
     <span className="workline">
-      <span className="shim working">
-        Working<span className="dots">…</span>
-      </span>
+      <span className="shim working">Working</span>
       {seconds >= 5 && seconds < 3600 ? <span className="elapsed">{formatElapsed(seconds)}</span> : null}
     </span>
   );

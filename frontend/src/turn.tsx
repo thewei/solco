@@ -50,7 +50,7 @@ export interface TurnProps {
 function useFootTap() {
   const [open, setOpen] = useState(false);
   const onClick = (event: React.MouseEvent<HTMLElement>) => {
-    if (document.documentElement.dataset.host !== "phone") return;
+    if (!window.matchMedia?.("(hover: none)").matches) return;
     const target = event.target as Element;
     if (target.closest("a, button, pre, input, textarea, summary, [role=tab]")) return;
     if (window.getSelection()?.toString()) return;
