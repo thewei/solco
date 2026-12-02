@@ -53,18 +53,23 @@ if [ -z "$PANE_ID" ]; then
     fi
 fi
 
-HOOK_INPUT=""
 if [ ! -t 0 ]; then
-        HOOK_INPUT="$(cat 2>/dev/null || true)"
+    exec 3<&0
+else
+    exec 3</dev/null
 fi
 
-python3 - <<'PY' "$AGENT" "$PANE_ID" "$HOOK_INPUT" "$EVENT_ARG"
+python3 - <<'PY' "$AGENT" "$PANE_ID" "$EVENT_ARG"
 import sys, os, json, socket, time
 
 agent = sys.argv[1] if len(sys.argv) > 1 else "unknown"
 pane_id = sys.argv[2] if len(sys.argv) > 2 else ""
-raw_input = sys.argv[3] if len(sys.argv) > 3 else ""
-event_arg = sys.argv[4] if len(sys.argv) > 4 else ""
+event_arg = sys.argv[3] if len(sys.argv) > 3 else ""
+try:
+    with os.fdopen(3, "r", encoding="utf-8", errors="replace") as _f:
+        raw_input = _f.read()
+except Exception:
+    raw_input = ""
 
 hook_data = {}
 if raw_input.strip():
