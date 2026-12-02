@@ -40,10 +40,12 @@ func (s *Shell) syncWindowTitle() {
 // tab-centric. Reuse the same guarded confirm channel as the sidebar's
 // Close Tab so the action family stays single-sourced.
 func (s *Shell) CloseTabFromMenu() {
-	if s.selectedTabID == "" || s.loading {
-		return
-	}
-	s.openConfirm("close-tab", s.selectedTabID, "Close Tab?", "This closes the selected Herdr Tab and all Panes in it.")
+	s.applyOnWindow(func() {
+		if s.selectedTabID == "" || s.loading {
+			return
+		}
+		s.openConfirm("close-tab", s.selectedTabID, "Close Tab?", "This closes the selected Herdr Tab and all Panes in it.")
+	})
 }
 
 // NewTabFromMenu opens a Tab in the selected Workspace (⌘T) with the kind
