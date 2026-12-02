@@ -56,12 +56,10 @@ var settingsSections = []settingsSection{
 	{"/settings/terminal", "Terminal", iconTerminal, TileGreen},
 	{"/settings/voice", "Voice", iconMic, TilePink},
 	{"/settings/providers", "Agents", iconAgent, TilePurple},
-	{"/settings/assistants-archive", "Archived Assistants", iconSparkles, TileGray},
 	{"/settings/git", "Git", iconBranch, TileOrange},
 	{usageSettingsPath, "Quota", iconQuota, TileTeal},
 	{"/settings/notifications", "Notifications", iconChat, TileBlue},
 	{remoteSettingsPath, "Remote", iconGlobe, TileIndigo},
-	{"/settings/diagnostics", "Diagnostics", iconInfo, TileBlue},
 	{"/settings/about", "About", iconAbout, TileGray},
 }
 
@@ -74,9 +72,6 @@ func (s *Shell) settingsNav(c *ui.Context) {
 	}
 	for _, section := range settingsSections {
 		section := section
-		if section.path == "/settings/assistants-archive" && !s.assistantsAvailable() {
-			continue
-		}
 		selected := s.router.Path() == section.path
 		btn := navTileButton(c, section.icon, section.tone, section.label, selected)
 		if section.path == "/settings/about" && s.hasUpdate() {
@@ -118,12 +113,12 @@ func (s *Shell) settingsLayout(c *ui.Context, r *ui.Route) {
 			case r.Match("/voice"):
 				r.Title("Settings · Voice")
 				settingsPage(c, func() { s.settingsVoice(c) })
-			case r.Match("/providers"):
+			case r.Match("/providers"), r.Match("/assistants-archive"):
+				if s.router.Path() == "/settings/assistants-archive" {
+					s.router.Replace("/settings/providers")
+				}
 				r.Title("Settings · Agents")
 				settingsPage(c, func() { s.settingsProviders(c) })
-			case r.Match("/assistants-archive"):
-				r.Title("Settings · Archived Assistants")
-				settingsPage(c, func() { s.settingsArchivedAssistants(c) })
 			case r.Match("/git"):
 				r.Title("Settings · Git")
 				settingsPage(c, func() { s.settingsGit(c) })
@@ -139,10 +134,10 @@ func (s *Shell) settingsLayout(c *ui.Context, r *ui.Route) {
 				}
 				r.Title("Settings · Remote")
 				settingsPage(c, func() { s.settingsRemote(c) })
-			case r.Match("/diagnostics"):
-				r.Title("Settings · Diagnostics")
-				settingsPage(c, func() { s.settingsDiagnostics(c) })
-			case r.Match("/about"):
+			case r.Match("/about"), r.Match("/diagnostics"):
+				if s.router.Path() == "/settings/diagnostics" {
+					s.router.Replace("/settings/about")
+				}
 				r.Title("Settings · About")
 				settingsPage(c, func() { s.settingsAbout(c) })
 			default:
@@ -262,20 +257,6 @@ func (s *Shell) settingsGeneral(c *ui.Context) {
 				}
 				ui.Text(c, fmt.Sprintf("%d%%", int(pct))).Width(36).FontSize(Typography().Body).TextColor(t.TextMuted)
 			})
-		}),
-	)
-	settingsGroup(c, "Agents",
-		row("Default Agent view", "What an Agent pane opens in the first time. A pane you switch remembers its own view.", func() {
-			chosen := 0
-			if s.settings.General.AgentChatFirst() {
-				chosen = 1
-			}
-			if segmentedControl(c, &chosen, "TUI", "Chat").Label("Default Agent view").Changed() {
-				s.applySettings(func(v *settings.Settings) error {
-					v.General.AgentView = map[int]string{0: "", 1: "chat"}[chosen]
-					return nil
-				})
-			}
 		}),
 	)
 	settingsGroup(c, "Window",
@@ -436,15 +417,39 @@ var (
 	diagLogLevelLabels = []string{"All", "Info", "Warning", "Error", "Debug"}
 )
 
-// settingsDiagnostics renders the diagnostics snapshot, the sanitized export
-// and the recent log viewer.
+// settingsDisclosure renders a collapsible strip matching remote_status.go's
+// Advanced toggle (chevron + label + muted hint) and returns whether open.
+func settingsDisclosure(c *ui.Context, key, label, hint string, open *bool) bool {
+	t := c.Theme()
+	sp := Spacing()
+	tokens := designTokens(t.Dark)
+	strip := ui.ButtonBase(c.Key(key)).FillWidth().Padding(sp.S, sp.XS).Gap(sp.S).AlignItems(ui.Center).
+		Justify(ui.Start).Radius(Radius().Row).FocusRing(false).Label(label)
+	if strip.Hovered() {
+		strip.Background(tokens.PanelHover)
+	}
+	strip.Children(func() {
+		treeChevron(c, true, *open, t.TextMuted)
+		ui.Text(c, label).FontSize(Typography().BodySmall).FontWeight(WeightMedium).TextColor(t.TextMuted)
+		if hint != "" {
+			ui.Text(c, hint).FontSize(Typography().Caption).TextColor(t.TextMuted)
+		}
+	})
+	if strip.Clicked() {
+		*open = !*open
+	}
+	return *open
+}
+
+// settingsDiagnostics renders the Runtime & Diagnostics section inside About,
+// with the raw log viewer folded behind "View recent logs" by default (UX-R08).
 func (s *Shell) settingsDiagnostics(c *ui.Context) {
 	t := c.Theme()
 	sp := Spacing()
 	home, _ := os.UserHomeDir()
 	snap := diagnostics.BuildSnapshot(s.projection.Version, s.projection.Protocol, s.activeInstance, home)
 
-	settingsGroup(c, "About",
+	settingsGroup(c, "Runtime & Diagnostics",
 		row("Solco", "", func() { valueText(c, snap.SolcoVersion) }),
 		row("System", "", func() { valueText(c, fmt.Sprintf("%s · %s", systemName(snap.OS), snap.Arch)) }),
 		row("Herdr", "", func() { s.herdrRuntimeRow(c, snap.HerdrVersion) }),
@@ -471,6 +476,10 @@ func (s *Shell) settingsDiagnostics(c *ui.Context) {
 			ui.Text(c, s.diagExportStatus).FontSize(Typography().Caption).TextColor(t.TextMuted)
 		}
 	})
+
+	if !settingsDisclosure(c, "about-recent-logs", "View recent logs", "filterable runtime log", &s.diagLogsOpen) {
+		return
+	}
 
 	settingsCard(c, "Logs", func() {
 		rawLogs, _ := diagnostics.ReadRecentLogs(5000)

@@ -538,6 +538,7 @@ type Shell struct {
 	diagLogLevelFilter string
 	diagSearchQuery    string
 	diagExportStatus   string
+	diagLogsOpen       bool
 
 	// chat owns the 0.6 Native Conversation surface state (bounded). The
 	// composer disposition is derived live from the projection (0.6 §10):

@@ -22,12 +22,12 @@ func TestSettingsDiagnosticsSnapshotView(t *testing.T) {
 	tester.Frame()
 
 	for _, want := range []string{
-		"Diagnostics",
+		"Runtime & Diagnostics",
 		"About",
 		// Unpackaged test builds report the dev fallback instead of a
 		// hardcoded version (diagnostics.BuildSnapshot).
 		"dev",
-		"Logs",
+		"View recent logs",
 		"Copy Diagnostics",
 	} {
 		if !tester.HasText(want) {
@@ -71,7 +71,7 @@ func TestSettingsRuntimeRowChecksAndUpdatesHerdr(t *testing.T) {
 
 	shell.herdrUpdating = true
 	tester.Frame()
-	if !tester.HasText("Updating Herdr…") || tester.HasText("Update Herdr") || tester.HasText("Check") {
+	if !tester.HasText("Updating Herdr…") || tester.HasText("Update Herdr") {
 		t.Fatalf("updating state must replace the actions: %q", tester.Texts())
 	}
 }
@@ -105,10 +105,8 @@ func TestSettingsDiagnosticsExportAction(t *testing.T) {
 	shell.activeInstance = "inst-test"
 	shell.router.Replace("/settings/diagnostics")
 
-	tester := ui.NewTester(shell.View, 1200, 800)
+	tester := ui.NewTester(shell.View, 1200, 1400)
 	tester.Frame()
-
-	// Trigger export
 	if err := tester.Click("Copy Diagnostics"); err != nil {
 		t.Fatal(err)
 	}

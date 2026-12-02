@@ -151,21 +151,19 @@ func (s *Shell) settingsAbout(c *ui.Context) {
 				s.renderChangelogGroups(c, rel.Groups)
 			}
 		})
-		return
+	} else if ok && len(release.Groups) > 0 {
+		// What's new: the curated section of the shipped release. A dev build
+		// shows the last released one, which is the honest answer to "what
+		// changed most recently".
+		settingsCard(c, "What's new in v"+release.Version, func() {
+			if release.Date != "" {
+				ui.Textf(c, "Released %s", release.Date).FontSize(Typography().Caption).TextColor(t.TextMuted)
+			}
+			s.renderChangelogGroups(c, release.Groups)
+		})
 	}
 
-	// What's new: the curated section of the shipped release. A dev build
-	// shows the last released one, which is the honest answer to "what
-	// changed most recently".
-	if !ok || len(release.Groups) == 0 {
-		return
-	}
-	settingsCard(c, "What's new in v"+release.Version, func() {
-		if release.Date != "" {
-			ui.Textf(c, "Released %s", release.Date).FontSize(Typography().Caption).TextColor(t.TextMuted)
-		}
-		s.renderChangelogGroups(c, release.Groups)
-	})
+	s.settingsDiagnostics(c)
 }
 
 // renderChangelogGroups displays the New/Fixed/Improved bullet groups.

@@ -104,7 +104,7 @@ func TestSettingsNavLivesInAppSidebar(t *testing.T) {
 	s.router.Replace("/settings/general")
 
 	tester := ui.NewTester(s.View, 1200, 800)
-	for _, want := range []string{"Settings", "General", "Terminal", "Agents", "Diagnostics"} {
+	for _, want := range []string{"Settings", "General", "Terminal", "Agents", "Remote", "About"} {
 		if !tester.HasText(want) {
 			t.Fatalf("settings sidebar missing %q; texts=%q", want, tester.Texts())
 		}

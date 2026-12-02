@@ -28,7 +28,7 @@ var settingsLabels = map[string][][2]string{
 	"/settings/general": {
 		{"Appearance", "Theme"}, {"Appearance", "Sidebar density"}, {"Appearance", "Increase contrast"},
 		{"Appearance", "Serif chat text"}, {"Appearance", "Chat outline (TOC)"}, {"Appearance", "TOC"}, {"Appearance", "Window opacity"},
-		{"Agents", "Default Agent view"}, {"Window", "Show Tabs in Sidebar"}, {"Window", "Restore window position"},
+		{"Window", "Show Tabs in Sidebar"}, {"Window", "Restore window position"},
 	},
 	"/settings/terminal": {
 		{"Font", "Font family"}, {"Font", "Font size"}, {"Font", "Line height"},
@@ -52,9 +52,10 @@ var settingsLabels = map[string][][2]string{
 		{"Permissions", "Screen Recording"}, {"Permissions", "Accessibility"},
 		{"Connection", "Ask before each connection"}, {"Connection", "Quality"},
 	},
-	"/settings/assistants-archive": {{"", "Archived Assistants"}, {"", "Archived Groups"}},
 	"/settings/providers": {
+		{"View", "Default Agent view"},
 		{"", "Integration"}, {"", "Status hook"},
+		{"", "Archived Assistants"},
 	},
 	"/settings/git": {
 		{"Repository", "Auto-fetch"},
@@ -62,13 +63,12 @@ var settingsLabels = map[string][][2]string{
 		{"Commit message generator", "Endpoint"}, {"Commit message generator", "Model"},
 		{"Commit message generator", "API key"}, {"Commit message generator", "Check"},
 	},
-	"/settings/diagnostics": {
-		{"About", "Solco"}, {"About", "System"}, {"About", "Herdr"}, {"About", "Session"}, {"About", "Log file"},
-		{"", "Copy Diagnostics"}, {"Logs", "Logs"},
-	},
 	"/settings/about": {
 		{"Links", "Software Update"}, {"Links", "GitHub Repository"}, {"Links", "Release Notes"},
 		{"What's new", "What's new in this version"},
+		{"Runtime & Diagnostics", "Solco"}, {"Runtime & Diagnostics", "System"}, {"Runtime & Diagnostics", "Herdr"},
+		{"Runtime & Diagnostics", "Session"}, {"Runtime & Diagnostics", "Log file"},
+		{"Runtime & Diagnostics", "Copy Diagnostics"}, {"Runtime & Diagnostics", "View recent logs"},
 	},
 }
 

@@ -68,6 +68,21 @@ func (s *Shell) settingsProviders(c *ui.Context) {
 		}
 	})
 
+	settingsGroup(c, "View",
+		row("Default Agent view", "What an Agent pane opens in the first time. A pane you switch remembers its own view.", func() {
+			chosen := 0
+			if s.settings.General.AgentChatFirst() {
+				chosen = 1
+			}
+			if segmentedControl(c, &chosen, "TUI", "Chat").Label("Default Agent view").Changed() {
+				s.applySettings(func(v *settings.Settings) error {
+					v.General.AgentView = map[int]string{0: "", 1: "chat"}[chosen]
+					return nil
+				})
+			}
+		}),
+	)
+
 	s.ensureLaunchKinds()
 	if s.launchKinds == nil {
 		loadingState(c, "Checking…")
@@ -114,6 +129,12 @@ func (s *Shell) settingsProviders(c *ui.Context) {
 		}
 		if len(diagnosed) > 0 {
 			settingsGroup(c, "Other integrations", diagnosed...)
+		}
+	}
+	if s.assistantsAvailable() {
+		s.loadArchivedAssistants(false)
+		if len(s.assistants.archived) > 0 || s.assistants.archiveError != "" {
+			s.settingsArchivedAssistants(c)
 		}
 	}
 }
