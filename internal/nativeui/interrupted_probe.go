@@ -119,6 +119,9 @@ func (s *Shell) collectInterruptedProbeTargets() []interruptedProbeTarget {
 	}
 	targets := make([]interruptedProbeTarget, 0, len(cards))
 	for _, card := range cards {
+		if !card.Working() {
+			continue
+		}
 		runtimeAgent, ok := s.paneRuntimeAgent(card.PaneID)
 		if !ok {
 			continue
@@ -218,6 +221,9 @@ func (s *Shell) applyInterruptedProbeResults(results []interruptedProbeResult) {
 		}
 		nextCache[r.paneID] = interruptProbeEntry{sig: r.sig, interrupted: r.interrupted}
 		if r.unchanged || !r.interrupted || s.statusStore == nil {
+			continue
+		}
+		if card, ok := s.agentCardForPane(r.paneID); ok && !card.Working() {
 			continue
 		}
 		if status, applied := s.statusStore.ApplyTranscriptInterrupted(r.paneID); applied {

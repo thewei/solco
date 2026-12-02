@@ -296,8 +296,8 @@ func (s *Store) ApplyTranscriptInterrupted(paneID string) (string, bool) {
 	if p.source == sourceProgram && p.records.Transient() {
 		return p.display(), false
 	}
-	if p.source == sourceSolco && p.solco == "interrupted" {
-		return "interrupted", false
+	if p.source == sourceSolco && (p.solco == "interrupted" || p.solco == "blocked" || p.solco == "done") {
+		return p.display(), false
 	}
 	p.stream = false
 	p.solco = "interrupted"
