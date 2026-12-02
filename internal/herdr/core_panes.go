@@ -240,7 +240,12 @@ func coreSwapPanes(socket string, p Projection, sourceID, targetID string) error
 			if err != nil {
 				return err
 			}
-			path := coreBlockPath(asObject(tab["root"]), pane.TerminalID)
+			root := asObject(tab["root"])
+			if blockTerminal(root) == pane.TerminalID {
+				blocks[i] = root
+				continue
+			}
+			path := coreBlockPath(root, pane.TerminalID)
 			if path == nil {
 				return fmt.Errorf("the layout does not place terminal %q", pane.TerminalID)
 			}
@@ -283,12 +288,17 @@ func coreMovePane(socket string, p Projection, paneID string, dest map[string]an
 			return err
 		}
 		srcRoot := asObject(srcTab["root"])
-		path := coreBlockPath(srcRoot, pane.TerminalID)
-		if path == nil {
-			return fmt.Errorf("the layout does not place terminal %q", pane.TerminalID)
+		var block jsonObject
+		if blockTerminal(srcRoot) == pane.TerminalID {
+			block = cloneShallow(srcRoot)
+		} else {
+			path := coreBlockPath(srcRoot, pane.TerminalID)
+			if path == nil {
+				return fmt.Errorf("the layout does not place terminal %q", pane.TerminalID)
+			}
+			last := path[len(path)-1]
+			block = asObject(objChildren(last.container)[last.index])
 		}
-		last := path[len(path)-1]
-		block := asObject(objChildren(last.container)[last.index])
 		delete(block, "size")
 
 		var destSpace jsonObject

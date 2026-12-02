@@ -290,6 +290,12 @@ func findTerminalSlot(node jsonObject, address string) (jsonObject, int) {
 // size); an emptied one goes. The root stays even with a single child, as the
 // app builds every tab.
 func removeTerminal(root jsonObject, address string) bool {
+	if blockTerminal(root) == address {
+		delete(root, "content")
+		root["type"] = "row"
+		root["children"] = []any{}
+		return true
+	}
 	parent, idx := findTerminalSlot(root, address)
 	if parent == nil {
 		return false
