@@ -69,16 +69,25 @@ func (s *Shell) settingsProviders(c *ui.Context) {
 	})
 
 	s.ensureLaunchKinds()
-	if s.launchKinds == nil {
-		loadingState(c, "Checking…")
-		return
+	allKinds := make([]app.SessionKind, 0, len(history.AllAgents))
+	seen := make(map[history.AgentID]bool, len(history.AllAgents))
+	for _, id := range history.AllAgents {
+		seen[id] = true
+		allKinds = append(allKinds, app.SessionKind{ID: string(id), Label: id.DisplayName()})
 	}
-	launchable := make(map[history.AgentID]bool, len(s.launchKinds))
-	var rows []settingsRow
 	for _, kind := range s.launchKinds {
 		if kind.ID == app.TerminalKind {
 			continue
 		}
+		id := history.AgentID(kind.ID)
+		if !seen[id] {
+			seen[id] = true
+			allKinds = append(allKinds, kind)
+		}
+	}
+	launchable := make(map[history.AgentID]bool, len(allKinds))
+	var rows []settingsRow
+	for _, kind := range allKinds {
 		id := history.AgentID(kind.ID)
 		launchable[id] = true
 		rows = append(rows, s.agentToggleRow(c, kind))

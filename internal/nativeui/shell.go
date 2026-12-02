@@ -862,6 +862,7 @@ func WithUserDataDir(dir string) ShellOption {
 // applySettings routes one user settings mutation through the application
 // service and refreshes the presentation snapshot.
 func (s *Shell) applySettings(mutate func(*settings.Settings) error) {
+	prevEnabled := s.settings.Agents.Enabled
 	updated, err := s.settingsService.Update(context.Background(), mutate)
 	if err != nil {
 		slog.Warn("apply settings update failed", "error", err)
@@ -872,7 +873,7 @@ func (s *Shell) applySettings(mutate func(*settings.Settings) error) {
 	s.settingsThemeDraft = terminalThemeDisplay(updated.Terminal.ThemeName)
 	// A toggle flip changes the launch list: drop the cached kinds so the
 	// next "+" menu, sidebar row or page re-reads them through the gate.
-	if agentEnabledChanged(s.settings.Agents.Enabled, updated.Agents.Enabled) {
+	if agentEnabledChanged(prevEnabled, updated.Agents.Enabled) {
 		s.launchKinds = nil
 		s.launchKindsLoading = false
 	}
