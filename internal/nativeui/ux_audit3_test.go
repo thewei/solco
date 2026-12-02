@@ -55,14 +55,25 @@ func TestMatchSettings(t *testing.T) {
 		t.Fatalf("endpoint hits = %+v, want the Voice row first and the Git generator's row second", hits)
 	}
 	// A group name finds its rows; a page name finds the page and its rows.
-	if hits := matchSettings(entries, "behavior"); len(hits) != 4 {
-		t.Fatalf("behavior hits = %d, want the 4 Terminal rows", len(hits))
+	if hits := matchSettings(entries, "behavior"); len(hits) != 3 {
+		t.Fatalf("behavior hits = %d, want the 3 Terminal Behavior rows", len(hits))
 	}
 	if hits := matchSettings(entries, "quota"); len(hits) < 2 {
 		t.Fatalf("quota hits = %+v, want the page and its providers", hits)
 	}
 	if hits := matchSettings(entries, "zzzz"); len(hits) != 0 {
 		t.Fatalf("nonsense matched %+v", hits)
+	}
+
+	// Clicking a search hit inside a folded Advanced/Timing/Logs group auto-expands it.
+	s.revealSettingsEntry(settingsEntry{Path: "/settings/general", Group: "Advanced", Label: "Window opacity"})
+	s.revealSettingsEntry(settingsEntry{Path: "/settings/terminal", Group: "Behavior", Label: "Scrollback (MB)"})
+	s.revealSettingsEntry(settingsEntry{Path: "/settings/notifications", Group: "Timing", Label: "Phone grace"})
+	s.revealSettingsEntry(settingsEntry{Path: remoteSettingsPath, Group: "Advanced", Label: "Port"})
+	s.revealSettingsEntry(settingsEntry{Path: "/settings/about", Group: "Runtime & Diagnostics", Label: "View recent logs"})
+	if !s.generalAdvancedOpen || !s.terminalAdvancedOpen || !s.notifAdvancedOpen || !s.remote.advancedOpen || !s.diagLogsOpen {
+		t.Fatalf("revealSettingsEntry did not expand disclosures: gen=%v term=%v notif=%v remote=%v logs=%v",
+			s.generalAdvancedOpen, s.terminalAdvancedOpen, s.notifAdvancedOpen, s.remote.advancedOpen, s.diagLogsOpen)
 	}
 }
 

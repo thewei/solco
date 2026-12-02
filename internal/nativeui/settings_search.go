@@ -26,20 +26,22 @@ type settingsEntry struct {
 // with the row("…") calls; the index test enforces it.
 var settingsLabels = map[string][][2]string{
 	"/settings/general": {
-		{"Appearance", "Theme"}, {"Appearance", "Sidebar density"}, {"Appearance", "Increase contrast"},
-		{"Appearance", "Serif chat text"}, {"Appearance", "Chat outline (TOC)"}, {"Appearance", "TOC"}, {"Appearance", "Window opacity"},
-		{"Window", "Show Tabs in Sidebar"}, {"Window", "Restore window position"},
+		{"Appearance", "Theme"}, {"Appearance", "Sidebar density"},
+		{"Window", "Show Tabs in Sidebar"},
+		{"Advanced", "Increase contrast"}, {"Advanced", "Serif chat text"},
+		{"Advanced", "Chat outline (TOC)"}, {"Advanced", "TOC"},
+		{"Advanced", "Window opacity"}, {"Advanced", "Restore window position"},
 	},
 	"/settings/terminal": {
-		{"Font", "Font family"}, {"Font", "Font size"}, {"Font", "Line height"},
-		{"Behavior", "Scrollback (MB)"}, {"Behavior", "Use Option as Alt"},
-		{"Behavior", "Transparent background"}, {"Behavior", "Theme"},
+		{"Font", "Font family"}, {"Font", "Font size"},
+		{"Appearance", "Transparent background"}, {"Appearance", "Theme"},
+		{"Behavior", "Line height"}, {"Behavior", "Scrollback (MB)"}, {"Behavior", "Use Option as Alt"},
 	},
 	"/settings/voice": {
 		{"Transcription", "Source"}, {"Transcription", "Account"}, {"Transcription", "What is sent"}, {"Transcription", "Endpoint"}, {"Transcription", "API key"}, {"Transcription", "Model"},
 	},
 	"/settings/notifications": {
-		{"Webhook channels", "No channels"}, {"", "Add a channel"}, {"Delivery", "Phone grace"}, {"Delivery", "Check"},
+		{"Webhook channels", "No channels"}, {"", "Add a channel"}, {"Timing", "Phone grace"}, {"Delivery", "Check"},
 	},
 	"/settings/remote": {
 		{"Phone access", "Remote Access"}, {"Phone access", "Pair a phone"}, {"Phone access", "Keep Running When Solco Quits"}, {"Paired phones", "Revoke Access"},
@@ -121,6 +123,7 @@ func (s *Shell) settingsSearch(c *ui.Context) bool {
 	}
 	open := func(e settingsEntry) {
 		s.settingsQuery = ""
+		s.revealSettingsEntry(e)
 		s.router.Push(e.Path)
 	}
 	if field.Submitted() && len(hits) > 0 {
@@ -144,4 +147,31 @@ func (s *Shell) settingsSearch(c *ui.Context) bool {
 		}
 	}
 	return true
+}
+
+// revealSettingsEntry opens the matching collapsible disclosure when a search
+// hit targets a setting folded under Advanced, Timing, or View recent logs.
+func (s *Shell) revealSettingsEntry(e settingsEntry) {
+	switch e.Path {
+	case "/settings/general":
+		if e.Group == "Advanced" {
+			s.generalAdvancedOpen = true
+		}
+	case "/settings/terminal":
+		if e.Group == "Behavior" {
+			s.terminalAdvancedOpen = true
+		}
+	case "/settings/notifications":
+		if e.Group == "Timing" {
+			s.notifAdvancedOpen = true
+		}
+	case remoteSettingsPath:
+		if e.Group == "Advanced" {
+			s.remote.advancedOpen = true
+		}
+	case "/settings/about":
+		if e.Label == "View recent logs" {
+			s.diagLogsOpen = true
+		}
+	}
 }
