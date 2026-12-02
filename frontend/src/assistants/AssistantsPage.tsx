@@ -318,32 +318,16 @@ export function AssistantsPage() {
       {needsCount > 0 ? <Strip pending={pending} others={others} open={stripOpen} setOpen={setStripOpen} act={act} more={(to, f) => { if (f) setFilter(f); setTab(to ?? "needs"); }} /> : null}
       <WorkPulse row={row} onTasks={() => { setFilter("open"); setTab("tasks"); }} />
       {report?.state === "uncertain" ? (
-        <section className="as-note warn as-report" aria-label="Coordinator progress report needs review">
-          <strong>Progress report needs review</strong>
-          <p>Solco could not confirm a completed OMP reply. Check the original conversation first; Solco will not send this batch again without your decision.</p>
+        <section className="as-note warn as-report" aria-label="Progress update needs review">
+          <strong>Progress update needs review</strong>
+          <p>Could not confirm whether the latest progress update was answered. Check the conversation first before sending it again.</p>
           {report.lastError ? <p className="as-meta">{report.lastError}</p> : null}
-          <p className="as-meta">Activity through fact #{report.throughSeq}. No completed OMP reply has been verified.</p>
           <div className="as-report-actions">
             {report.paneId ? <button type="button" className="as-btn" onClick={() => { if (report.paneId) void assistants.openPane(report.paneId).catch((e) => setError(msg(e))); }}>Open original Terminal</button> : null}
             <button type="button" className="as-btn" disabled={report.throughSeq <= 0} onClick={() => setReportDecision({ assistantId: a.id, throughSeq: report.throughSeq, action: "skip", requestId: rid() })}>Already delivered · Skip</button>
             <button type="button" className="as-btn" disabled={report.throughSeq <= 0} onClick={() => setReportDecision({ assistantId: a.id, throughSeq: report.throughSeq, action: "retry", requestId: rid() })}>Send again…</button>
           </div>
         </section>
-      ) : report?.state === "queued" || report?.state === "claimed" ? (
-        <div className="as-note as-report" role="status">
-          Solco is {report.state === "claimed" ? "submitting" : "waiting to submit"} a progress update to the existing Coordinator. This is not a completed reply.
-        </div>
-      ) : report?.state === "submitted" && report.replyState === "awaiting" ? (
-        <div className="as-note as-report" role="status">
-          <strong>Report delivered · Waiting for OMP reply</strong>
-          <span className="as-meta">Herdr accepted activity through fact #{report.throughSeq}; Solco is checking the original OMP transcript for a completed answer.</span>
-        </div>
-      ) : report?.state === "submitted" && report.replyState === "verified" ? (
-        <div className="as-note as-report" role="status">
-          <strong>OMP reply verified</strong>
-          <span className="as-meta">Activity through fact #{report.throughSeq} · original OMP message {report.replyMessageId || "verified"}.</span>
-          {report.paneId ? <button type="button" className="as-btn" onClick={() => { if (report.paneId) void assistants.openPane(report.paneId).catch((e) => setError(msg(e))); }}>Open original Terminal</button> : null}
-        </div>
       ) : null}
       {a.status !== "active" ? (
         <div className="as-note warn">
