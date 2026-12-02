@@ -98,7 +98,9 @@ func (m *Manager) machineStatus(id string) (map[string]MachineState, error) {
 	if id != "" {
 		args = append(args, id)
 	}
-	cmd := exec.Command(cli, append(args, "--json")...)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, cli, append(args, "--json")...)
 	cmd.Stdin = nil
 	out, err := cmd.Output()
 	if err != nil {
@@ -144,7 +146,9 @@ func (m *Manager) runMachineCommand(command string, args ...string) error {
 		return err
 	}
 	argv := append([]string{"machine", command}, args...)
-	cmd := exec.Command(cli, argv...)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, cli, argv...)
 	cmd.Env = runtimeEnv("")
 	output, err := cmd.CombinedOutput()
 	if err != nil {
