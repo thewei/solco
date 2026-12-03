@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/thewei/solco/internal/herdr"
 )
 
 /**
@@ -173,27 +175,14 @@ var (
 // Finder or Dock).
 func attachEnv(base []string) []string {
 	env := make([]string, 0, len(base)+3)
-	hasLocale := false
 	for _, kv := range base {
-		k, v, ok := strings.Cut(kv, "=")
-		if !ok {
+		if k, _, ok := strings.Cut(kv, "="); !ok || k == "TERM" || k == "COLORTERM" {
 			continue
-		}
-		switch k {
-		case "TERM", "COLORTERM":
-			continue
-		case "LANG", "LC_ALL", "LC_CTYPE":
-			if strings.TrimSpace(v) != "" {
-				hasLocale = true
-			}
 		}
 		env = append(env, kv)
 	}
 	env = append(env, "TERM=xterm-256color", "COLORTERM=truecolor")
-	if !hasLocale {
-		env = append(env, "LANG=en_US.UTF-8")
-	}
-	return env
+	return herdr.WithUTF8Locale(env)
 }
 
 // normalizeAttachPaste converts CRLF (\r\n) inside a bracketed paste payload

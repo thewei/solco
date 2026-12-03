@@ -488,7 +488,9 @@ func runtimeEnv(session string) []string {
 	if normalizeSession(session) != defaultSession {
 		env = append(env, "HERDR_SESSION="+normalizeSession(session))
 	}
-	return env
+	// The server's environment is every pane shell's: an app opened from the
+	// Dock has no locale, and a shell without one cannot take Chinese input.
+	return WithUTF8Locale(env)
 }
 
 // ErrCLINotFound reports that no Herdr CLI could be located.
