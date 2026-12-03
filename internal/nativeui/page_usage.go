@@ -21,15 +21,10 @@ import (
  */
 
 const (
-	usagePageMaxWidth  float32 = 820
-	usageBarHeight     float32 = 6
-	usageMeterHeight   float32 = 16
-	usageSparkHeight   float32 = 28
-	usageCompactBar    float32 = 4
-	usageCompactDetail float32 = 124
-	// usageNameWide is the name column of the compact card — the flyout's and
-	// every card's sub-limit rows — wide enough for "Weekly · Sonnet".
-	usageNameWide float32 = 108
+	usagePageMaxWidth float32 = 820
+	usageBarHeight    float32 = 6
+	usageMeterHeight  float32 = 16
+	usageSparkHeight  float32 = 28
 )
 
 // usageAgent maps a provider to the Agent identity whose brand mark it wears;
@@ -731,8 +726,6 @@ func (s *Shell) usageBar(c *ui.Context, key string, look usageLook, height float
 // the exception — its rows share one card, since a card each would bury the
 // page.
 func (s *Shell) usageWindows(c *ui.Context, id usage.ID, windows []usage.Window, left, stale bool, now time.Time) {
-	typ := Typography()
-	sp := Spacing()
 	ordered := make([]usage.Window, 0, len(windows))
 	for _, w := range windows {
 		if !w.Minor || w.Group != "" {
@@ -756,12 +749,7 @@ func (s *Shell) usageWindows(c *ui.Context, id usage.ID, windows []usage.Window,
 		}
 		block := ordered[i:j]
 		i = j - 1
-		usageFaceCard(c, "usage-group:"+string(id)+"|"+w.Group).Gap(sp.S).Children(func() {
-			ui.Text(c, w.Group).FontSize(typ.Section).FontWeight(WeightMedium).SingleLine()
-			for _, gw := range block {
-				s.usageCompact(c, id, gw, left, stale, now, usageNameWide)
-			}
-		})
+		s.usageGroupCard(c, id, w.Group, block, left, stale, now)
 	}
 }
 
@@ -797,6 +785,15 @@ func usageVerdict(w usage.Window, look usageLook, stale bool, now time.Time) (te
 // its even-rate tick, and a foot with what is used and when it resets. The
 // Used | Left toggle still picks which reading is the big one.
 func (s *Shell) usageFace(c *ui.Context, id usage.ID, w usage.Window, left, stale bool, now time.Time) {
+	usageFaceCard(c, "usage-window:"+usageBarKey(id, "face", w)).Children(func() {
+		s.usageFaceBody(c, id, w, left, stale, now)
+	})
+}
+
+// usageFaceBody is a window's content — name and verdict, the big share, the
+// pace line, the full-height meter and the foot — without the card around it,
+// so a lone window and a window inside a model group read identically.
+func (s *Shell) usageFaceBody(c *ui.Context, id usage.ID, w usage.Window, left, stale bool, now time.Time) {
 	t := c.Theme()
 	tokens := designTokens(t.Dark)
 	typ := Typography()
@@ -823,7 +820,7 @@ func (s *Shell) usageFace(c *ui.Context, id usage.ID, w usage.Window, left, stal
 	case w.Amount != "":
 		foot = w.Amount
 	}
-	usageFaceCard(c, "usage-window:"+usageBarKey(id, "face", w)).Children(func() {
+	ui.Column(c).FillWidth().Gap(sp.XXS).Children(func() {
 		ui.Row(c).FillWidth().Gap(sp.L).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, w.Name).FontSize(typ.Section).FontWeight(WeightMedium).SingleLine().Ellipsis("…").MinWidth(0).Grow(1)
 			if verdict != "" {
@@ -849,6 +846,47 @@ func (s *Shell) usageFace(c *ui.Context, id usage.ID, w usage.Window, left, stal
 				}
 			}
 		})
+	})
+}
+
+// usageGroupTwoUpMin is the card width from which a group's windows (5-hour and
+// Weekly) sit side by side; below it (the flyout, a narrow window) they stack.
+const usageGroupTwoUpMin float32 = 520
+
+// usageGroupCard is a model group (Antigravity: "Claude and GPT models") as one
+// raised card holding every window of the set at full size, the way the lone
+// windows read — the full-height meter, the big share and the reset time —
+// instead of squeezing them into thin lines. Windows sit side by side when the
+// card is wide enough and stack otherwise.
+func (s *Shell) usageGroupCard(c *ui.Context, id usage.ID, group string, block []usage.Window, left, stale bool, now time.Time) {
+	typ := Typography()
+	sp := Spacing()
+	tokens := designTokens(c.Theme().Dark)
+	card := usageFaceCard(c, "usage-group:"+string(id)+"|"+group).Gap(sp.M)
+	twoUp := len(block) > 1 && card.Bounds().W >= usageGroupTwoUpMin
+	card.Children(func() {
+		ui.Text(c, group).FontSize(typ.Section).FontWeight(WeightMedium).SingleLine().Ellipsis("…").MinWidth(0)
+		body := func(w usage.Window) {
+			s.usageFaceBody(c, id, w, left, stale, now)
+		}
+		if twoUp {
+			ui.Row(c).FillWidth().Gap(sp.L).Children(func() {
+				for i, gw := range block {
+					if i > 0 {
+						ui.Box(c).Width(1).FillHeight().Background(tokens.BorderSubtle).Shrink(0)
+					}
+					gw := gw
+					ui.Column(c).Grow(1).Basis(0).MinWidth(0).Children(func() { body(gw) })
+				}
+			})
+			return
+		}
+		for i, gw := range block {
+			if i > 0 {
+				ui.Box(c).FillWidth().Height(1).Background(tokens.BorderSubtle).Shrink(0)
+			}
+			body(gw)
+		}
 	})
 }
 
@@ -896,28 +934,6 @@ func (s *Shell) usageNotes(c *ui.Context, notes []string) {
 				ui.Text(c, note).FontSize(typ.Caption).TextColor(t.TextMuted).SingleLine()
 			})
 		}
-	})
-}
-
-// usageCompact is a sub-limit on one line: name, a thin bar, share and reset.
-func (s *Shell) usageCompact(c *ui.Context, id usage.ID, w usage.Window, left, stale bool, now time.Time, nameWidth float32) {
-	typ := Typography()
-	sp := Spacing()
-	look := usageLookOf(c, w, left, stale, now)
-	detail := usageShownText(w.UsedPct, left)
-	if !w.Resets.IsZero() {
-		if d := w.Resets.Sub(now); d > 0 {
-			detail += " · " + usageIn(d)
-		}
-	}
-	if w.Amount != "" && w.Group == "" {
-		detail = w.Amount
-	}
-	ui.Row(c).FillWidth().Gap(sp.M).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, w.Name).FontSize(typ.BodySmall).SingleLine().Ellipsis("…").Width(nameWidth).Shrink(0)
-		ui.Column(c).Grow(1).MinWidth(0).Children(func() { s.usageBar(c, usageBarKey(id, "compact", w), look, usageCompactBar) })
-		ui.Text(c, detail).FontSize(typ.Caption).TextColor(look.value).SingleLine().Width(usageCompactDetail).Shrink(0).
-			TextAlign(ui.End)
 	})
 }
 

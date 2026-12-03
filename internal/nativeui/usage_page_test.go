@@ -485,3 +485,39 @@ func TestUsageFirstReadShowsASkeleton(t *testing.T) {
 	}
 	close(hold.release)
 }
+
+// An Antigravity model group shows each of its windows (5-hour, Weekly) at the
+// full face-card size — big share, pace line, full-height meter, reset — side by
+// side when the card is wide and stacked when it is not; never squeezed into
+// thin one-line rows.
+func TestUsageGroupShowsEveryWindowAtFullSize(t *testing.T) {
+	agy := &fakeUsageFetcher{id: usage.Antigravity, snap: usage.Snapshot{Plan: "Google AI Pro", Windows: []usage.Window{
+		{Name: "5-hour", Group: "Claude and GPT models", UsedPct: 10, Span: 5 * time.Hour, Resets: time.Now().Add(2 * time.Hour)},
+		{Name: "Weekly", Group: "Claude and GPT models", UsedPct: 25, Span: 7 * 24 * time.Hour, Resets: time.Now().Add(48 * time.Hour)},
+	}}}
+	for _, width := range []int{1000, 420} {
+		s, _ := usageTestShell(t, agy)
+		s.applySettings(func(v *settings.Settings) error {
+			v.Usage.Configured = true
+			v.Usage.Enabled = map[string]bool{"antigravity": true}
+			return nil
+		})
+		s.refreshUsage(true)
+		tester := ui.NewTester(s.usagePage, width, 900)
+		settleFrames(tester, 4)
+		for _, want := range []string{"Claude and GPT models", "5-hour", "Weekly", "10%", "25%"} {
+			if !tester.HasText(want) {
+				t.Errorf("width %d: group lacks %q; texts=%q", width, want, tester.Texts())
+			}
+		}
+		used := 0
+		for _, text := range tester.Texts() {
+			if text == "used" {
+				used++
+			}
+		}
+		if used != 2 {
+			t.Errorf("width %d: want one big reading per window (2 'used' captions), got %d; texts=%q", width, used, tester.Texts())
+		}
+	}
+}
