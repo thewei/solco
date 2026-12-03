@@ -86,11 +86,11 @@ func (s *Shell) gitCleanState(c *ui.Context, title, detail string) {
 							s.pushRepo()
 						}
 					case st.Ahead > 0:
-						if iconCountPrimary(c, iconArrowUp, st.Ahead, "Push "+itoa(st.Ahead)+" commit"+pluralS(st.Ahead)).Disabled(busy).Clicked() {
+						if iconCountPrimary(c, iconArrowUp, st.Ahead, "Push "+itoa(st.Ahead)+" commit"+pluralS(st.Ahead), busy).Clicked() {
 							s.pushRepo()
 						}
 					case st.Behind > 0:
-						if iconCountPrimary(c, iconArrowDown, st.Behind, "Pull "+itoa(st.Behind)+" commit"+pluralS(st.Behind)).Disabled(busy).Clicked() {
+						if iconCountPrimary(c, iconArrowDown, st.Behind, "Pull "+itoa(st.Behind)+" commit"+pluralS(st.Behind), busy).Clicked() {
 							s.pullRepo()
 						}
 					default:

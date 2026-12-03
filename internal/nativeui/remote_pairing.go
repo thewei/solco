@@ -146,7 +146,7 @@ func (s *Shell) remotePairDialog(c *ui.Context) {
 						s.openPairing()
 					}
 				default:
-					if iconAction(c, iconCopy, "Copy Pairing Link").Clicked() {
+					if s.copyAction(c, "pairing-link", "Copy Pairing Link") {
 						s.copyToClipboard(r.offer.URL)
 						s.pendingToast = "Pairing link copied"
 					}

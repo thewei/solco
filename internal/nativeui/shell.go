@@ -49,6 +49,8 @@ type Shell struct {
 	win     *mygo.Window
 	runtime *herdr.Manager
 	router  *ui.Router
+	// iconDone is the icon action just pressed, drawn as a check for a second (icon_action.go).
+	iconDone iconDoneState
 	// setWindowTitle titles the native window: AttachWindow binds it, and
 	// until then (and in headless tests, which swap in a recorder) there is
 	// no window to title. windowTitleShown is the title last handed to it.

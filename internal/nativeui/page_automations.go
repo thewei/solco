@@ -198,7 +198,7 @@ func (s *Shell) automationsGateClosed(c *ui.Context) {
 				ui.Row(c).FillWidth().Gap(sp.S).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, cmd).FontSize(Typography().BodySmall).TextColor(t.TextMuted).
 						SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-					if iconAction(c, iconCopy, "Copy command").Clicked() {
+					if s.copyAction(c, "automation-cmd:"+cmd, "Copy command") {
 						s.copyToClipboard(cmd)
 					}
 				})
@@ -216,10 +216,10 @@ func (s *Shell) automationsListBody(c *ui.Context) {
 		ui.Row(c).FillWidth().Padding(pageTopInset(), sp.XL, sp.M).Gap(sp.M).AlignItems(ui.Center).Wrap().Children(func() {
 			segmentedControl(c, &st.segment, "All", "Enabled", "Drafts", "Paused")
 			ui.Spacer(c)
-			if iconAction(c, iconSparkles, "Let an Agent Draft").Clicked() {
+			if iconActionEmphasis(c, iconSparkles, "Let an Agent Draft").Clicked() {
 				s.openAutomationsAsk()
 			}
-			if iconAction(c, iconPlus, "New Automation").Clicked() {
+			if iconActionEmphasis(c, iconPlus, "New Automation").Clicked() {
 				s.openAutomationsNew()
 			}
 		})
@@ -525,7 +525,7 @@ func (s *Shell) automationsDrawer(c *ui.Context, a automations.Automation) {
 					}, func() { s.pendingToast = "Approved " + a.Name + " — it runs on its schedule" })
 				}
 			} else {
-				if iconAction(c, iconBolt, "Run Now").Clicked() {
+				if iconActionEmphasis(c, iconBolt, "Run Now").Clicked() {
 					s.automationsWrite("run", a.Name, func(ctx context.Context, client *automations.Client) error {
 						return client.Run(ctx, a.Name)
 					}, func() {

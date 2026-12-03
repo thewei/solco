@@ -93,7 +93,7 @@ func (s *Shell) commitAISection(c *ui.Context, snap *gitworkbench.ChangesSnapsho
 					ui.Text(c, preview.Text).FontSize(Typography().Micro).TextColor(t.TextMuted)
 				})
 			})
-			if iconAction(c, iconCopy, "Copy Prompt").Clicked() {
+			if s.copyAction(c, "commit-ai-prompt", "Copy Prompt") {
 				s.copyToClipboard(preview.Text)
 				s.pendingToast = "Prompt copied to clipboard."
 			}

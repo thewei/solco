@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -24,7 +25,7 @@ func TestIconActionIsNamedByItsTooltipAndClicks(t *testing.T) {
 			if iconAction(c, iconCopy, "Copy Diagnostics").Clicked() {
 				copied++
 			}
-			if iconCountPrimary(c, iconArrowUp, 3, "Push 3 commits").Clicked() {
+			if iconCountPrimary(c, iconArrowUp, 3, "Push 3 commits", false).Clicked() {
 				pushed++
 			}
 		})
@@ -51,6 +52,48 @@ func TestIconActionIsNamedByItsTooltipAndClicks(t *testing.T) {
 	settleFrames(tester, 2)
 	if copied != 1 || pushed != 1 {
 		t.Fatalf("clicks reached copy=%d push=%d, want 1 and 1", copied, pushed)
+	}
+}
+
+// A pressed copy action remembers it was pressed (it draws a check for a
+// second), and only its own key: a neighbour's glyph stays a Copy.
+func TestCopyActionConfirmsInPlace(t *testing.T) {
+	s := &Shell{}
+	var clicks int
+	tester := ui.NewTester(func(c *ui.Context) {
+		ui.Row(c).Padding(10).Gap(10).Children(func() {
+			if s.copyAction(c, "a", "Copy A") {
+				clicks++
+			}
+			s.copyAction(c, "b", "Copy B")
+		})
+	}, 160, 60)
+	settleFrames(tester, 3)
+	if s.iconDone.key != "" {
+		t.Fatalf("nothing was pressed yet, but %q is marked done", s.iconDone.key)
+	}
+	if err := tester.Click("Copy A"); err != nil {
+		t.Fatal(err)
+	}
+	settleFrames(tester, 2)
+	if clicks != 1 || s.iconDone.key != "a" || !s.iconDone.until.After(time.Now()) {
+		t.Fatalf("clicks=%d done=%+v, want one press confirmed for key a", clicks, s.iconDone)
+	}
+}
+
+// While its work is under way the count button is a spinner and a press does nothing.
+func TestIconCountPrimaryIsInertWhileBusy(t *testing.T) {
+	var pressed int
+	tester := ui.NewTester(func(c *ui.Context) {
+		if iconCountPrimary(c, iconArrowUp, 2, "Push 2 commits", true).Clicked() {
+			pressed++
+		}
+	}, 120, 40)
+	settleFrames(tester, 3)
+	_ = tester.Click("Push 2 commits")
+	settleFrames(tester, 2)
+	if pressed != 0 {
+		t.Fatalf("a busy count button fired %d times", pressed)
 	}
 }
 

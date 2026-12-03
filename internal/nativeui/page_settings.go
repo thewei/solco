@@ -527,7 +527,7 @@ func (s *Shell) herdrRuntimeRow(c *ui.Context, knownVersion string) {
 		if s.herdrUpdateNotWrbl {
 			ui.Row(c).Gap(Spacing().S).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, "Updating Herdr needs the administrator permission, and it wasn't granted. Update it from a terminal instead, then press Check.").FontSize(Typography().Caption).TextColor(t.TextMuted)
-				if iconAction(c, iconCopy, "Copy Update Command").Clicked() {
+				if s.copyAction(c, "settings-herdr-update", "Copy Update Command") {
 					s.copyToClipboard(herdr.UpdateAsRootCommand)
 				}
 			})
@@ -601,7 +601,7 @@ func (s *Shell) settingsDiagnostics(c *ui.Context) {
 	)
 
 	ui.Row(c).Gap(sp.M).AlignItems(ui.Center).Children(func() {
-		if iconAction(c, iconCopy, "Copy Diagnostics").Clicked() {
+		if s.copyAction(c, "settings-diagnostics", "Copy Diagnostics") {
 			logs, _ := diagnostics.ReadRecentLogs(500)
 			exported, err := diagnostics.BuildExportArchive(snap, logs, home)
 			if err == nil {

@@ -313,7 +313,7 @@ func (s *Shell) remoteAdvanced(c *ui.Context, srv *remotehost.Server, cfg remote
 			if compactButton(c, "Retry Connection").Clicked() {
 				s.syncRemoteHost()
 			}
-			if iconAction(c, iconCopy, "Copy Diagnostics").Clicked() {
+			if s.copyAction(c, "remote-diagnostics", "Copy Diagnostics") {
 				s.copyTextToClipboard(s.remoteDiagnostics(srv, cfg))
 				s.pendingToast = "Diagnostics copied"
 			}
