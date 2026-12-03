@@ -428,6 +428,25 @@ func (s *Shell) settingsTerminal(c *ui.Context) {
 					})
 				}
 			}),
+			row("Clipboard read (OSC 52)", "Control how terminal programs read your clipboard.", func() {
+				cur := 0
+				switch s.settings.Terminal.EffectiveClipboardRead() {
+				case "allow":
+					cur = 1
+				case "deny":
+					cur = 2
+				}
+				if segmentedControl(c, &cur, "Ask", "Allow", "Deny").Label("Clipboard read").Changed() {
+					vals := []string{"ask", "allow", "deny"}
+					if cur >= 0 && cur < len(vals) {
+						chosen := vals[cur]
+						s.applySettings(func(v *settings.Settings) error {
+							v.Terminal.ClipboardRead = chosen
+							return nil
+						})
+					}
+				}
+			}),
 		)
 	}
 	ui.Text(c, "Changes apply to terminals opened afterwards.").

@@ -353,6 +353,23 @@ type TerminalSettings struct {
 	// CopyOnSelect copies pointer selections to the clipboard automatically when
 	// released, matching Ghostty's copy-on-select = clipboard.
 	CopyOnSelect bool `json:"copy_on_select,omitempty"`
+	// ClipboardRead governs OSC 52 / OSC 5522 clipboard reads from terminal
+	// programs ("ask" default, "allow", or "deny"), matching Ghostty's
+	// clipboard-read setting.
+	ClipboardRead string `json:"clipboard_read,omitempty"`
+}
+
+// EffectiveClipboardRead returns the normalized clipboard-read policy
+// ("ask", "allow", or "deny"). Empty defaults to "ask".
+func (t TerminalSettings) EffectiveClipboardRead() string {
+	switch strings.ToLower(strings.TrimSpace(t.ClipboardRead)) {
+	case "allow":
+		return "allow"
+	case "deny":
+		return "deny"
+	default:
+		return "ask"
+	}
 }
 
 // EffectiveCursorStyle returns the normalized cursor style ("block", "bar", or "underline").

@@ -322,6 +322,11 @@ func hcChildArgs(hc, socket string, tail ...string) []string {
 	return append(args, tail...)
 }
 
+// coreAttachHistoryLines asks `hc attach` to replay recent scrollback lines
+// on attach (hc defaults to 0), so switching tabs or reattaching preserves
+// scrollable terminal history just like a native terminal.
+const coreAttachHistoryLines = "5000"
+
 // coreAttachCommand renders one core terminal in the caller's own grid:
 // an ordinary `hc attach` (the core has no takeover; the last active viewer
 // sets the size, so only visible Panes are ever attached).
@@ -334,5 +339,5 @@ func coreAttachCommand(session, address string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return hcChildArgs(hc, CoreSocketPath(session), "attach", address), nil
+	return hcChildArgs(hc, CoreSocketPath(session), "attach", "--history", coreAttachHistoryLines, address), nil
 }

@@ -39,18 +39,27 @@ func terminalOptionsFromSettings(value settings.TerminalSettings) terminal.Optio
 	if value.CopyOnSelect {
 		copyOnSelect = terminal.CopyOnSelectClipboard
 	}
+	clipboardRead := terminal.ClipboardAsk
+	switch value.EffectiveClipboardRead() {
+	case "allow":
+		clipboardRead = terminal.ClipboardAllow
+	case "deny":
+		clipboardRead = terminal.ClipboardDeny
+	}
 	return terminal.Options{
 		Font: terminal.Font{
 			Family:     fontStack(value.FontFamily),
 			Size:       float32(value.FontSize),
 			LineHeight: float32(value.LineHeight),
 		},
-		Cursor:       cursor,
-		NoBlink:      !value.EffectiveCursorBlink(),
-		Scrollback:   value.Scrollback,
-		OptionAsAlt:  value.OptionAsAlt,
-		CopyOnSelect: copyOnSelect,
-		Transparent:  value.Transparent,
+		Cursor:        cursor,
+		NoBlink:       !value.EffectiveCursorBlink(),
+		Scrollback:    value.Scrollback,
+		OptionAsAlt:   value.OptionAsAlt,
+		CopyOnSelect:  copyOnSelect,
+		ClipboardRead: clipboardRead,
+		PaddingColor:  terminal.PaddingExtend,
+		Transparent:   value.Transparent,
 	}
 }
 
@@ -1170,6 +1179,30 @@ func (s *Shell) syncTerminals(projection herdr.Projection) error {
 			if text != "" && by != terminal.CopyProgram {
 				s.pendingToast = "Copied to clipboard"
 			}
+		}
+		options.OnNotify = func(title, body string) {
+			msg := strings.TrimSpace(title)
+			if b := strings.TrimSpace(body); b != "" {
+				if msg != "" {
+					msg += ": " + b
+				} else {
+					msg = b
+				}
+			}
+			if msg == "" {
+				return
+			}
+			s.applyOnWindow(func() {
+				if s.activeInstance == instance && s.terminals[key] == surface {
+					s.pendingToast = msg
+				}
+			})
+		}
+		options.OnSearch = func(st terminal.SearchStatus) {
+			if s.activeInstance != instance || s.terminals[key] != surface {
+				return
+			}
+			s.applyNativeTerminalSearchStatus(key, st)
 		}
 		term, err := terminal.New(options)
 		if err != nil {

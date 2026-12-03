@@ -129,7 +129,7 @@ func TestCoreAttachCommandPinsTheCoreSocket(t *testing.T) {
 	}
 	joined := strings.Join(argv, " ")
 	if argv[0] != "/usr/bin/env" || !strings.Contains(joined, "HC_SOCKET=/tmp/x/core.sock") ||
-		!strings.HasSuffix(joined, "/opt/hc/bin/hc attach t7") || strings.Contains(joined, "--takeover") {
+		!strings.HasSuffix(joined, "/opt/hc/bin/hc attach --history 5000 t7") || strings.Contains(joined, "--takeover") {
 		t.Fatalf("argv = %v", argv)
 	}
 }

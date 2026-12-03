@@ -215,4 +215,39 @@ func TestTerminalOptionsFromSettingsCursorAndCopyOnSelect(t *testing.T) {
 	if opts.CopyOnSelect != terminal.CopyOnSelectClipboard {
 		t.Fatalf("CopyOnSelect = %v, want CopyOnSelectClipboard", opts.CopyOnSelect)
 	}
+	if opts.PaddingColor != terminal.PaddingExtend {
+		t.Fatalf("PaddingColor = %v, want PaddingExtend", opts.PaddingColor)
+	}
+	if opts.ClipboardRead != terminal.ClipboardAsk {
+		t.Fatalf("default ClipboardRead = %v, want ClipboardAsk", opts.ClipboardRead)
+	}
+	optsAllow := terminalOptionsFromSettings(settings.TerminalSettings{ClipboardRead: "allow"})
+	if optsAllow.ClipboardRead != terminal.ClipboardAllow {
+		t.Fatalf("allow ClipboardRead = %v, want ClipboardAllow", optsAllow.ClipboardRead)
+	}
+	optsDeny := terminalOptionsFromSettings(settings.TerminalSettings{ClipboardRead: "deny"})
+	if optsDeny.ClipboardRead != terminal.ClipboardDeny {
+		t.Fatalf("deny ClipboardRead = %v, want ClipboardDeny", optsDeny.ClipboardRead)
+	}
+}
+
+func TestNativeTerminalFindStatusAndClose(t *testing.T) {
+	shell := NewShell()
+	shell.activeInstance = "core/default"
+	shell.terminalFind.open = true
+	shell.terminalFind.native = true
+	shell.terminalFind.terminalID = "t1"
+	shell.applyNativeTerminalSearchStatus("t1", terminal.SearchStatus{
+		Text:     "hello",
+		Total:    3,
+		Selected: 2,
+	})
+	if !shell.terminalFind.searched || shell.terminalFind.total != 3 || shell.terminalFind.current != 1 {
+		t.Fatalf("status = searched:%v total:%d current:%d, want true/3/1",
+			shell.terminalFind.searched, shell.terminalFind.total, shell.terminalFind.current)
+	}
+	shell.closeTerminalFind()
+	if shell.terminalFind.open || shell.terminalFind.native {
+		t.Fatalf("closeTerminalFind did not reset open/native")
+	}
 }

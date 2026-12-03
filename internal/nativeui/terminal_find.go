@@ -7,18 +7,22 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
 	"github.com/thewei/solco/internal/herdr"
 )
 
-// terminalFindState drives the native Terminal find bar over the live
-// Herdr `pane.copy_search` adapter (GWB-010, plan §31). The bar exists only
-// on the Terminal surface; it owns the match count and previous/next steps.
+// terminalFindState drives the native Terminal find bar. Under herdr-core
+// (which carries local scrollback via `hc attach --history`), it uses MyGo /
+// libghostty-vt's native highlighted search (`term.Search` / `OnSearch`);
+// under Herdr TUI it uses the live Herdr `pane.copy_search` adapter.
 type terminalFindState struct {
-	open       bool
-	query      string
-	paneID     string
-	terminalID string
+	open        bool
+	query       string
+	paneID      string
+	terminalID  string
+	native      bool
+	nativeQuery string
 	// step cursor & revision cached for forward/backward stepping
 	revision  uint64
 	lastMatch *herdr.PaneTextRange
@@ -32,7 +36,34 @@ type terminalFindState struct {
 	gen      atomic.Uint64
 }
 
+func (s *Shell) endNativeTerminalFind() {
+	if s.terminalFind.terminalID == "" {
+		return
+	}
+	if surface := s.terminals[s.terminalFind.terminalID]; surface != nil && surface.term != nil {
+		surface.term.EndSearch()
+	}
+	s.terminalFind.native = false
+	s.terminalFind.nativeQuery = ""
+}
+
+func (s *Shell) applyNativeTerminalSearchStatus(terminalID string, st terminal.SearchStatus) {
+	if !s.terminalFind.open || !s.terminalFind.native || s.terminalFind.terminalID != terminalID {
+		return
+	}
+	s.terminalFind.busy = st.Searching
+	s.terminalFind.searched = st.Text != ""
+	s.terminalFind.total = st.Total
+	if st.Selected > 0 {
+		s.terminalFind.current = st.Selected - 1
+	} else {
+		s.terminalFind.current = 0
+	}
+	s.terminalFind.errText = ""
+}
+
 func (s *Shell) closeTerminalFind() {
+	s.endNativeTerminalFind()
 	s.terminalFind.open = false
 	s.terminalFind.errText = ""
 	s.terminalFind.revision = 0
@@ -44,6 +75,7 @@ func (s *Shell) rebindTerminalFind(paneID, terminalID string) {
 	if !s.terminalFind.open || s.terminalFind.paneID == paneID {
 		return
 	}
+	s.endNativeTerminalFind()
 	s.terminalFind.paneID = paneID
 	s.terminalFind.terminalID = terminalID
 	s.terminalFind.revision = 0
@@ -76,6 +108,7 @@ func (s *Shell) terminalFindBar(c *ui.Context) {
 			s.terminalFind.lastMatch = nil
 			s.terminalFind.cursor = herdr.PaneTextPoint{}
 			if strings.TrimSpace(s.terminalFind.query) == "" {
+				s.endNativeTerminalFind()
 				s.terminalFind.gen.Add(1)
 				s.terminalFind.busy = false
 				s.terminalFind.searched = false
@@ -136,6 +169,26 @@ func (s *Shell) runTerminalFind(direction string) {
 	if s.terminalFind.paneID == "" || strings.TrimSpace(s.terminalFind.query) == "" {
 		return
 	}
+	// Under herdr-core (`hc attach --history`), use libghostty-vt's native
+	// highlighted search directly on the attached terminal surface.
+	if herdr.ParseRef(s.activeInstance).Core {
+		if surface := s.terminals[s.terminalFind.terminalID]; surface != nil && surface.term != nil {
+			q := s.terminalFind.query
+			s.terminalFind.native = true
+			s.terminalFind.errText = ""
+			if s.terminalFind.nativeQuery != q {
+				s.terminalFind.nativeQuery = q
+				surface.term.Search(q)
+			} else if direction == "backward" {
+				surface.term.SearchPrevious()
+			} else {
+				surface.term.SearchNext()
+			}
+			s.applyNativeTerminalSearchStatus(s.terminalFind.terminalID, surface.term.SearchStatus())
+			return
+		}
+	}
+	s.terminalFind.native = false
 	s.terminalFind.busy = true
 	gen := s.terminalFind.gen.Add(1)
 
