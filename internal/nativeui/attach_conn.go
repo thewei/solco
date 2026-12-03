@@ -182,7 +182,7 @@ func attachEnv(base []string) []string {
 		env = append(env, kv)
 	}
 	env = append(env, "TERM=xterm-256color", "COLORTERM=truecolor")
-	return herdr.WithUTF8Locale(env)
+	return herdr.WithUTF8Locale(herdr.WithoutColorSuppression(env))
 }
 
 // normalizeAttachPaste converts CRLF (\r\n) inside a bracketed paste payload

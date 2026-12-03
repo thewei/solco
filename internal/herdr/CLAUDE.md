@@ -8,6 +8,10 @@ reorder_contract_test.go: Workspace/Tab/Panes 排序、跨 Tab 移动与分栏�
 herdr.go: Herdr Manager（TerminalObserveCommand：只读 `terminal session observe <id> --cols --rows` 的子进程命令，给手机 Remote Host 用——自带栅格、与桌面 controller 并存、不 takeover；与 attach 共用 herdrChildArgs 环境包装）、PATH/常见安装位置优先的 CLI 发现（env → PATH → 安装位置 → 登录 shell）及受限时 session list（6 秒）；RunCLI 是应用侧唯一的 CLI 一次性调用入口（runCLIEnv 是其 env 覆盖内部门），ErrCLINotFound 是“没装 Herdr”的哨兵；MinSupportedProtocol 与 ErrProtocolTooOld 是协议兼容门（pingRPC/ping 分离，EnsureRunning 遇旧存活服务器绝不二次拉起），ProbeRuntime 把会话 socket 的活体身份暴露给设置页；UpgradeRuntime(ctx, session) 跑 `herdr update --handoff` 后回 ping 验证，旧服务器若活着经 `server stop`（sessionEnv 以 HERDR_SESSION 定域）请下台，升级语义全归 Herdr CLI；普通 `herdr update` 因安装目录不可写失败时（updateNotWritable 认 CLI 原话），自动经 RunAuthorizedUpdate 走系统授权（Linux pkexec --disable-internal-agent / macOS osascript administrator privileges，GUI 不经手凭据）在原位完成升级；仅当授权也被拒或无授权代理才返回 ErrUpdateNotWritable，由界面给 UpdateAsRootCommand（sudo herdr update --handoff）终端出路
 instances.go: Session 列举与实例身份的解析、管理
 instances_test.go: Session 实例发现与边界回归
+locale.go: WithUTF8Locale——没有任何 locale 变量时给 Herdr 服务端与 attach 客户端环境补 LANG=en_US.UTF-8（Dock 启动的 App 没有 LANG，面板 shell 跑 C locale，中文粘贴乱码）；已有的原样保留
+locale_test.go: 空环境补 LANG、用户自己的 locale（含非 UTF-8）不动、runtimeEnv 给面板 shell 一个 locale
+terminal_env.go: WithoutColorSuppression——去掉 NO_COLOR/FORCE_COLOR/CLICOLOR/CLICOLOR_FORCE 与 TERM=dumb：服务端环境即每个面板的环境，从 Agent shell 经 open 启动的 App 带着它们会让 agy 等 TUI 全黑白；runtimeEnv 与 nativeui.attachEnv 共用
+terminal_env_test.go: 开关被丢、真实 TERM/COLORTERM 原样、runtimeEnv 不把它们交给服务端（已变异验证）
 rpc.go: socket RPC 请求/响应、超时与交付不确定性边界（`agent.wait` 是长轮询，套接字截止时间 = 它自己的 timeout_ms + 10 s，否则超过 10 s 的等待会在中途失败——跟进队列的轮次边界等待曾因此永不投递，2026-10-31 真机发现）
 rpc_timeout_test.go: ping/普通调用/带 timeout_ms 的 agent.wait 的截止时间
 ref.go: Herdr runtime identity 归一化

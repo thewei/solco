@@ -489,8 +489,10 @@ func runtimeEnv(session string) []string {
 		env = append(env, "HERDR_SESSION="+normalizeSession(session))
 	}
 	// The server's environment is every pane shell's: an app opened from the
-	// Dock has no locale, and a shell without one cannot take Chinese input.
-	return WithUTF8Locale(env)
+	// Dock has no locale, and a shell without one cannot take Chinese input;
+	// an app opened from an agent's shell carries NO_COLOR / TERM=dumb that
+	// would turn every pane's TUI black and white.
+	return WithUTF8Locale(WithoutColorSuppression(env))
 }
 
 // ErrCLINotFound reports that no Herdr CLI could be located.

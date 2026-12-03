@@ -273,3 +273,13 @@ func TestNativeTerminalFindStatusAndClose(t *testing.T) {
 		t.Fatalf("non-native status overwritten: total=%d current=%d", shell.terminalFind.total, shell.terminalFind.current)
 	}
 }
+
+// An attach client started from an agent's shell must not carry its colour
+// switches into the pane's herdr client (2026-12-03).
+func TestAttachEnvDropsColorSwitches(t *testing.T) {
+	for _, kv := range attachEnv([]string{"NO_COLOR=1", "FORCE_COLOR=0", "CLICOLOR=0", "PATH=/usr/bin"}) {
+		if strings.HasPrefix(kv, "NO_COLOR=") || strings.HasPrefix(kv, "FORCE_COLOR=") || strings.HasPrefix(kv, "CLICOLOR=") {
+			t.Fatalf("attachEnv kept %q", kv)
+		}
+	}
+}
