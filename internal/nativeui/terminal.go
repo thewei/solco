@@ -746,7 +746,7 @@ func (s *Shell) paneCard(c *ui.Context, k *gorexColors, surface *terminalSurface
 				} else {
 					view = terminal.View(c, surface.term).Fill()
 				}
-				if surface.dragSelect || herdr.ParseRef(s.activeInstance).Core {
+				if s.settings.Terminal.EffectiveRightClickAction() == "menu" && (surface.dragSelect || herdr.ParseRef(s.activeInstance).Core) {
 					view.ContextMenu(func(m *ui.Menu) {
 						s.terminalPaneMenu(c, m, surface)
 					})
