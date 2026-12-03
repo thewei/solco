@@ -205,12 +205,8 @@ func chatRunFold(c *ui.Context, st chatStyle, key, label, meta string, isErr boo
 		if btn.Hovered() {
 			fg = st.Ink1
 		}
-		chev := iconChevron
-		if *open {
-			chev = iconChevronDown
-		}
 		btn.Children(func() {
-			ui.Icon(c, chev).Size(13, 13).TextColor(st.Ink3)
+			treeChevron(c, true, *open, st.Ink3)
 			ui.Text(c, label).FontSize(13.5).TextColor(fg).SingleLine()
 			if meta != "" {
 				mc := st.Ink3

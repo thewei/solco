@@ -118,7 +118,7 @@ func (s *Shell) nativeFeedbackPage(c *ui.Context) {
 
 	if nf.view == nil {
 		if nf.errMsg != "" {
-			emptyState(c, "Couldn't load Feedback", nf.errMsg)
+			emptyState(c, "Couldn't load feedback", nf.errMsg)
 			return
 		}
 		loadingState(c, "Loading Feedback…")

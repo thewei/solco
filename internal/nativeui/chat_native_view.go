@@ -464,7 +464,7 @@ func (s *Shell) renderNativeChatTurn(
 							ui.Text(c, title).FontSize(13).FontWeight(WeightMedium).TextColor(st.Ink1).SingleLine().Grow(1)
 							ui.Text(c, fmt.Sprintf("%s · %d tools", sub.Status, sub.ToolCalls)).
 								FontSize(12).TextColor(st.Ink3).SingleLine()
-							ui.Icon(c, iconChevron).Size(13, 13).TextColor(st.Ink3)
+							ui.Icon(c, iconArrowRight).Size(13, 13).TextColor(st.Ink3) // opens the subagent: a way in, not a fold
 						})
 						if row.Clicked() {
 							s.openNativeSubagent(id)
@@ -626,10 +626,6 @@ func (s *Shell) renderNativeChatDock(c *ui.Context, state ChatBridgeState) {
 					if head.Hovered() {
 						head.Background(st.Tint)
 					}
-					chev := iconChevron
-					if nc.tasksOpen {
-						chev = iconChevronDown
-					}
 					head.Children(func() {
 						ui.Icon(c, iconTask).Size(15, 15).TextColor(st.Ink3)
 						ui.Text(c, "Tasks").FontSize(13).FontWeight(WeightMedium).TextColor(st.Ink1).SingleLine()
@@ -644,7 +640,7 @@ func (s *Shell) renderNativeChatDock(c *ui.Context, state ChatBridgeState) {
 						} else {
 							ui.Spacer(c)
 						}
-						ui.Icon(c, chev).Size(13, 13).TextColor(st.Ink3)
+						treeChevron(c, true, nc.tasksOpen, st.Ink3)
 					})
 					if head.Clicked() {
 						nc.tasksOpen = !nc.tasksOpen
@@ -930,10 +926,6 @@ func (s *Shell) renderNativeQueueCard(c *ui.Context, state ChatBridgeState) {
 			if headBtn.Hovered() {
 				headBtn.Background(st.Tint)
 			}
-			chev := iconChevron
-			if nc.queueOpen {
-				chev = iconChevronDown
-			}
 			headBtn.Children(func() {
 				ui.Row(c).MinWidth(18).Height(18).Padding(0, 5).Radius(9).Center().Background(st.Tint2).Children(func() {
 					ui.Text(c, fmt.Sprintf("%d", len(items))).FontSize(11).TextColor(st.Ink2).SingleLine()
@@ -944,7 +936,7 @@ func (s *Shell) renderNativeQueueCard(c *ui.Context, state ChatBridgeState) {
 				} else {
 					ui.Spacer(c)
 				}
-				ui.Icon(c, chev).Size(13, 13).TextColor(st.Ink3)
+				treeChevron(c, true, nc.queueOpen, st.Ink3)
 			})
 			if headBtn.Clicked() {
 				nc.queueOpen = !nc.queueOpen

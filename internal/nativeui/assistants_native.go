@@ -102,7 +102,7 @@ func (s *Shell) nativeAssistantsPage(c *ui.Context) {
 
 	if st.view == nil {
 		if st.errMsg != "" {
-			emptyState(c, "Couldn't load Assistants", st.errMsg)
+			emptyState(c, "Couldn't load assistants", st.errMsg)
 			return
 		}
 		loadingState(c, "Loading Assistants…")

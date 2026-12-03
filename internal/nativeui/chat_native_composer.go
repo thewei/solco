@@ -1581,7 +1581,7 @@ func (s *Shell) renderNativeHistorySearchPanel(c *ui.Context, convID string, sta
 			}
 		})
 		q := nc.historySearchQuery
-		textField(c.Key("hist-search-input"), &q).FillWidth().AutoFocus().Placeholder("Search previous prompts…").Label("Search prompt history")
+		searchField(c.Key("hist-search-input"), &q).FillWidth().AutoFocus().Placeholder("Search previous prompts…").Label("Search prompt history")
 		if q != nc.historySearchQuery {
 			nc.historySearchQuery = q
 			nc.menuPickIdx = 0
@@ -1649,7 +1649,7 @@ func (s *Shell) renderNativeModelPanel(c *ui.Context, state ChatBridgeState) {
 		}
 		if len(cat.Models) > 6 {
 			q := nc.modelSearchQuery
-			textField(c.Key("model-search-input"), &q).FillWidth().Placeholder("Search models…").Label("Search models")
+			searchField(c.Key("model-search-input"), &q).FillWidth().Placeholder("Search models…").Label("Search models")
 			if q != nc.modelSearchQuery {
 				nc.modelSearchQuery = q
 				nc.menuPickIdx = 0
