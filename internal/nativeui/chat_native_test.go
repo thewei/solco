@@ -205,3 +205,18 @@ func TestFilterPromptHistory(t *testing.T) {
 		t.Fatalf("fuzzy filter failed: %+v", hits)
 	}
 }
+
+func TestComposerInputMode(t *testing.T) {
+	if got := composerInputMode("!git status"); got != "shell" {
+		t.Fatalf("got %q, want shell", got)
+	}
+	if got := composerInputMode("!!ls -la"); got != "shell-local" {
+		t.Fatalf("got %q, want shell-local", got)
+	}
+	if got := composerInputMode("/btw what does this flag do?"); got != "btw" {
+		t.Fatalf("got %q, want btw", got)
+	}
+	if got := composerInputMode("normal prompt"); got != "" {
+		t.Fatalf("got %q, want empty", got)
+	}
+}

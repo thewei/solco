@@ -115,13 +115,30 @@ func (s *Shell) nativeComposerSuggestions(trigger *nativeComposerTrigger) []nati
 	q := strings.ToLower(trigger.Query)
 	if trigger.Kind == "at" {
 		s.ensureNativeChatFiles(trigger.Query)
-		out := make([]nativeSuggestion, 0, len(nc.fileHits))
-		for _, p := range nc.fileHits {
+		out := make([]nativeSuggestion, 0, len(nc.fileHits)+8)
+		seen := map[string]bool{}
+		addFile := func(p, detail string) {
+			if p == "" || seen[p] || len(out) >= 14 {
+				return
+			}
+			if q != "" && !strings.Contains(strings.ToLower(p), q) {
+				return
+			}
+			seen[p] = true
 			ins := "@" + p + " "
 			if strings.ContainsAny(p, " \t") {
 				ins = fmt.Sprintf(`@"%s" `, p)
 			}
-			out = append(out, nativeSuggestion{Label: p, Insert: ins})
+			out = append(out, nativeSuggestion{Label: p, Detail: detail, Insert: ins})
+		}
+		// Prioritize currently modified Git files first (Cursor / Claude Code UX)
+		if s.git != nil {
+			for _, f := range s.git.snapshot.Files {
+				addFile(f.Path, "changed")
+			}
+		}
+		for _, p := range nc.fileHits {
+			addFile(p, "")
 		}
 		return out
 	}
@@ -355,6 +372,132 @@ func filteredCatalogModels(models []ChatCatalogModel, query string) []ChatCatalo
 	return out
 }
 
+type nativePlusAction struct {
+	Label  string
+	Detail string
+	Run    func()
+}
+
+func (s *Shell) nativePlusActions(convID string, state ChatBridgeState) []nativePlusAction {
+	nc := &s.nativeChat
+	var items []nativePlusAction
+	if state.Features.Attach {
+		items = append(items, nativePlusAction{
+			Label:  "Attach file or image…",
+			Detail: "⌘V pastes clipboard image",
+			Run: func() {
+				nc.plusMenuOpen = false
+				bridge := NewChatBridge(s)
+				s.dispatch(func() {
+					ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+					defer cancel()
+					path, err := bridge.PickAttachment(ctx)
+					s.applyOnWindow(func() {
+						if err != nil {
+							nc.composerError = err.Error()
+							return
+						}
+						if path != "" {
+							nc.addAttachment(convID, path)
+						}
+					})
+				})
+			},
+		})
+	}
+	if s.git != nil && len(s.git.snapshot.Files) > 0 {
+		files := s.git.snapshot.Files
+		n := len(files)
+		items = append(items, nativePlusAction{
+			Label:  fmt.Sprintf("Mention changed files (%d)", n),
+			Detail: "insert @paths",
+			Run: func() {
+				nc.plusMenuOpen = false
+				limit := min(n, 8)
+				var toks []string
+				for i := 0; i < limit; i++ {
+					p := files[i].Path
+					if strings.ContainsAny(p, " \t") {
+						toks = append(toks, fmt.Sprintf(`@"%s"`, p))
+					} else {
+						toks = append(toks, "@"+p)
+					}
+				}
+				cur := nc.draftFor(convID)
+				if cur != "" && !strings.HasSuffix(cur, " ") && !strings.HasSuffix(cur, "\n") {
+					cur += " "
+				}
+				nc.setDraft(convID, cur+strings.Join(toks, " ")+" ")
+			},
+		})
+	}
+	if len(nc.catalog.Commands) > 0 {
+		items = append(items, nativePlusAction{
+			Label:  "Commands",
+			Detail: fmt.Sprintf("%d available · /", len(nc.catalog.Commands)),
+			Run: func() {
+				nc.plusMenuOpen = false
+				cur := nc.draftFor(convID)
+				if cur != "" && !strings.HasSuffix(cur, " ") && !strings.HasSuffix(cur, "\n") {
+					cur += " "
+				}
+				nc.setDraft(convID, cur+"/")
+				nc.sugDismissedDraft = ""
+			},
+		})
+	}
+	if len(nc.catalog.Skills) > 0 {
+		lead := "/"
+		if strings.HasPrefix(nc.catalog.Skills[0].Name, "$") {
+			lead = "$"
+		}
+		items = append(items, nativePlusAction{
+			Label:  "Skills",
+			Detail: fmt.Sprintf("%d available · %s", len(nc.catalog.Skills), lead),
+			Run: func() {
+				nc.plusMenuOpen = false
+				cur := nc.draftFor(convID)
+				if cur != "" && !strings.HasSuffix(cur, " ") && !strings.HasSuffix(cur, "\n") {
+					cur += " "
+				}
+				nc.setDraft(convID, cur+lead)
+				nc.sugDismissedDraft = ""
+			},
+		})
+	}
+	items = append(items, nativePlusAction{
+		Label:  "Prompt history",
+		Detail: "Ctrl+R",
+		Run: func() {
+			nc.plusMenuOpen = false
+			nc.historySearchOpen = true
+			nc.historySearchQuery = ""
+			nc.menuPickIdx = 0
+		},
+	})
+	if strings.TrimSpace(nc.draftFor(convID)) != "" {
+		items = append(items, nativePlusAction{
+			Label:  "Stash current draft",
+			Detail: "Ctrl+S",
+			Run: func() {
+				nc.plusMenuOpen = false
+				nc.stashDraft(convID)
+			},
+		})
+	}
+	if catalogHasCompact(nc.catalog) && state.Disposition == "ready" {
+		items = append(items, nativePlusAction{
+			Label:  "Compact conversation",
+			Detail: "/compact",
+			Run: func() {
+				nc.plusMenuOpen = false
+				s.sendChatText("/compact")
+			},
+		})
+	}
+	return items
+}
+
 func (s *Shell) renderNativeChatComposer(c *ui.Context, state ChatBridgeState, compactOverlay bool) {
 	s.renderNativeChatComposerWithOverlay(c, state, compactOverlay, 0)
 }
@@ -461,6 +604,28 @@ func (s *Shell) renderNativeChatComposerWithOverlay(c *ui.Context, state ChatBri
 		}
 		if c.Shortcut(0, ui.KeyEscape) {
 			nc.effortMenuOpen = false
+			popoverHandledKey = true
+		}
+	} else if nc.plusMenuOpen {
+		actions := s.nativePlusActions(convID, state)
+		total := len(actions)
+		if total > 0 {
+			if nc.menuPickIdx < 0 || nc.menuPickIdx >= total {
+				nc.menuPickIdx = 0
+			}
+			if c.Shortcut(0, ui.KeyDown) {
+				nc.menuPickIdx = (nc.menuPickIdx + 1) % total
+				popoverHandledKey = true
+			} else if c.Shortcut(0, ui.KeyUp) {
+				nc.menuPickIdx = (nc.menuPickIdx - 1 + total) % total
+				popoverHandledKey = true
+			} else if c.Shortcut(0, ui.KeyEnter) {
+				popoverHandledKey = true
+				actions[nc.menuPickIdx].Run()
+			}
+		}
+		if c.Shortcut(0, ui.KeyEscape) {
+			nc.plusMenuOpen = false
 			popoverHandledKey = true
 		}
 	} else if nc.historySearchOpen {
@@ -583,6 +748,12 @@ func (s *Shell) renderNativeChatComposerWithOverlay(c *ui.Context, state ChatBri
 				cmp.Padding(14, 12, 10, 18)
 			}
 			cmp.Gap(cmpGap).Radius(cmpRadius).Background(st.Panel).Border(1, st.Hair2)
+			inputMode := composerInputMode(draft)
+			if inputMode == "shell" || inputMode == "shell-local" {
+				cmp.Border(1, st.Warn)
+			} else if inputMode == "btw" {
+				cmp.Border(1, st.Accent)
+			}
 
 			// Drag-and-drop files/images directly onto composer pill
 			if dropped := cmp.DroppedFiles(); len(dropped) > 0 {
@@ -794,24 +965,30 @@ func (s *Shell) renderNativeChatComposerWithOverlay(c *ui.Context, state ChatBri
 
 					// Bottom toolbar (.cbar)
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
-						if state.Features.Attach {
-							if chatIconBtn(c.Key("chat-attach"), st, iconPlus, 15, "Attach file", false) {
-								bridge := NewChatBridge(s)
-								s.dispatch(func() {
-									ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-									defer cancel()
-									path, err := bridge.PickAttachment(ctx)
-									s.applyOnWindow(func() {
-										if err != nil {
-											nc.composerError = err.Error()
-											return
-										}
-										if path != "" {
-											nc.addAttachment(convID, path)
-										}
-									})
-								})
+						if chatIconBtn(c.Key("chat-attach"), st, iconPlus, 15, "Add context, attach, or commands", false) {
+							nextOpen := !nc.plusMenuOpen
+							nc.plusMenuOpen = nextOpen
+							nc.modelMenuOpen = false
+							nc.effortMenuOpen = false
+							nc.historySearchOpen = false
+							nc.contextCardOpen = false
+							nc.menuPickIdx = 0
+						}
+
+						if inputMode == "shell" || inputMode == "shell-local" {
+							lbl := "Shell"
+							if inputMode == "shell-local" {
+								lbl = "Local shell"
 							}
+							ui.Row(c).Height(22).Padding(0, 7).AlignItems(ui.Center).Radius(chatPillRadius).
+								Background(st.Warn.Alpha(0.16)).Children(func() {
+								ui.Text(c, lbl).FontSize(11).FontWeight(WeightMedium).TextColor(st.Warn).SingleLine()
+							})
+						} else if inputMode == "btw" {
+							ui.Row(c).Height(22).Padding(0, 7).AlignItems(ui.Center).Radius(chatPillRadius).
+								Background(st.AccentSoft).Children(func() {
+								ui.Text(c, "Side question").FontSize(11).FontWeight(WeightMedium).TextColor(st.Link).SingleLine()
+							})
 						}
 
 						// Execution/permission mode capsule (Shift+Tab cycling via Herdr)
@@ -1108,11 +1285,12 @@ func (s *Shell) renderNativeChatComposerPopovers(c *ui.Context, state ChatBridge
 	efforts := activeCatalogEfforts(nc.catalog, state.Model)
 
 	hasSug := len(suggestions) > 0 && trigger != nil
+	hasPlus := nc.plusMenuOpen
 	hasModel := nc.modelMenuOpen
 	hasEffort := nc.effortMenuOpen && len(efforts) > 0
 	hasHistory := nc.historySearchOpen
 	hasCtx := nc.contextCardOpen && state.ContextTokens != nil && *state.ContextTokens > 0
-	if !hasSug && !hasModel && !hasEffort && !hasHistory && !hasCtx {
+	if !hasSug && !hasPlus && !hasModel && !hasEffort && !hasHistory && !hasCtx {
 		return
 	}
 
@@ -1122,7 +1300,9 @@ func (s *Shell) renderNativeChatComposerPopovers(c *ui.Context, state ChatBridge
 	}
 
 	renderPop := func() {
-		if hasModel {
+		if hasPlus {
+			s.renderNativePlusPanel(c, convID, state)
+		} else if hasModel {
 			s.renderNativeModelPanel(c, state)
 		} else if hasEffort {
 			s.renderNativeEffortPanel(c, convID, state, efforts)
@@ -1180,6 +1360,46 @@ func (s *Shell) renderNativeChatComposerPopovers(c *ui.Context, state ChatBridge
 				chatCenteredCol(c, padX, renderPop)
 			}
 		})
+}
+
+func (s *Shell) renderNativePlusPanel(c *ui.Context, convID string, state ChatBridgeState) {
+	t := c.Theme()
+	st := chatStyleFor(t.Dark)
+	nc := &s.nativeChat
+	actions := s.nativePlusActions(convID, state)
+
+	panel := chatPopoverShadow(
+		ui.Column(c).FillWidth().Padding(6, 8).Gap(1).Clip().
+			Radius(chatCardRadius).Background(st.Panel).Border(1, st.Hair2),
+		t.Dark,
+	)
+	panel.Children(func() {
+		for idx, act := range actions {
+			a := act
+			i := idx
+			picked := nc.menuPickIdx == i
+			row := ui.Row(c.Key(fmt.Sprintf("plus:%d:%s", i, a.Label))).FillWidth().Padding(6, 10).Gap(8).
+				AlignItems(ui.Center).Radius(8)
+			if picked || row.Hovered() {
+				row.Background(st.Tint2)
+				if row.Hovered() {
+					nc.menuPickIdx = i
+				}
+			}
+			row.Children(func() {
+				if picked {
+					ui.Box(c).Width(2).Height(15).Radius(1).Background(st.Accent)
+				}
+				ui.Text(c, a.Label).FontSize(12.5).FontWeight(WeightMedium).TextColor(st.Ink1).SingleLine().Grow(1)
+				if a.Detail != "" {
+					ui.Text(c, a.Detail).FontSize(11.5).TextColor(st.Ink3).SingleLine()
+				}
+			})
+			if row.Clicked() {
+				a.Run()
+			}
+		}
+	})
 }
 
 func (s *Shell) renderNativeHistorySearchPanel(c *ui.Context, convID string, state ChatBridgeState) {

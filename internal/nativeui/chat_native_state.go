@@ -53,10 +53,11 @@ type nativeChatState struct {
 	fileQuery        string
 	fileQueryPending bool
 
-	modelMenuOpen     bool
-	modelSearchQuery  string
-	effortMenuOpen    bool
-	selectedEffort    map[string]string
+	modelMenuOpen      bool
+	modelSearchQuery   string
+	effortMenuOpen     bool
+	plusMenuOpen       bool
+	selectedEffort     map[string]string
 	menuPickIdx       int
 	sugPickIdx        int
 	lastSugKey        string
@@ -250,6 +251,23 @@ func filterPromptHistory(items []string, query string) []string {
 		}
 	}
 	return out
+}
+
+// composerInputMode classifies special TUI prompt prefixes:
+// "!!" -> local-only shell (Pi), "!" -> shell-to-context (Claude/Pi/agy),
+// "/btw" -> non-blocking side question (Claude Code).
+func composerInputMode(draft string) string {
+	trimmed := strings.TrimLeft(draft, " \t")
+	if strings.HasPrefix(trimmed, "!!") {
+		return "shell-local"
+	}
+	if strings.HasPrefix(trimmed, "!") {
+		return "shell"
+	}
+	if strings.HasPrefix(strings.ToLower(trimmed), "/btw ") || strings.EqualFold(strings.TrimSpace(trimmed), "/btw") {
+		return "btw"
+	}
+	return ""
 }
 
 func (nc *nativeChatState) draftFor(convID string) string {
