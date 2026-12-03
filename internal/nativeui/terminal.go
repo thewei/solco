@@ -1,11 +1,13 @@
 package nativeui
 
 import (
+	"cmp"
 	"fmt"
 	"log/slog"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -288,9 +290,8 @@ func (s *Shell) terminalCanvas(c *ui.Context) {
 		return
 	}
 	canvas.Children(func() {
-		for _, surface := range surfaces {
-			surface := surface
-			left, top, width, height := surfacePercent(surface.area, surface.rect)
+		for _, pf := range paneFrames(surfaces, bounds.W) {
+			surface, left, top, width, height := pf.surface, pf.left, pf.top, pf.width, pf.height
 			topInset := float32(gorexFrameInset)
 			if top == 0 {
 				topInset = 0
@@ -311,7 +312,7 @@ func (s *Shell) terminalCanvas(c *ui.Context) {
 				s.paneCard(c, k, surface)
 			})
 		}
-		if layout, ok := layoutForTab(s.projection, s.selectedTabID); ok && !layout.Zoomed && len(surfaces) > 1 && len(layout.Splits) > 0 {
+		if layout, ok := layoutForTab(s.projection, s.selectedTabID); ok && !layout.Zoomed && len(surfaces) > 1 && len(layout.Splits) > 0 && !panesStacked(len(surfaces), bounds.W) {
 			s.renderSplitDividers(c, inner, layout)
 		}
 	})
@@ -1336,6 +1337,44 @@ func (s *Shell) visibleSurfaces() []*terminalSurface {
 		visible = append(visible, surface)
 	}
 	return visible
+}
+
+// paneFrame is where one visible pane sits on the canvas, in percent of it.
+type paneFrame struct {
+	surface                  *terminalSurface
+	left, top, width, height float32
+}
+
+// panesStacked reports whether n panes on a canvas canvasW wide read as
+// Compact (responsive.go): then the split is laid out locally as one column,
+// since two or more terminals side by side get too few columns to use.
+// Herdr's own layout is untouched and comes back as soon as the canvas widens.
+func panesStacked(n int, canvasW float32) bool {
+	return n > 1 && canvasW > 0 && surfaceClass(canvasW) == viewportCompact
+}
+
+// paneFrames is the one owner of pane geometry on the canvas: terminalCanvas
+// draws from it and terminalAtPoint (file drop) hit-tests with it, so they
+// cannot disagree about where a pane is. It follows Herdr's layout, except
+// that a Compact canvas stacks the panes in reading order (top, then left).
+func paneFrames(surfaces []*terminalSurface, canvasW float32) []paneFrame {
+	frames := make([]paneFrame, 0, len(surfaces))
+	if panesStacked(len(surfaces), canvasW) {
+		ordered := slices.Clone(surfaces)
+		slices.SortFunc(ordered, func(a, b *terminalSurface) int {
+			return cmp.Or(cmp.Compare(a.rect.Y, b.rect.Y), cmp.Compare(a.rect.X, b.rect.X), strings.Compare(a.key, b.key))
+		})
+		h := 100 / float32(len(ordered))
+		for i, surface := range ordered {
+			frames = append(frames, paneFrame{surface: surface, left: 0, top: float32(i) * h, width: 100, height: h})
+		}
+		return frames
+	}
+	for _, surface := range surfaces {
+		left, top, width, height := surfacePercent(surface.area, surface.rect)
+		frames = append(frames, paneFrame{surface: surface, left: left, top: top, width: width, height: height})
+	}
+	return frames
 }
 
 func surfacePercent(area, rect herdr.LayoutRect) (left, top, width, height float32) {

@@ -142,15 +142,17 @@ func (s *Shell) terminalAtPoint(x, y float32) (string, bool) {
 	}
 	sort.Strings(keys)
 
+	surfaces := make([]*terminalSurface, 0, len(keys))
 	for _, key := range keys {
-		surface := s.terminals[key]
-		left, top, width, height := surfacePercent(surface.area, surface.rect)
-		px := b.X + left/100*b.W
-		py := b.Y + top/100*b.H
-		pw := width / 100 * b.W
-		ph := height / 100 * b.H
+		surfaces = append(surfaces, s.terminals[key])
+	}
+	for _, pf := range paneFrames(surfaces, b.W) {
+		px := b.X + pf.left/100*b.W
+		py := b.Y + pf.top/100*b.H
+		pw := pf.width / 100 * b.W
+		ph := pf.height / 100 * b.H
 		if x >= px && y >= py && x < px+pw && y < py+ph {
-			return key, true
+			return pf.surface.key, true
 		}
 	}
 	return "", false
