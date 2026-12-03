@@ -346,7 +346,7 @@ func (s *Server) readClient(ctx context.Context, cancel context.CancelFunc, conn
 			if scroll != nil {
 				if msg.Bottom {
 					select {
-					case scroll <- snapToLive:
+					case scroll <- forceSnapToLive:
 					default:
 					}
 				} else if msg.Lines != 0 {

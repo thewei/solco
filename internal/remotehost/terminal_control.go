@@ -33,8 +33,12 @@ type ControlBackend interface {
 // overrides it in tests, where a loaded machine may start the fake shell slowly).
 const defaultControlStop = time.Second
 
-// snapToLive travels the scroll channel when the phone typed: not a line count (no real step is this large).
-const snapToLive = math.MinInt32
+// snapToLive travels the scroll channel when the phone typed (snaps only if scrolled);
+// forceSnapToLive travels it on an explicit scroll{bottom:true} request and always snaps.
+const (
+	snapToLive      = math.MinInt32
+	forceSnapToLive = math.MinInt32 + 1
+)
 
 const (
 	maxScrollLines   = 200
@@ -121,23 +125,26 @@ func (s *Server) streamControl(ctx context.Context, conn *termConn, cb ControlBa
 			g = next
 		case n := <-scroll:
 			snap := n == snapToLive
-			if snap {
+			forceSnap := n == forceSnapToLive
+			if snap || forceSnap {
 				n = 0
 			}
 			for more := true; more; { // a drag delivers many small steps: send their sum once
 				select {
 				case m := <-scroll:
-					if m == snapToLive {
+					if m == forceSnapToLive {
+						forceSnap = true
+					} else if m == snapToLive {
 						snap = true
-					} else if !snap {
+					} else if !snap && !forceSnap {
 						n += m
 					}
 				default:
 					more = false
 				}
 			}
-			if snap { // input arrived: back to the live screen once, and only if a scroll moved the viewport
-				if scrolled {
+			if forceSnap || snap { // explicit bottom jump always snaps; input snap only moves if scrolled
+				if forceSnap || scrolled {
 					send(map[string]any{"type": "terminal.scroll", "direction": "down", "lines": math.MaxUint16})
 					scrolled = false
 				}
