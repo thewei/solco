@@ -15,8 +15,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/thewei/solco/internal/agentcatalog"
+	"github.com/thewei/solco/internal/chatattach"
 	"github.com/thewei/solco/internal/history"
 )
 
@@ -153,6 +155,7 @@ func (s *Shell) submitNativeChat(convID string, interrupt bool) {
 		return
 	}
 	attachments := nc.attachmentsFor(convID)
+	snippets := nc.pastedSnippets[convID]
 	var parts []string
 	for _, p := range attachments {
 		if strings.ContainsAny(p, " \t") {
@@ -165,7 +168,15 @@ func (s *Shell) submitNativeChat(convID string, interrupt bool) {
 	if body != "" {
 		parts = append(parts, body)
 	}
-	payload := strings.TrimSpace(strings.Join(parts, " "))
+	for _, snip := range snippets {
+		if t := strings.TrimSpace(snip.Text); t != "" {
+			parts = append(parts, t)
+		}
+	}
+	payload := strings.TrimSpace(strings.Join(parts, "\n\n"))
+	if len(snippets) == 0 {
+		payload = strings.TrimSpace(strings.Join(parts, " "))
+	}
 	if payload == "" {
 		return
 	}
@@ -181,6 +192,10 @@ func (s *Shell) submitNativeChat(convID string, interrupt bool) {
 	delete(nc.historySavedDraft, convID)
 	nc.setDraft(convID, "")
 	delete(nc.attachments, convID)
+	delete(nc.pastedSnippets, convID)
+	nc.expandedPasteID = 0
+	// Auto-restore any stashed draft (Ctrl+S) after sending the interrupting prompt.
+	nc.restoreStashedDraft(convID)
 
 	// If a KindTerminal command (e.g. /config, /resume, /mcp, /permissions) is
 	// submitted from TUI Composer, yield keyboard focus to terminal.View so the
@@ -487,7 +502,8 @@ func (s *Shell) renderNativeChatComposerWithOverlay(c *ui.Context, state ChatBri
 
 	isWorking := state.Disposition == "queue"
 	attachments := nc.attachmentsFor(convID)
-	canSend := !nc.sending && (strings.TrimSpace(draft) != "" || len(attachments) > 0)
+	snippets := nc.pastedSnippets[convID]
+	canSend := !nc.sending && (strings.TrimSpace(draft) != "" || len(attachments) > 0 || len(snippets) > 0)
 
 	padX := chatColPadX
 	padTop := float32(6)
@@ -506,6 +522,28 @@ func (s *Shell) renderNativeChatComposerWithOverlay(c *ui.Context, state ChatBri
 				})
 			}
 
+			// Stashed draft bar (Ctrl+S)
+			if stashed := nc.stashedDraft[convID]; stashed != "" {
+				preview := strings.TrimSpace(strings.ReplaceAll(stashed, "\n", " "))
+				if len(preview) > 56 {
+					preview = preview[:56] + "…"
+				}
+				stashBar := ui.Row(c.Key("stash-restore:"+convID)).FillWidth().Padding(4, 10).Gap(8).
+					AlignItems(ui.Center).Radius(8).Background(st.Tint).Border(1, st.Hair)
+				if stashBar.Hovered() {
+					stashBar.Background(st.Tint2)
+				}
+				stashBar.Children(func() {
+					ui.Text(c, "Stashed draft:").FontSize(11.5).FontWeight(WeightMedium).TextColor(st.Ink2).SingleLine()
+					ui.Text(c, preview).FontSize(11.5).TextColor(st.Ink3).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+					ui.Text(c, "Restore").FontSize(11.5).FontWeight(WeightMedium).TextColor(st.Link).SingleLine()
+				})
+				if stashBar.Clicked() {
+					nc.restoreStashedDraft(convID)
+					draft = nc.draftFor(convID)
+				}
+			}
+
 			// Pill composer (.cmp): standard Chat uses 24px radius & 14 12 10 18 padding;
 			// TUI overlay uses compact adaptive padding to match the Agent TUI's own box height.
 			cmpRadius := chatComposerRadius
@@ -520,9 +558,20 @@ func (s *Shell) renderNativeChatComposerWithOverlay(c *ui.Context, state ChatBri
 			}
 			cmp.Gap(cmpGap).Radius(cmpRadius).Background(st.Panel).Border(1, st.Hair2)
 
+			// Drag-and-drop files/images directly onto composer pill
+			if dropped := cmp.DroppedFiles(); len(dropped) > 0 {
+				for _, p := range dropped {
+					if strings.TrimSpace(p) != "" {
+						nc.addAttachment(convID, p)
+					}
+				}
+				attachments = nc.attachmentsFor(convID)
+				canSend = !nc.sending && (strings.TrimSpace(draft) != "" || len(attachments) > 0 || len(snippets) > 0)
+			}
+
 			cmp.Children(func() {
-				// Attachment chips
-				if len(attachments) > 0 {
+				// Attachment chips & folded long-paste chips
+				if len(attachments) > 0 || len(snippets) > 0 {
 					ui.Row(c).FillWidth().Gap(6).Wrap().Children(func() {
 						for _, path := range attachments {
 							p := path
@@ -543,7 +592,54 @@ func (s *Shell) renderNativeChatComposerWithOverlay(c *ui.Context, state ChatBri
 								}
 							})
 						}
+						for idx, snip := range snippets {
+							sn := snip
+							chip := ui.Row(c.Key(fmt.Sprintf("paste:%d", sn.ID))).Padding(3, 6, 3, 10).Gap(6).AlignItems(ui.Center).
+								Radius(chatPillRadius).Background(st.Tint2)
+							if chip.Hovered() {
+								chip.Border(1, st.Hair2)
+							}
+							chip.Children(func() {
+								ui.Text(c, fmt.Sprintf("Pasted #%d · %d lines", idx+1, sn.Lines)).
+									FontSize(11.5).FontWeight(WeightMedium).TextColor(st.Ink2).SingleLine()
+								rm := ui.Row(c.Key(fmt.Sprintf("paste-rm:%d", sn.ID))).Width(18).Height(18).Radius(9).Center()
+								if rm.Hovered() {
+									rm.Background(st.Tint2)
+								}
+								rm.Children(func() {
+									ui.Icon(c, iconClose).Size(11, 11).TextColor(st.Ink3)
+								})
+								if rm.Clicked() {
+									nc.removePastedSnippet(convID, sn.ID)
+									if nc.expandedPasteID == sn.ID {
+										nc.expandedPasteID = 0
+									}
+								}
+							})
+							if chip.Clicked() {
+								if nc.expandedPasteID == sn.ID {
+									nc.expandedPasteID = 0
+								} else {
+									nc.expandedPasteID = sn.ID
+								}
+							}
+						}
 					})
+					if nc.expandedPasteID != 0 {
+						for _, snip := range snippets {
+							if snip.ID == nc.expandedPasteID {
+								preview := snip.Text
+								if len(preview) > 1200 {
+									preview = preview[:1200] + "\n…"
+								}
+								ui.Scroll(c.Key("paste-preview-scroll")).FillWidth().MaxHeight(120).
+									Radius(8).Background(st.Tint).Border(1, st.Hair).Padding(6, 8).Children(func() {
+									ui.Text(c, preview).FontSize(11.5).Font(gdCodeFont()).TextColor(st.Ink2).Selectable()
+								})
+								break
+							}
+						}
+					}
 				}
 
 				// Borderless transparent 15pt textarea (.cmp textarea) with focus-aware auto-height
@@ -556,14 +652,42 @@ func (s *Shell) renderNativeChatComposerWithOverlay(c *ui.Context, state ChatBri
 				field := composerTextArea(c.Key("chat-composer-input:"+convID), &inputVal).
 					FillWidth().Height(fieldH).Placeholder(placeholder).Label("Chat composer")
 					if inputVal != draft {
-						nc.setDraft(convID, inputVal)
-						draft = inputVal
-						canSend = !nc.sending && (strings.TrimSpace(draft) != "" || len(attachments) > 0)
+						if rem, pasted, isLong := extractLongPaste(draft, inputVal); isLong {
+							nc.addPastedSnippet(convID, pasted)
+							nc.setDraft(convID, rem)
+							draft = rem
+							snippets = nc.pastedSnippets[convID]
+						} else {
+							nc.setDraft(convID, inputVal)
+							draft = inputVal
+						}
+						canSend = !nc.sending && (strings.TrimSpace(draft) != "" || len(attachments) > 0 || len(snippets) > 0)
 					}
 					focused := field.Focused()
 					nc.composerFocused[convID] = focused
 					if focused {
 						cmp.Border(1, st.Hair3)
+						// Clipboard image paste (⌘V) -> save to chatattach cache & attach as chip
+						if state.Features.Attach && c.Shortcut(ui.Cmd, ui.KeyV) {
+							if img := mygo.Clipboard.ReadImage(); len(img) > 0 {
+								dir := s.userDataDir
+								s.dispatch(func() {
+									cache, err := chatattach.Dir(dir)
+									if err != nil {
+										return
+									}
+									saved, err := chatattach.Save(cache, img, "image/png", "clipboard.png", time.Now())
+									if err == nil && saved != "" {
+										s.applyOnWindow(func() { nc.addAttachment(convID, saved) })
+									}
+								})
+							}
+						}
+						// Draft stash (Ctrl+S)
+						if draft != "" && c.Shortcut(ui.Ctrl, ui.KeyS) {
+							nc.stashDraft(convID)
+							draft = ""
+						}
 					}
 					if compactOverlay {
 						s.tuiComposer.focused = focused

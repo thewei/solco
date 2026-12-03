@@ -20,6 +20,12 @@ import (
 	"github.com/thewei/solco/internal/chatsession"
 )
 
+type nativePastedSnippet struct {
+	ID    int
+	Text  string
+	Lines int
+}
+
 type nativeChatState struct {
 	list          ui.ListState
 	lastConvID    string
@@ -61,6 +67,10 @@ type nativeChatState struct {
 	promptHistory     map[string][]string
 	historyCursor     map[string]int
 	historySavedDraft map[string]string
+	pastedSnippets    map[string][]nativePastedSnippet
+	nextPasteSeq      int
+	expandedPasteID   int
+	stashedDraft      map[string]string
 
 	tasksOpen bool
 	queueOpen bool
@@ -117,6 +127,104 @@ func (nc *nativeChatState) ensureMaps() {
 	if nc.historySavedDraft == nil {
 		nc.historySavedDraft = map[string]string{}
 	}
+	if nc.pastedSnippets == nil {
+		nc.pastedSnippets = map[string][]nativePastedSnippet{}
+	}
+	if nc.stashedDraft == nil {
+		nc.stashedDraft = map[string]string{}
+	}
+}
+
+func (nc *nativeChatState) addPastedSnippet(convID, text string) {
+	nc.ensureMaps()
+	nc.nextPasteSeq++
+	lines := strings.Count(text, "\n") + 1
+	nc.pastedSnippets[convID] = append(nc.pastedSnippets[convID], nativePastedSnippet{
+		ID:    nc.nextPasteSeq,
+		Text:  text,
+		Lines: lines,
+	})
+}
+
+func (nc *nativeChatState) removePastedSnippet(convID string, id int) {
+	nc.ensureMaps()
+	cur := nc.pastedSnippets[convID]
+	out := cur[:0]
+	for _, s := range cur {
+		if s.ID != id {
+			out = append(out, s)
+		}
+	}
+	if len(out) == 0 {
+		delete(nc.pastedSnippets, convID)
+		return
+	}
+	nc.pastedSnippets[convID] = out
+}
+
+func (nc *nativeChatState) stashDraft(convID string) bool {
+	nc.ensureMaps()
+	cur := strings.TrimSpace(nc.drafts[convID])
+	if cur == "" {
+		return false
+	}
+	nc.stashedDraft[convID] = nc.drafts[convID]
+	delete(nc.drafts, convID)
+	return true
+}
+
+func (nc *nativeChatState) restoreStashedDraft(convID string) bool {
+	nc.ensureMaps()
+	stashed, ok := nc.stashedDraft[convID]
+	if !ok || strings.TrimSpace(stashed) == "" {
+		return false
+	}
+	nc.drafts[convID] = stashed
+	delete(nc.stashedDraft, convID)
+	return true
+}
+
+const (
+	longPasteMinLines = 15
+	longPasteMinBytes = 1200
+)
+
+// extractLongPaste detects a large single-frame paste into the composer and
+// extracts the pasted chunk so it can be folded into a compact chip instead of
+// flooding the textarea (1:1 with Claude Code's [Pasted text #N +M lines]).
+func extractLongPaste(prev, next string) (remaining, pasted string, ok bool) {
+	delta := len(next) - len(prev)
+	if delta < 200 {
+		return next, "", false
+	}
+	// Find longest common prefix & suffix (UTF-8 safe via byte scan + rune clamp).
+	p := 0
+	for p < len(prev) && p < len(next) && prev[p] == next[p] {
+		p++
+	}
+	for p > 0 && !utf8.RuneStart(prev[p]) {
+		p--
+	}
+	sPrev := len(prev)
+	sNext := len(next)
+	for sPrev > p && sNext > p && prev[sPrev-1] == next[sNext-1] {
+		sPrev--
+		sNext--
+	}
+	for sPrev < len(prev) && !utf8.RuneStart(prev[sPrev]) {
+		sPrev++
+		sNext++
+	}
+	if sNext <= p {
+		return next, "", false
+	}
+	inserted := next[p:sNext]
+	lines := strings.Count(inserted, "\n") + 1
+	if lines < longPasteMinLines && len(inserted) < longPasteMinBytes {
+		return next, "", false
+	}
+	rem := prev[:p] + prev[sPrev:]
+	return rem, inserted, true
 }
 
 func (nc *nativeChatState) draftFor(convID string) string {

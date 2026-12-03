@@ -167,3 +167,29 @@ func TestContextAndEffortHelpers(t *testing.T) {
 		t.Fatalf("currentEffortLabel = %q, want High", got)
 	}
 }
+
+func TestExtractLongPasteAndDraftStash(t *testing.T) {
+	var big string
+	for i := 0; i < 20; i++ {
+		big += "stack frame line\n"
+	}
+	rem, pasted, ok := extractLongPaste("Fix this: ", "Fix this: "+big)
+	if !ok || rem != "Fix this: " || pasted != big {
+		t.Fatalf("extractLongPaste = (%q, len=%d, %v)", rem, len(pasted), ok)
+	}
+	if _, _, shortOk := extractLongPaste("hi", "hi there"); shortOk {
+		t.Fatal("short edit must not trigger long paste fold")
+	}
+
+	var nc nativeChatState
+	nc.setDraft("c1", "work in progress")
+	if !nc.stashDraft("c1") {
+		t.Fatal("expected stashDraft to succeed")
+	}
+	if nc.draftFor("c1") != "" {
+		t.Fatalf("draft should be cleared after stash, got %q", nc.draftFor("c1"))
+	}
+	if !nc.restoreStashedDraft("c1") || nc.draftFor("c1") != "work in progress" {
+		t.Fatalf("restoreStashedDraft failed, draft=%q", nc.draftFor("c1"))
+	}
+}
