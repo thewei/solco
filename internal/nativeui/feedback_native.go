@@ -29,6 +29,9 @@ type nativeFeedbackState struct {
 	lastPoll  time.Time
 	errMsg    string
 	submitting bool
+	// detailOpen is the compact (single-column) layout's "showing a thread"
+	// flag: the list and the thread are separate screens there, like a phone.
+	detailOpen bool
 
 	// Per-ask, per-question draft answers: askID -> questionID -> Answer
 	drafts map[string]map[string]feedback.Answer
@@ -86,6 +89,7 @@ func (s *Shell) refreshNativeFeedback(force bool) {
 			nf.view = &v
 			if v.Focus != nil && v.Focus.Thread != "" {
 				nf.selected = v.Focus.Thread
+				nf.detailOpen = true // a notification lands on the thread itself
 			} else if nf.selected == "" && v.Selected != "" {
 				nf.selected = v.Selected
 			}
@@ -116,87 +120,150 @@ func (s *Shell) nativeFeedbackPage(c *ui.Context) {
 
 	cst := chatStyleFor(t.Dark)
 
-	ui.Row(c).Grow(1).FillWidth().MinWidth(0).MinHeight(0).Background(cst.Content).Children(func() {
-		// Left thread list column (320px, right hairline)
-		ui.Row(c).Width(320).FillHeight().Children(func() {
-			ui.Column(c).Grow(1).FillHeight().Background(cst.Content).Children(func() {
-				ui.Column(c).FillWidth().Shrink(0).Padding(12, 12, 8, 12).Gap(8).Children(func() {
-					q := nf.query
-					searchField(c.Key("fb-search"), &q).FillWidth().Placeholder("Search threads…")
-					if q != nf.query {
-						nf.query = q
-						s.refreshNativeFeedback(true)
-					}
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-						ui.Text(c, fmt.Sprintf("%d threads · %d waiting", len(view.Threads), view.Waiting)).
-							FontSize(11.5).TextColor(cst.Ink3).Grow(1)
-						if chatIconBtn(c.Key("fb-refresh"), cst, iconRefresh, 13, "Refresh", false) {
-							s.refreshNativeFeedback(true)
-						}
+	page := ui.Row(c).Grow(1).FillWidth().MinWidth(0).MinHeight(0).Background(cst.Content)
+	pageW := page.Bounds().W // last frame's width; 0 on the first reads as roomy
+	compact := feedbackCompact(pageW)
+	showList, showDetail := feedbackPanes(compact, nf.detailOpen && nf.selected != "")
+	page.Children(func() {
+		if showList {
+			s.feedbackThreadList(c, cst, view, feedbackListWidth(pageW, compact))
+		}
+		if showDetail {
+			// Right thread detail timeline
+			ui.Column(c).Grow(1).FillHeight().MinWidth(0).MinHeight(0).Children(func() {
+				if nf.errMsg != "" {
+					chatCenteredCol(c, chatColPadX, func() {
+						ui.Row(c).FillWidth().Padding(8, 12).Radius(8).Background(cst.DangerBg).Children(func() {
+							ui.Text(c, nf.errMsg).FontSize(12).TextColor(cst.Danger)
+						})
 					})
-				})
-
-				if len(view.Threads) == 0 {
-					emptyState(c, "No threads", "Questions from external Agents appear here.")
+				}
+				if view.Detail == nil {
+					emptyState(c, "Select a thread", "Choose a Feedback thread on the left to inspect or reply.")
 					return
 				}
+				s.renderNativeFeedbackThread(c, view, view.Detail, compact)
+			})
+		}
+	})
+}
 
-				ui.Scroll(c).Grow(1).FillWidth().Children(func() {
-					ui.Column(c).FillWidth().Padding(2, 8, 12, 8).Gap(2).Children(func() {
-						for _, th := range view.Threads {
-							thread := th
-							active := nf.selected == thread.ID
-							row := ui.Column(c.Key("fb-th:"+thread.ID)).FillWidth().Padding(8, 10).Gap(3).Radius(8)
-							if active {
-								row.Background(cst.Tint2)
-							} else if row.Hovered() {
-								row.Background(cst.Tint)
-							}
-							row.Children(func() {
-								ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-									ui.Text(c, thread.Title).FontSize(13).FontWeight(WeightMedium).TextColor(cst.Ink1).SingleLine().Grow(1)
-									if thread.Waiting > 0 {
-										ui.Row(c).Padding(1, 6).Radius(chatPillRadius).Background(cst.AccentSoft).Children(func() {
-											ui.Text(c, fmt.Sprintf("%d", thread.Waiting)).FontSize(11).FontWeight(WeightMedium).TextColor(cst.Accent).SingleLine()
-										})
-									}
-								})
-								meta := strings.TrimSpace(strings.Join(nonEmptyStrings([]string{thread.Project, thread.Client}), " · "))
-								if meta != "" {
-									ui.Text(c, meta).FontSize(11.5).TextColor(cst.Ink3).SingleLine()
+// feedbackSplitMin is the page width below which the thread list and the
+// thread are separate screens instead of two columns.
+const feedbackSplitMin float32 = 720
+
+func feedbackCompact(pageW float32) bool { return pageW > 0 && pageW < feedbackSplitMin }
+
+// feedbackPanes says which of the two panes are built: both when there is room;
+// in a compact page only the list, or only the thread once one is opened.
+func feedbackPanes(compact, detailOpen bool) (list, detail bool) {
+	if !compact {
+		return true, true
+	}
+	return !detailOpen, detailOpen
+}
+
+// feedbackListWidth is the list column's width: a third of the page, between
+// 248 and 340, and the whole page in the compact layout (grown by the caller).
+func feedbackListWidth(pageW float32, compact bool) float32 {
+	if compact {
+		return 0
+	}
+	if pageW <= 0 {
+		return 320
+	}
+	return min(max(pageW*0.34, 248), 340)
+}
+
+// feedbackThreadList is the left column: search, counts and the thread rows.
+// width 0 means "fill the page" (the compact layout).
+func (s *Shell) feedbackThreadList(c *ui.Context, cst chatStyle, view *FeedbackView, width float32) {
+	nf := &s.feedback.native
+	col := ui.Row(c).FillHeight().MinWidth(0)
+	if width > 0 {
+		col.Width(width).Shrink(0)
+	} else {
+		col.Grow(1)
+	}
+	col.Children(func() {
+		ui.Column(c).Grow(1).FillHeight().MinWidth(0).Background(cst.Content).Children(func() {
+			ui.Column(c).FillWidth().Shrink(0).Padding(12, 12, 8, 12).Gap(8).Children(func() {
+				q := nf.query
+				searchField(c.Key("fb-search"), &q).FillWidth().Placeholder("Search threads…")
+				if q != nf.query {
+					nf.query = q
+					s.refreshNativeFeedback(true)
+				}
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+					ui.Text(c, fmt.Sprintf("%d threads · %d waiting", len(view.Threads), view.Waiting)).
+						FontSize(11.5).TextColor(cst.Ink3).Grow(1)
+					if chatIconBtn(c.Key("fb-refresh"), cst, iconRefresh, 13, "Refresh", false) {
+						s.refreshNativeFeedback(true)
+					}
+				})
+			})
+
+			if len(view.Threads) == 0 {
+				emptyState(c, "No threads", "Questions from external Agents appear here.")
+				return
+			}
+
+			ui.Scroll(c).Grow(1).FillWidth().Children(func() {
+				ui.Column(c).FillWidth().Padding(2, 8, 12, 8).Gap(2).Children(func() {
+					for _, th := range view.Threads {
+						thread := th
+						active := nf.selected == thread.ID
+						row := ui.Column(c.Key("fb-th:"+thread.ID)).FillWidth().Padding(8, 10).Gap(3).Radius(8).Cursor(ui.CursorPointer)
+						if active {
+							row.Background(cst.Tint2)
+						} else if row.Hovered() {
+							row.Background(cst.Tint)
+						}
+						row.Transition(ui.ElementTransition{Colors: true, Duration: motionColor})
+						row.Children(func() {
+							ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+								if thread.Waiting > 0 {
+									ui.Box(c).Size(7, 7).Radius(3.5).Background(cst.Accent).Shrink(0)
+								}
+								weight := WeightMedium
+								if thread.Waiting > 0 {
+									weight = WeightSemibold
+								}
+								ui.Text(c, thread.Title).FontSize(13).FontWeight(weight).TextColor(cst.Ink1).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+								if thread.Waiting > 1 {
+									ui.Row(c).Padding(1, 6).Radius(chatPillRadius).Background(cst.AccentSoft).Shrink(0).Children(func() {
+										ui.Text(c, fmt.Sprintf("%d", thread.Waiting)).FontSize(11).FontWeight(WeightMedium).TextColor(cst.Accent).SingleLine()
+									})
+								}
+								if thread.LastAt > 0 {
+									ui.Text(c, agentAgo(time.UnixMilli(thread.LastAt), timeNow())).FontSize(11).TextColor(cst.Ink4).SingleLine().Shrink(0)
 								}
 							})
-							if row.Clicked() && nf.selected != thread.ID {
+							meta := strings.TrimSpace(strings.Join(nonEmptyStrings([]string{thread.Project, thread.Client}), " · "))
+							if meta != "" {
+								ui.Text(c, meta).FontSize(11.5).TextColor(cst.Ink3).SingleLine().Ellipsis("…")
+							}
+							if p := strings.TrimSpace(thread.Preview); p != "" {
+								ui.Text(c, p).FontSize(11.5).TextColor(cst.Ink4).SingleLine().Ellipsis("…")
+							}
+						})
+						if row.Clicked() {
+							nf.detailOpen = true
+							if nf.selected != thread.ID {
 								nf.selected = thread.ID
 								s.feedback.current = thread.ID
 								s.refreshNativeFeedback(true)
 							}
 						}
-					})
+					}
 				})
 			})
-			ui.Box(c).Width(1).FillHeight().Background(cst.Hair)
 		})
-
-		// Right thread detail timeline
-		ui.Column(c).Grow(1).FillHeight().MinWidth(0).MinHeight(0).Children(func() {
-			if nf.errMsg != "" {
-				chatCenteredCol(c, chatColPadX, func() {
-					ui.Row(c).FillWidth().Padding(8, 12).Radius(8).Background(cst.DangerBg).Children(func() {
-						ui.Text(c, nf.errMsg).FontSize(12).TextColor(cst.Danger)
-					})
-				})
-			}
-			if view.Detail == nil {
-				emptyState(c, "Select a thread", "Choose a Feedback thread on the left to inspect or reply.")
-				return
-			}
-			s.renderNativeFeedbackThread(c, view, view.Detail)
-		})
+		ui.Box(c).Width(1).FillHeight().Background(cst.Hair).Shrink(0)
 	})
 }
 
-func (s *Shell) renderNativeFeedbackThread(c *ui.Context, view *FeedbackView, detail *feedback.Thread) {
+func (s *Shell) renderNativeFeedbackThread(c *ui.Context, view *FeedbackView, detail *feedback.Thread, compact bool) {
 	t := c.Theme()
 	cst := chatStyleFor(t.Dark)
 	nf := &s.feedback.native
@@ -204,37 +271,33 @@ func (s *Shell) renderNativeFeedbackThread(c *ui.Context, view *FeedbackView, de
 
 	// Header with bottom hairline
 	ui.Column(c).FillWidth().Shrink(0).Background(cst.Content).Children(func() {
-		ui.Row(c).FillWidth().Padding(10, 20).AlignItems(ui.Center).Gap(10).Children(func() {
+		padX := float32(20)
+		if compact {
+			padX = 10
+		}
+		ui.Row(c).FillWidth().Padding(10, padX).AlignItems(ui.Center).Gap(10).Children(func() {
+			if compact {
+				// The thread is its own screen here: one step back to the list.
+				if chatIconBtn(c.Key("fb-back"), cst, iconChevronLeft, 15, "Back to threads", false) {
+					nf.detailOpen = false
+				}
+			}
 			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Text(c, detail.Title).FontSize(14).FontWeight(WeightMedium).TextColor(cst.Ink1).SingleLine()
+				ui.Text(c, detail.Title).FontSize(14).FontWeight(WeightMedium).TextColor(cst.Ink1).SingleLine().Ellipsis("…")
 				meta := strings.Join(nonEmptyStrings([]string{detail.Project, detail.Branch, detail.Client}), " · ")
 				if meta != "" {
-					ui.Text(c, meta).FontSize(11.5).TextColor(cst.Ink3).SingleLine()
+					ui.Text(c, meta).FontSize(11.5).TextColor(cst.Ink3).SingleLine().Ellipsis("…")
 				}
 			})
 			if view.CanOpenGit && detail.ProjectRoot != "" {
-				gitBtn := ui.Row(c.Key("fb-open-git:"+detail.ID)).Padding(5, 11).Radius(8).Border(1, cst.Hair2)
-				if gitBtn.Hovered() {
-					gitBtn.Background(cst.Tint)
-				}
-				gitBtn.Children(func() {
-					ui.Text(c, "Open in Solco Git").FontSize(12).TextColor(cst.Ink1).SingleLine()
-				})
-				if gitBtn.Clicked() {
+				if feedbackHeaderAction(c, cst, "fb-open-git:"+detail.ID, "Open in Solco Git", iconBranch, false, compact) {
 					bridge := NewFeedbackBridge(s)
 					id := detail.ID
 					s.dispatch(func() { _ = bridge.OpenProject(context.Background(), id, "git") })
 				}
 			}
 			if view.CanManage && detail.Waiting == 0 {
-				delBtn := ui.Row(c.Key("fb-del:"+detail.ID)).Padding(5, 11).Radius(8).Border(1, cst.Hair2)
-				if delBtn.Hovered() {
-					delBtn.Background(cst.DangerBg)
-				}
-				delBtn.Children(func() {
-					ui.Text(c, "Delete").FontSize(12).TextColor(cst.Danger).SingleLine()
-				})
-				if delBtn.Clicked() {
+				if feedbackHeaderAction(c, cst, "fb-del:"+detail.ID, "Delete", iconTrash, true, compact) {
 					bridge := NewFeedbackBridge(s)
 					id := detail.ID
 					s.dispatch(func() {
@@ -246,6 +309,7 @@ func (s *Shell) renderNativeFeedbackThread(c *ui.Context, view *FeedbackView, de
 							}
 							if nf.selected == id {
 								nf.selected = ""
+								nf.detailOpen = false
 							}
 							s.refreshNativeFeedback(true)
 						})
@@ -255,6 +319,18 @@ func (s *Shell) renderNativeFeedbackThread(c *ui.Context, view *FeedbackView, de
 		})
 		ui.Box(c).FillWidth().Height(1).Background(cst.Hair)
 	})
+
+	// ⌘↵ sends the first open ask once its required questions are answered.
+	if !nf.submitting && c.Shortcut(ui.Cmd, ui.KeyEnter) {
+		for _, ask := range detail.Asks {
+			if ask != nil && (ask.State == feedback.StatePending || ask.State == feedback.StateExpired) {
+				if feedbackAnswersReady(ask, nf) {
+					s.submitFeedbackAnswer(ask)
+				}
+				break
+			}
+		}
+	}
 
 	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
 		ui.Column(c).FillWidth().Padding(20, 0, 24, 0).Children(func() {
@@ -431,37 +507,65 @@ func (s *Shell) renderNativeFeedbackAsk(c *ui.Context, ask *feedback.Ask, mdOpts
 			if ask.State == feedback.StateExpired {
 				submitLabel = "Send late answer"
 			}
+			ready := feedbackAnswersReady(ask, nf)
 			subBg := cst.Ink1
-			if nf.submitting {
+			if nf.submitting || !ready {
 				subBg = cst.SendDisabledBg
 			}
 			subBtn := ui.Row(c.Key("fb-submit:"+ask.ID)).Padding(5, 14).Radius(8).Background(subBg)
+			if ready {
+				subBtn.Cursor(ui.CursorPointer)
+			} else {
+				tipped(c, subBtn, "Answer the required questions (*) first")
+			}
+			subBtn.Transition(ui.ElementTransition{Colors: true, Duration: motionColor})
 			subBtn.Children(func() {
 				ui.Text(c, submitLabel).FontSize(12.5).FontWeight(WeightMedium).TextColor(cst.Panel).SingleLine()
 			})
-			if !nf.submitting && subBtn.Clicked() {
-				payload := map[string]feedback.Answer{}
-				for _, q := range ask.Questions {
-					a := nf.answerFor(ask.ID, q.ID)
-					a.Custom = strings.TrimSpace(a.Custom)
-					payload[q.ID] = a
-				}
-				nf.submitting = true
-				bridge := NewFeedbackBridge(s)
-				id := ask.ID
-				s.dispatch(func() {
-					err := bridge.Answer(context.Background(), id, payload, nil, nil)
-					s.applyOnWindow(func() {
-						nf.submitting = false
-						if err != nil {
-							nf.errMsg = err.Error()
-							return
-						}
-						delete(nf.drafts, id)
-						s.refreshNativeFeedback(true)
-					})
-				})
+			if !nf.submitting && ready && subBtn.Clicked() {
+				s.submitFeedbackAnswer(ask)
 			}
+		})
+	})
+}
+
+// feedbackAnswersReady reports whether every required question of the ask has
+// an answer (a picked option or non-blank text): Submit stays dim until then.
+func feedbackAnswersReady(ask *feedback.Ask, nf *nativeFeedbackState) bool {
+	for _, q := range ask.Questions {
+		if !q.Required {
+			continue
+		}
+		ans := nf.answerFor(ask.ID, q.ID)
+		if len(ans.Selected) == 0 && strings.TrimSpace(ans.Custom) == "" {
+			return false
+		}
+	}
+	return true
+}
+
+// submitFeedbackAnswer sends the drafted answers of one ask to the broker.
+func (s *Shell) submitFeedbackAnswer(ask *feedback.Ask) {
+	nf := &s.feedback.native
+	payload := map[string]feedback.Answer{}
+	for _, q := range ask.Questions {
+		a := nf.answerFor(ask.ID, q.ID)
+		a.Custom = strings.TrimSpace(a.Custom)
+		payload[q.ID] = a
+	}
+	nf.submitting = true
+	bridge := NewFeedbackBridge(s)
+	id := ask.ID
+	s.dispatch(func() {
+		err := bridge.Answer(context.Background(), id, payload, nil, nil)
+		s.applyOnWindow(func() {
+			nf.submitting = false
+			if err != nil {
+				nf.errMsg = err.Error()
+				return
+			}
+			delete(nf.drafts, id)
+			s.refreshNativeFeedback(true)
 		})
 	})
 }
@@ -482,4 +586,39 @@ func toggleString(list []string, target string) []string {
 		}
 	}
 	return append(append([]string{}, list...), target)
+}
+
+// feedbackHeaderAction is one action in a thread's header: a labelled outline
+// button when there is room, an icon button (the label as its tooltip) in the
+// compact layout. It reports a click.
+func feedbackHeaderAction(c *ui.Context, cst chatStyle, key, label string, icon *ui.SVG, danger, compact bool) bool {
+	if compact {
+		btn := ui.Row(c.Key(key)).Width(30).Height(30).Radius(8).Center().Shrink(0).Border(1, cst.Hair2)
+		tipped(c, btn, label)
+		fg := cst.Ink2
+		if danger {
+			fg = cst.Danger
+		}
+		if btn.Hovered() {
+			btn.Background(cst.Tint)
+			if danger {
+				btn.Background(cst.DangerBg)
+			}
+		}
+		btn.Children(func() { ui.Icon(c, icon).Size(15, 15).TextColor(fg) })
+		return btn.Clicked()
+	}
+	btn := ui.Row(c.Key(key)).Padding(5, 11).Radius(8).Border(1, cst.Hair2).Shrink(0)
+	fg := cst.Ink1
+	if danger {
+		fg = cst.Danger
+	}
+	if btn.Hovered() {
+		btn.Background(cst.Tint)
+		if danger {
+			btn.Background(cst.DangerBg)
+		}
+	}
+	btn.Children(func() { ui.Text(c, label).FontSize(12).TextColor(fg).SingleLine() })
+	return btn.Clicked()
 }
