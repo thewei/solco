@@ -322,7 +322,7 @@ func (s *Shell) settingsGeneral(c *ui.Context) {
 					})
 				}
 			}),
-		)
+		).Transition(disclosureMotion) // opens in place, as every disclosure does
 	}
 }
 
@@ -475,7 +475,7 @@ func (s *Shell) settingsTerminal(c *ui.Context) {
 					})
 				}
 			}),
-		)
+		).Transition(disclosureMotion) // opens in place, as every disclosure does
 	}
 	ui.Text(c, "Changes apply to terminals opened afterwards.").
 		FontSize(Typography().Caption).TextColor(c.Theme().TextMuted).Padding(0, 0, 0, Spacing().XS)

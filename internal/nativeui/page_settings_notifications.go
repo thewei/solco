@@ -187,7 +187,7 @@ func (s *Shell) settingsNotifications(c *ui.Context) {
 					}
 				}
 			}),
-		)
+		).Transition(disclosureMotion) // opens in place, as every disclosure does
 	}
 }
 

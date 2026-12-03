@@ -225,7 +225,7 @@ func chatRunFold(c *ui.Context, st chatStyle, key, label, meta string, isErr boo
 		}
 
 		if *open {
-			ui.Row(c.Key(key+":body")).FillWidth().Padding(6, 0, 4, 6).Gap(14).Children(func() {
+			ui.Row(c.Key(key+":body")).FillWidth().Padding(6, 0, 4, 6).Gap(14).Transition(disclosureMotion).Children(func() {
 				ui.Box(c).Width(1).FillHeight().Background(st.Hair2)
 				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(body)
 			})

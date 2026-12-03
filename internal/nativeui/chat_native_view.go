@@ -414,7 +414,7 @@ func (s *Shell) renderNativeChatTurn(
 						}
 
 						if hasDetail && detailOpen {
-							ui.Column(c.Key("tdet:"+tKey)).FillWidth().Padding(2, 0, 6, 22).Gap(6).Children(func() {
+							ui.Column(c.Key("tdet:"+tKey)).FillWidth().Padding(2, 0, 6, 22).Gap(6).Transition(disclosureMotion).Children(func() {
 								if strings.TrimSpace(tool.Input) != "" {
 									ui.Column(c).FillWidth().Padding(8, 10).Radius(8).
 										Background(st.Tint).Border(1, st.Hair).Selectable().Children(func() {

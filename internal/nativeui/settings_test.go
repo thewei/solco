@@ -91,6 +91,7 @@ func TestSettingsGeneralPageUpdatesService(t *testing.T) {
 		t.Fatal(err)
 	}
 	tester.Frame()
+	tester.Advance(2 * disclosureMotion.Duration) // the group has finished growing in
 	if !tester.HasText("Restore window position") || !tester.HasText("Window opacity") {
 		t.Fatalf("Advanced disclosure did not reveal controls; texts=%q", tester.Texts())
 	}
@@ -133,6 +134,7 @@ func TestSettingsTerminalPageUpdatesService(t *testing.T) {
 		t.Fatal(err)
 	}
 	tester.Frame()
+	tester.Advance(2 * disclosureMotion.Duration) // the group has finished growing in
 	for _, want := range []string{"Line height", "Scrollback", "Use Option as Alt"} {
 		if !tester.HasText(want) {
 			t.Fatalf("terminal Advanced missing %q; texts=%q", want, tester.Texts())
