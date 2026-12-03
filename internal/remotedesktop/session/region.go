@@ -93,7 +93,9 @@ func (s *Session) setRegion(want *protocol.Region) {
 	s.region = next
 	fw, fh := protocol.Specs[s.cfg.Tier].WithFPS(s.fps).Size(s.regionBaseLocked())
 	s.regionKey = regionKeyOf(s.display.ID, s.win.info.ID, fw, fh) // the key setDisplayLocked derives
-	s.state.Region = s.regionCopyLocked()
+	if !move {
+		s.state.Region = s.regionCopyLocked()
+	} // a live move publishes the block once the new picture is on its way (moveRegionLive)
 	s.mu.Unlock()
 	if move && s.moveRegionLive(*next) {
 		s.sendState()
@@ -128,10 +130,17 @@ func (s *Session) moveRegionLive(r protocol.Region) bool {
 		s.log.Warn("remote desktop region move failed, restarting the capture", "error", err.Error())
 		return false
 	}
+	// The state reaches the phone on the control channel, ahead of the video: announced at once, the phone would place the
+	// old picture as if it were the new block for a few frames (a jump on every pan step). Give the first frames of the new
+	// block time to get there first.
+	time.Sleep(regionMoveSettle)
 	s.mu.Lock()
 	if s.region != nil && s.region.Equal(r) {
-		s.state.Region = s.regionCopyLocked() // a start that finished just before us wrote the block it began with
+		s.state.Region = s.regionCopyLocked() // also replaces what a start that finished just before us wrote
 	}
 	s.mu.Unlock()
 	return true
 }
+
+// regionMoveSettle is how long a live block move waits before telling the phone, so the video has caught up with the state.
+const regionMoveSettle = 80 * time.Millisecond
