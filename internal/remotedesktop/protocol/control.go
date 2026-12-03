@@ -25,6 +25,7 @@ const (
 	TypeClipboardGet  = "clipboard.get"
 	TypeDisplaySelect = "display.select"
 	TypeQualitySet    = "quality.set"
+	// (view.region is declared with the region maths in region.go)
 	TypeCursorSet     = "cursor.set"
 	TypePrivacySet    = "privacy.set"
 	TypeUnlockRequest = "unlock.request"
@@ -453,6 +454,12 @@ func Decode(data []byte) (any, error) {
 		target = &DisplaySelect{}
 	case TypeQualitySet:
 		target = &QualitySet{}
+	case TypeRegionSet:
+		var rs RegionSet
+		if err := json.Unmarshal(data, &rs); err != nil || (rs.Region != nil && !rs.Region.Valid()) {
+			return nil, Errf(CodeBadRequest, "malformed %s", env.Type)
+		}
+		return &rs, nil
 	case TypeCursorSet:
 		target = &CursorSet{}
 	case TypePrivacySet:

@@ -21,7 +21,26 @@ func (b *Backend) StageSupported() bool {
 	return ok
 }
 
+// RegionSupported: the helper embedded with this app knows region capture; whether the one actually running does is
+// asked per session (capturer.RegionSupported), because a helper from an older build would ignore the block.
+func (b *Backend) RegionSupported() bool {
+	ok, _ := b.Available()
+	return ok
+}
+
+// RegionSupported: only a helper that announced `capture.region` crops; an older one would stretch the whole picture.
+func (c *capturer) RegionSupported() bool {
+	for _, name := range c.conn.Hello.Capabilities {
+		if name == helperipc.CapCaptureRegion {
+			return true
+		}
+	}
+	return false
+}
+
 var (
+	_ platform.RegionSupport   = (*Backend)(nil)
+	_ platform.RegionCapturer  = (*capturer)(nil)
 	_ platform.WindowSupport   = (*Backend)(nil)
 	_ platform.StageSupport    = (*Backend)(nil)
 	_ platform.Windows         = (*capturer)(nil)

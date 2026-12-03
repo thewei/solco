@@ -54,7 +54,7 @@ type SessionState struct {
 	DisplayID string        `json:"displayId"`
 	Displays  []DisplayInfo `json:"displays"`
 	Tier      Tier          `json:"tier"`
-	Width     int           `json:"width"` // encoded video size
+	Width     int           `json:"width"` // the full picture's encoded size (taps and the letterbox are laid out on it)
 	Height    int           `json:"height"`
 	FPS       int           `json:"fps"`
 	Hardware  bool          `json:"hardware"`
@@ -65,6 +65,9 @@ type SessionState struct {
 	// ask it to type (never sent to the phone).
 	Locked    bool `json:"locked,omitempty"`
 	CanUnlock bool `json:"canUnlock,omitempty"`
+	// Region is the block of the picture the video holds right now (absent = the whole picture), set once the capture
+	// that makes it is running. The frame is the block's pixels at its own aspect; Width/Height stay the full picture's.
+	Region *Region `json:"region,omitempty"`
 	// Target is what the video shows: "display" (absent = display), "window" or "none" (idle, nothing
 	// chosen yet or the window left). Window names the window while Target is "window".
 	Target string        `json:"target,omitempty"`

@@ -200,6 +200,9 @@ type InfoCapabilities struct {
 	// ScrollFling: the Mac runs the glide after a flick (`pointer.scroll` `ended` with vx / vy); a phone that does not
 	// see this keeps gliding by itself with momentum frames.
 	ScrollFling bool `json:"scrollFling,omitempty"`
+	// Region: the Mac answers `view.region` (zoomed in, it captures just the block the phone shows; see region.go). A
+	// phone that does not see this never sends it.
+	Region bool `json:"region,omitempty"`
 }
 
 // StageScale is the pixel density of the Stage: always 2× (Retina), whatever the Mac's own displays are.

@@ -60,6 +60,7 @@ const (
 	CapWindowStage    = "window.stage"
 	CapWindowMenu     = "window.menu"
 	CapClipboardMedia = "clipboard.media"
+	CapCaptureRegion  = "capture.region" // CaptureConfig.Region: capture a block of the display / window source (2026-12-03)
 )
 
 // Event names (helper → Go).

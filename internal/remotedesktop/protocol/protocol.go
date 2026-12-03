@@ -118,6 +118,9 @@ type CaptureConfig struct {
 	// HighProfile asks the encoder for H.264 High instead of Constrained Baseline. Set only when the phone's offer
 	// listed High and the answer carries it; absent = Baseline, which every helper and phone handles.
 	HighProfile bool `json:"highProfile,omitempty"`
+	// Region captures only this block of the display / window source (0…1) at Width×Height (2026-12-03). Absent = all of it.
+	// A helper that does not announce `capture.region` never gets one.
+	Region *Region `json:"region,omitempty"`
 }
 
 // CaptureStarted is the helper's answer to a successful start.

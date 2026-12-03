@@ -211,6 +211,19 @@ type JournalRestorer interface {
 	RestoreJournal(ctx context.Context) error
 }
 
+// RegionSupport is the optional capability of a Backend to say, without opening a helper, that its capturers are
+// RegionCapturers (zoomed-in region capture, 2026-12-03).
+type RegionSupport interface {
+	RegionSupported() bool
+}
+
+// RegionCapturer is the optional capability of a Capturer to capture just a block of the display (or of the window's
+// source rectangle) when CaptureConfig.Region is set. RegionSupported is per helper: an older helper that does not
+// announce it would ignore the block and stretch the whole picture into the smaller frame, so the session asks first.
+type RegionCapturer interface {
+	RegionSupported() bool
+}
+
 // WindowSupport is the optional capability of a Backend to say, without opening a helper, that its
 // Capturers implement Windows.
 type WindowSupport interface {

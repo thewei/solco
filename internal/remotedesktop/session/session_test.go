@@ -94,7 +94,10 @@ type fakeCap struct {
 	tunes    []int
 	closed   bool
 	startErr error
+	regionOK bool // announces `capture.region` (read without the lock: set before the session asks)
 }
+
+func (c *fakeCap) RegionSupported() bool { return c.regionOK }
 
 func newFakeCap() *fakeCap {
 	return &fakeCap{

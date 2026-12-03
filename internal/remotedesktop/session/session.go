@@ -171,17 +171,19 @@ type Session struct {
 
 	captureSeq  atomic.Uint32
 	activeCap   atomic.Uint32
-	capMu       sync.Mutex  // serialises capture (re)starts
-	win         windowMode  // window mode (guarded by mu); zero while a display is shown
-	menuReading string      // the window whose menu bar is being read (guarded by mu): one read per window at a time
-	restarts    []time.Time // recent unplanned capture restarts (guarded by mu)
-	hideCursor  bool        // the phone asked for the Mac's pointer to stay out of the video
-	unlocking   atomic.Bool // an unlock attempt is typing
-	fps         int         // 0 = the tier's own 30; 60 = the smooth mode the phone chose (guarded by mu)
-	tunedKbps   int         // the encoder's current target, as last set (guarded by mu)
-	direct      bool        // the link was a direct local pair when last asked (guarded by mu)
-	directAt    time.Time   // when it was last asked (guarded by mu)
-	lastTune    time.Time   // when the link estimate last retargeted the encoder (guarded by mu)
+	capMu       sync.Mutex       // serialises capture (re)starts
+	win         windowMode       // window mode (guarded by mu); zero while a display is shown
+	menuReading string           // the window whose menu bar is being read (guarded by mu): one read per window at a time
+	restarts    []time.Time      // recent unplanned capture restarts (guarded by mu)
+	hideCursor  bool             // the phone asked for the Mac's pointer to stay out of the video
+	region      *protocol.Region // the block of the picture being captured; nil = all of it (guarded by mu)
+	regionKey   string           // the geometry the block was asked for (guarded by mu); another one drops it
+	unlocking   atomic.Bool      // an unlock attempt is typing
+	fps         int              // 0 = the tier's own 30; 60 = the smooth mode the phone chose (guarded by mu)
+	tunedKbps   int              // the encoder's current target, as last set (guarded by mu)
+	direct      bool             // the link was a direct local pair when last asked (guarded by mu)
+	directAt    time.Time        // when it was last asked (guarded by mu)
+	lastTune    time.Time        // when the link estimate last retargeted the encoder (guarded by mu)
 
 	framesSent, framesDropped, keyframesSent, keyRequests atomic.Uint64
 	lastPTS                                               time.Duration
@@ -312,8 +314,11 @@ func (s *Session) setDisplayLocked(d protocol.DisplayInfo, all []protocol.Displa
 		w, h = spec.Size(s.win.asDisplay())
 	}
 	s.display = d
+	if s.region != nil && s.regionKey != regionKeyOf(d.ID, s.win.info.ID, w, h) {
+		s.region = nil // another display, window, window size or tier: the block names pixels that are gone
+	}
 	s.state = protocol.SessionState{
-		Mode: s.cfg.Mode, DisplayID: d.ID, Displays: all, Tier: s.cfg.Tier,
+		Mode: s.cfg.Mode, DisplayID: d.ID, Displays: all, Tier: s.cfg.Tier, Region: s.regionCopyLocked(),
 		Width: w, Height: h, FPS: spec.FPS, Hardware: s.state.Hardware, Cursor: !s.hideCursor,
 		Blackout: s.state.Blackout, Locked: s.state.Locked, CanUnlock: s.state.CanUnlock,
 		Target: s.state.Target, Window: s.state.Window, Fitted: s.state.Fitted, Clamped: s.state.Clamped,
@@ -330,10 +335,12 @@ func (s *Session) setDisplayLocked(d protocol.DisplayInfo, all []protocol.Displa
 
 func (s *Session) captureConfigLocked() protocol.CaptureConfig {
 	spec := protocol.Specs[s.cfg.Tier].WithFPS(s.fps)
+	w, h := s.captureSizeLocked()
 	cfg := protocol.CaptureConfig{
 		CaptureID: s.captureSeq.Add(1), DisplayID: s.display.ID,
-		Width: s.state.Width, Height: s.state.Height, FPS: spec.FPS, BitrateKbps: spec.BitrateKbps,
+		Width: w, Height: h, FPS: spec.FPS, BitrateKbps: spec.BitrateKbps,
 		KeyframeIntervalSec: protocol.KeyframeIntervalSec, HideCursor: s.hideCursor, HighProfile: s.high,
+		Region: s.regionCopyLocked(),
 	}
 	if s.win.active() {
 		cfg.WindowID = s.win.info.ID
@@ -359,7 +366,11 @@ func (s *Session) startCapture(ctx context.Context) error {
 		return err
 	}
 	s.mu.Lock()
-	s.state.Width, s.state.Height, s.state.Hardware = started.Width, started.Height, started.HardwareEncoder
+	if cfg.Region == nil { // a block's frame is not the picture's size: the state keeps the whole picture's, which taps are laid out on
+		s.state.Width, s.state.Height = started.Width, started.Height
+	}
+	s.state.Hardware = started.HardwareEncoder
+	s.state.Region = cfg.Region // what is really being captured (another request may already be queued behind it)
 	if started.Window != nil && s.win.active() {
 		s.win.geom = *started.Window
 		if w := s.state.Window; w != nil {

@@ -1,0 +1,82 @@
+package session
+
+import (
+	"fmt"
+
+	"github.com/thewei/solco/internal/remotedesktop/platform"
+	"github.com/thewei/solco/internal/remotedesktop/protocol"
+)
+
+// Region capture (2026-12-03, see protocol/region.go): the phone, zoomed in, names the block of the picture it shows and
+// the capture restarts on just that block at the block's own pixel size. Everything the phone sends back (taps, drags)
+// is still in full-picture coordinates, so no input path knows about it. The block belongs to one geometry: any change
+// of display, window, window size or tier drops it, and the phone asks again from the new state.
+
+// regionKeyOf names the geometry a block was asked for; a different key means the block no longer means the same pixels.
+func regionKeyOf(displayID, windowID string, w, h int) string {
+	return fmt.Sprintf("%s|%s|%dx%d", displayID, windowID, w, h)
+}
+
+// regionBaseLocked is what the full picture is a picture of: the display, or the window's source rectangle.
+func (s *Session) regionBaseLocked() protocol.DisplayInfo {
+	if s.win.active() {
+		return s.win.asDisplay()
+	}
+	return s.display
+}
+
+// captureSizeLocked is the encoded frame size of the capture about to start: the whole picture's, or the block's.
+func (s *Session) captureSizeLocked() (w, h int) {
+	if s.region != nil {
+		spec := protocol.Specs[s.cfg.Tier].WithFPS(s.fps)
+		if rw, rh := spec.RegionSize(s.regionBaseLocked(), *s.region); rw > 0 && rh > 0 {
+			return rw, rh
+		}
+	}
+	return s.state.Width, s.state.Height
+}
+
+// regionCopyLocked is the block as a value the state message can own (the state is marshalled outside the lock).
+func (s *Session) regionCopyLocked() *protocol.Region {
+	if s.region == nil {
+		return nil
+	}
+	r := *s.region
+	return &r
+}
+
+// setRegion is `view.region`. A nil block, or one that covers everything, means the whole picture.
+func (s *Session) setRegion(want *protocol.Region) {
+	rc, ok := s.cap.(platform.RegionCapturer)
+	if !ok || !rc.RegionSupported() {
+		return // the phone only asks a Mac that advertised it; an older helper would stretch the picture instead of cropping
+	}
+	var next *protocol.Region
+	if want != nil {
+		if r, real := want.Normalize(); real {
+			next = &r
+		}
+	}
+	s.mu.Lock()
+	if s.closed || s.state.Target == protocol.TargetNone || s.state.Locked {
+		s.mu.Unlock()
+		return
+	}
+	if next != nil {
+		if w, h := protocol.Specs[s.cfg.Tier].WithFPS(s.fps).RegionSize(s.regionBaseLocked(), *next); w == 0 || h == 0 {
+			s.mu.Unlock()
+			return
+		}
+	}
+	same := (next == nil && s.region == nil) || (next != nil && s.region != nil && next.Equal(*s.region))
+	if same {
+		s.mu.Unlock()
+		return
+	}
+	s.region = next
+	fw, fh := protocol.Specs[s.cfg.Tier].WithFPS(s.fps).Size(s.regionBaseLocked())
+	s.regionKey = regionKeyOf(s.display.ID, s.win.info.ID, fw, fh) // the key setDisplayLocked derives
+	s.state.Region = s.regionCopyLocked()
+	s.mu.Unlock()
+	s.restartAndAnnounce()
+}
