@@ -382,7 +382,7 @@ func TestHostsMachineRowsSitOutsideTheGroups(t *testing.T) {
 
 // The sidebar lists answer the arrows, Home/End, Enter and Space — no letter
 // keys, so there is no mode to enter and nothing to learn. A single-letter key
-// is only ever part of a Cmd/Super/Alt chord (shortcuts.go is the registry of
+// is only ever part of a Cmd/Super/Alt/Ctrl chord (shortcuts.go is the registry of
 // those). The Diff view's window-level j/k hunk walk, the one exception while
 // the Git page stood, went with it (2026-11-08): the right panel sits beside
 // a Terminal, and a bare letter bound at the window would eat what the user
@@ -390,7 +390,7 @@ func TestHostsMachineRowsSitOutsideTheGroups(t *testing.T) {
 // stale.
 func TestSidebarListsBindNoLetters(t *testing.T) {
 	letter := regexp.MustCompile(`ui\.Key[A-Z]\b`)
-	chord := regexp.MustCompile(`ui\.(?:Cmd|Super|Alt)\b`)
+	chord := regexp.MustCompile(`ui\.(?:Cmd|Super|Alt|Ctrl)\b`)
 	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)

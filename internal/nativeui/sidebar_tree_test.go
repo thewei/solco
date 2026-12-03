@@ -507,7 +507,8 @@ func TestOneDisclosureChevron(t *testing.T) {
 	rotates := regexp.MustCompile(`Animate\("rot"`)
 	swaps := regexp.MustCompile(`\biconChevron\b`)
 	allowedRotate := map[string]bool{"sidebar_tree.go": true, "gd_surface.go": true}
-	allowedSwap := map[string]bool{"icons_gen.go": true, "components.go": true, "breadcrumb_switcher.go": true}
+	// tabbar.go: the Tab strip's scroll-right button pairs with iconChevronLeft; it folds nothing.
+	allowedSwap := map[string]bool{"icons_gen.go": true, "components.go": true, "breadcrumb_switcher.go": true, "tabbar.go": true}
 	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)

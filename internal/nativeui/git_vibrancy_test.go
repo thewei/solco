@@ -2,6 +2,7 @@ package nativeui
 
 import (
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -14,6 +15,8 @@ import (
  * [POS]: 用户报告（2026-11-03）"每点一个 Commit，整块侧栏闪白"：changes_panel 在列表外 SetTheme(real) 把窗口根背景重置成不透明的主题底色，评审区一出现侧栏就失去 vibrancy
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
+
+var themeSetter = regexp.MustCompile(`\bc\.SetTheme\(`)
 
 func sidebarTransparentPixels(tester *ui.Tester) int {
 	img := tester.Image()
@@ -45,7 +48,8 @@ func TestSetThemeIsOnlyCalledWhereTheRootIsRestored(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(string(data), ".SetTheme(") {
+		// c.SetTheme is the ui.Context's; a terminal widget's own SetTheme (terminal.go) is another method.
+		if themeSetter.Match(data) {
 			t.Errorf("%s calls SetTheme: it resets the window root's background and kills the sidebar vibrancy; build the control with its own colours instead", name)
 		}
 	}

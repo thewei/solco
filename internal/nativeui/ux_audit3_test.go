@@ -8,6 +8,7 @@ package nativeui
 import (
 	"os"
 	"regexp"
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -55,8 +56,8 @@ func TestMatchSettings(t *testing.T) {
 		t.Fatalf("endpoint hits = %+v, want the Voice row first and the Git generator's row second", hits)
 	}
 	// A group name finds its rows; a page name finds the page and its rows.
-	if hits := matchSettings(entries, "behavior"); len(hits) != 3 {
-		t.Fatalf("behavior hits = %d, want the 3 Terminal Behavior rows", len(hits))
+	if hits := matchSettings(entries, "behavior"); len(hits) != 9 {
+		t.Fatalf("behavior hits = %d, want the 9 Terminal Behavior rows", len(hits))
 	}
 	if hits := matchSettings(entries, "quota"); len(hits) < 2 {
 		t.Fatalf("quota hits = %+v, want the page and its providers", hits)
@@ -90,7 +91,7 @@ func TestSettingsSearchOpensTheHitsPage(t *testing.T) {
 	if !tester.HasText("Endpoint") || !tester.HasText("Voice") {
 		t.Fatalf("search hit missing; texts=%q", tester.Texts())
 	}
-	if tester.HasText("Terminal") {
+	if slices.Contains(tester.Texts(), "Terminal") { // exactly the page's name, not a row that mentions a terminal
 		t.Fatalf("the page list stayed under an active search; texts=%q", tester.Texts())
 	}
 	if err := tester.Click("Endpoint"); err != nil {

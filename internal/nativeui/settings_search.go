@@ -28,6 +28,7 @@ var settingsLabels = map[string][][2]string{
 	"/settings/general": {
 		{"Appearance", "Theme"}, {"Appearance", "Sidebar density"},
 		{"Window", "Show Tabs in Sidebar"},
+		{"System & CLI", "Command-line tool (solco)"}, {"System & CLI", "Default Terminal for scripts"},
 		{"Advanced", "Increase contrast"}, {"Advanced", "Serif chat text"},
 		{"Advanced", "Chat outline (TOC)"}, {"Advanced", "TOC"},
 		{"Advanced", "Window opacity"}, {"Advanced", "Restore window position"},
@@ -36,6 +37,8 @@ var settingsLabels = map[string][][2]string{
 		{"Font", "Font family"}, {"Font", "Font size"},
 		{"Appearance", "Transparent background"}, {"Appearance", "Theme"},
 		{"Behavior", "Line height"}, {"Behavior", "Scrollback (MB)"}, {"Behavior", "Use Option as Alt"},
+		{"Behavior", "Copy on select"}, {"Behavior", "Cursor style"}, {"Behavior", "Blinking cursor"},
+		{"Behavior", "Clipboard read (OSC 52)"}, {"Behavior", "Right-click action"}, {"Behavior", "Scroll speed"},
 	},
 	"/settings/voice": {
 		{"Transcription", "Source"}, {"Transcription", "Account"}, {"Transcription", "What is sent"}, {"Transcription", "Endpoint"}, {"Transcription", "API key"}, {"Transcription", "Model"},
