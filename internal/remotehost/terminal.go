@@ -63,7 +63,9 @@ type clientMessage struct {
 	Cols int      `json:"cols"`
 	Rows int      `json:"rows"`
 	// Lines is a takeover scroll step: > 0 shows older output, < 0 newer.
-	Lines int `json:"lines"`
+	// Bottom requests an immediate jump back to the live bottom (snapToLive).
+	Lines  int  `json:"lines"`
+	Bottom bool `json:"bottom,omitempty"`
 	// Col/Row are a takeover tap's or mouse event's 0-based cell (nil = absent); Action is the mouse event's
 	// phase: down | drag | up.
 	Col    *int   `json:"col"`
@@ -341,10 +343,17 @@ func (s *Server) readClient(ctx context.Context, cancel context.CancelFunc, conn
 			}
 			resize <- g
 		case "scroll":
-			if scroll != nil && msg.Lines != 0 {
-				select {
-				case scroll <- msg.Lines:
-				default: // a burst the writer has not drained yet: dropping a step beats blocking the reader
+			if scroll != nil {
+				if msg.Bottom {
+					select {
+					case scroll <- snapToLive:
+					default:
+					}
+				} else if msg.Lines != 0 {
+					select {
+					case scroll <- msg.Lines:
+					default: // a burst the writer has not drained yet: dropping a step beats blocking the reader
+					}
 				}
 			}
 		case "tap", "mouse":

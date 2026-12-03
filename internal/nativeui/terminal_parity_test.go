@@ -229,6 +229,16 @@ func TestTerminalOptionsFromSettingsCursorAndCopyOnSelect(t *testing.T) {
 	if optsDeny.ClipboardRead != terminal.ClipboardDeny {
 		t.Fatalf("deny ClipboardRead = %v, want ClipboardDeny", optsDeny.ClipboardRead)
 	}
+	optsRC := terminalOptionsFromSettings(settings.TerminalSettings{
+		RightClickAction: "copy_or_paste",
+		ScrollMultiplier: 2.0,
+	})
+	if optsRC.RightClick != terminal.RightClickCopyOrPaste {
+		t.Fatalf("RightClick = %v, want RightClickCopyOrPaste", optsRC.RightClick)
+	}
+	if optsRC.ScrollMultiplier.Precision != 2.0 || optsRC.ScrollMultiplier.Discrete != 6.0 {
+		t.Fatalf("ScrollMultiplier = %+v, want Precision=2 Discrete=6", optsRC.ScrollMultiplier)
+	}
 }
 
 func TestNativeTerminalFindStatusAndClose(t *testing.T) {

@@ -447,6 +447,34 @@ func (s *Shell) settingsTerminal(c *ui.Context) {
 					}
 				}
 			}),
+			row("Right-click action", "", func() {
+				cur := 0
+				switch s.settings.Terminal.EffectiveRightClickAction() {
+				case "copy_or_paste":
+					cur = 1
+				case "paste":
+					cur = 2
+				}
+				if segmentedControl(c, &cur, "Menu", "Copy or Paste", "Paste").Label("Right-click action").Changed() {
+					vals := []string{"menu", "copy_or_paste", "paste"}
+					if cur >= 0 && cur < len(vals) {
+						chosen := vals[cur]
+						s.applySettings(func(v *settings.Settings) error {
+							v.Terminal.RightClickAction = chosen
+							return nil
+						})
+					}
+				}
+			}),
+			row("Scroll speed", "Multiplier for mouse wheel and trackpad scrolling.", func() {
+				mult := s.settings.Terminal.EffectiveScrollMultiplier()
+				if ui.NumberInput(c, &mult, 0.5, 3.0, 0.25).Label("Scroll speed").Changed() {
+					s.applySettings(func(v *settings.Settings) error {
+						v.Terminal.ScrollMultiplier = mult
+						return nil
+					})
+				}
+			}),
 		)
 	}
 	ui.Text(c, "Changes apply to terminals opened afterwards.").

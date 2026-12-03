@@ -357,6 +357,13 @@ type TerminalSettings struct {
 	// programs ("ask" default, "allow", or "deny"), matching Ghostty's
 	// clipboard-read setting.
 	ClipboardRead string `json:"clipboard_read,omitempty"`
+	// RightClickAction controls secondary-click behavior on the terminal
+	// ("menu" default, "copy_or_paste", or "paste"), matching Ghostty's
+	// right-click-action setting.
+	RightClickAction string `json:"right_click_action,omitempty"`
+	// ScrollMultiplier scales wheel and touchpad scrolling speed (0 = 1.0x
+	// default, clamped to [0.5, 3.0]).
+	ScrollMultiplier float64 `json:"scroll_multiplier,omitempty"`
 }
 
 // EffectiveClipboardRead returns the normalized clipboard-read policy
@@ -370,6 +377,34 @@ func (t TerminalSettings) EffectiveClipboardRead() string {
 	default:
 		return "ask"
 	}
+}
+
+// EffectiveRightClickAction returns the normalized right-click action
+// ("menu", "copy_or_paste", or "paste"). Empty defaults to "menu".
+func (t TerminalSettings) EffectiveRightClickAction() string {
+	switch strings.ToLower(strings.TrimSpace(t.RightClickAction)) {
+	case "copy_or_paste":
+		return "copy_or_paste"
+	case "paste":
+		return "paste"
+	default:
+		return "menu"
+	}
+}
+
+// EffectiveScrollMultiplier returns the normalized scroll speed multiplier
+// clamped to [0.5, 3.0], defaulting to 1.0 when unset or non-positive.
+func (t TerminalSettings) EffectiveScrollMultiplier() float64 {
+	if t.ScrollMultiplier <= 0 {
+		return 1.0
+	}
+	if t.ScrollMultiplier < 0.5 {
+		return 0.5
+	}
+	if t.ScrollMultiplier > 3.0 {
+		return 3.0
+	}
+	return t.ScrollMultiplier
 }
 
 // EffectiveCursorStyle returns the normalized cursor style ("block", "bar", or "underline").
