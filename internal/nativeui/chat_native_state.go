@@ -48,6 +48,7 @@ type nativeChatState struct {
 	fileQueryPending bool
 
 	modelMenuOpen     bool
+	modelSearchQuery  string
 	effortMenuOpen    bool
 	selectedEffort    map[string]string
 	menuPickIdx       int
@@ -55,6 +56,11 @@ type nativeChatState struct {
 	lastSugKey        string
 	sugDismissedDraft string
 	composerFocused   map[string]bool
+	composerBoxHeight float32
+
+	promptHistory     map[string][]string
+	historyCursor     map[string]int
+	historySavedDraft map[string]string
 
 	tasksOpen bool
 	queueOpen bool
@@ -101,6 +107,15 @@ func (nc *nativeChatState) ensureMaps() {
 	}
 	if nc.composerFocused == nil {
 		nc.composerFocused = map[string]bool{}
+	}
+	if nc.promptHistory == nil {
+		nc.promptHistory = map[string][]string{}
+	}
+	if nc.historyCursor == nil {
+		nc.historyCursor = map[string]int{}
+	}
+	if nc.historySavedDraft == nil {
+		nc.historySavedDraft = map[string]string{}
 	}
 }
 

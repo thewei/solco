@@ -716,52 +716,78 @@ func (s *Shell) paneCard(c *ui.Context, k *gorexColors, surface *terminalSurface
 	hovered := card.Hovered()
 	card.Children(func() {
 		s.paneCardHeader(c, k, surface, focused, hovered)
-		body := ui.Box(c).Grow(1).MinHeight(0).Padding(0, 5, 6, 5)
+		tuiOpen := surface.focused && !surface.takenOver && !surface.heldElsewhere && !surface.disconnected &&
+			s.paneAgent(surface.paneID) != nil && s.tuiComposerOpenFor(surface.paneID)
+		body := ui.Column(c).Grow(1).MinHeight(0).Padding(0, 5, 6, 5)
 		bodyBounds := body.Bounds()
 		body.Children(func() {
-			// Real-terminal semantics (F144, routing in attach_mouse.go):
-			// the view owns every pointer event — no overlay child. It
-			// reports clicks, wheel and drags back through the conn;
-			// Shift+drag selects locally (⌘C copies). Right click is a
-			// program event; the pane menu lives on the card header, the
-			// sidebar rows and the title-bar Actions menu.
-			view := terminal.View(c, surface.term).Fill()
-			if surface.dragSelect || herdr.ParseRef(s.activeInstance).Core {
-				view.ContextMenu(func(m *ui.Menu) {
-					s.terminalPaneMenu(c, m, surface)
-				})
+			tuiNativeH := float32(0)
+			if tuiOpen {
+				tuiNativeH = s.tuiComposerMinHeight(surface, bodyBounds.H)
 			}
-			if surface.focused && !s.terminalFind.open && !s.tuiComposerBlocksTerminalFocus(surface.paneID) {
-				view.AutoFocus()
+			termSlot := ui.Box(c.Key("term-slot:" + surface.paneID)).Grow(1).FillWidth().MinHeight(0).Clip()
+			slotH := termSlot.Bounds().H
+			termSlot.Children(func() {
+				// Real-terminal semantics (F144, routing in attach_mouse.go):
+				// the view owns every pointer event — no overlay child. It
+				// reports clicks, wheel and drags back through the conn;
+				// Shift+drag selects locally (⌘C copies). Right click is a
+				// program event; the pane menu lives on the card header, the
+				// sidebar rows and the title-bar Actions menu.
+				//
+				// When the TUI rich composer is open, size terminal.View to
+				// slotH + tuiNativeH inside the clipped slotH viewport: the
+				// Agent TUI's own bottom composer renders in the clipped-out
+				// bottom strip, while 100% of the Agent's main output (and
+				// scrollback bottom) stays flush above our docked Composer.
+				var view ui.Element
+				if tuiOpen && slotH > 0 && tuiNativeH > 0 {
+					view = terminal.View(c, surface.term).Absolute().Left(0).Right(0).Top(0).Height(slotH + tuiNativeH)
+				} else {
+					view = terminal.View(c, surface.term).Fill()
+				}
+				if surface.dragSelect || herdr.ParseRef(s.activeInstance).Core {
+					view.ContextMenu(func(m *ui.Menu) {
+						s.terminalPaneMenu(c, m, surface)
+					})
+				}
+				if surface.focused && !s.terminalFind.open && !s.tuiComposerBlocksTerminalFocus(surface.paneID) {
+					view.AutoFocus()
+				}
+				if view.Focused() {
+					if surface.paneID != s.selectedPaneID {
+						s.selectPane(surface.paneID)
+					}
+					if s.tuiComposer.focused {
+						s.tuiComposer.focused = false
+					}
+					s.markAgentReviewedForPane(surface.paneID)
+				}
+				s.takenOverBanner(c, surface)
+				if surface.scrollOffset > 0 && !surface.takenOver && !surface.disconnected {
+					t := c.Theme()
+					btn := ui.ButtonBase(c.Key("scroll-latest")).Absolute().Right(14).Bottom(12).
+						Padding(4, 10).Radius(999).Background(t.Surface).
+						Border(1, designTokens(t.Dark).BorderSubtle).FocusRing(false).Label("Jump to latest")
+					btn.Children(func() {
+						ui.Text(c, "↓ Latest").FontSize(Typography().Micro).FontWeight(WeightMedium).TextColor(t.Text).SingleLine()
+					})
+					if btn.Clicked() {
+						surface.scrollOffset = 0
+						s.dispatchPaneScroll(surface.paneID, 0)
+					}
+				}
+			})
+			if tuiOpen {
+				composerH := s.renderTUIComposerDocked(c, surface, tuiNativeH)
+				if composerH <= 0 {
+					composerH = s.tuiComposer.reportedHeight
+				}
+				if composerH <= 0 {
+					composerH = 68
+				}
+				s.renderNativeChatComposerPopovers(c, s.chatBridgeState(), true, composerH+4)
 			}
-			if view.Focused() {
-				if surface.paneID != s.selectedPaneID {
-					s.selectPane(surface.paneID)
-				}
-				if s.tuiComposer.focused {
-					s.tuiComposer.focused = false
-				}
-				s.markAgentReviewedForPane(surface.paneID)
-			}
-			s.takenOverBanner(c, surface)
-			if surface.scrollOffset > 0 && !surface.takenOver && !surface.disconnected {
-				t := c.Theme()
-				scrollBottom := float32(12)
-				if surface.focused && s.tuiComposerOpenFor(surface.paneID) {
-					scrollBottom = s.tuiComposerOverlayHeight(surface, bodyBounds.H) + 10
-				}
-				btn := ui.ButtonBase(c.Key("scroll-latest")).Absolute().Right(14).Bottom(scrollBottom).
-					Padding(4, 10).Radius(999).Background(t.Surface).
-					Border(1, designTokens(t.Dark).BorderSubtle).FocusRing(false).Label("Jump to latest")
-				btn.Children(func() {
-					ui.Text(c, "↓ Latest").FontSize(Typography().Micro).FontWeight(WeightMedium).TextColor(t.Text).SingleLine()
-				})
-				if btn.Clicked() {
-					surface.scrollOffset = 0
-					s.dispatchPaneScroll(surface.paneID, 0)
-				}
-			}
-			s.renderTUIComposerOverlay(c, surface, bodyBounds.H)
 		})
 		// Persistent animated drop-zone ghost overlay (140ms ease-out via
 		// host.Animate; automatically snaps when Reduce Motion is enabled).

@@ -42,6 +42,7 @@ func (s *Shell) nativeChatBody(c *ui.Context) {
 		nc.lastConvID = convID
 		nc.lastTurnCount = 0
 		nc.modelMenuOpen = false
+		nc.modelSearchQuery = ""
 		nc.effortMenuOpen = false
 		nc.contextCardOpen = false
 		nc.contextUsage = nil
@@ -62,6 +63,11 @@ func (s *Shell) nativeChatBody(c *ui.Context) {
 			if !state.ReadOnly {
 				s.renderNativeChatDock(c, state)
 				s.renderNativeChatComposer(c, state, false)
+				popBottom := nc.composerBoxHeight
+				if popBottom <= 0 {
+					popBottom = 96
+				}
+				s.renderNativeChatComposerPopovers(c, state, false, popBottom+4)
 			}
 		})
 

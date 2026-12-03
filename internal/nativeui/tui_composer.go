@@ -190,7 +190,7 @@ func defaultTUIComposerRows(provider history.AgentID) int {
 	switch provider {
 	case history.AgentClaudeCode:
 		return 5
-	case history.AgentCodex, history.AgentPi, history.AgentOMP:
+	case history.AgentCodex, history.AgentPi, history.AgentOMP, history.AgentAntigravity, history.AgentGemini:
 		return 4
 	default:
 		return 4
@@ -253,15 +253,20 @@ func detectTUIComposerRows(screen string, provider history.AgentID) int {
 		bottomIdx = len(rawLines) - 1
 	}
 
-	// Scan upward up to 9 rows from lastNonEmpty looking for horizontal borders
-	// that frame the bottom composer box.
-	scanStart := max(0, lastNonEmpty-9)
+	// Scan upward up to 7 rows from lastNonEmpty looking for the prompt glyph
+	// and the top horizontal border that frames the bottom composer box.
+	// Stop at the first border immediately above the prompt line so horizontal
+	// rules inside the Agent's main output are never swallowed.
+	scanStart := max(0, lastNonEmpty-7)
 	topBorderIdx := -1
 	promptIdx := -1
 	for i := lastNonEmpty; i >= scanStart; i-- {
 		trimmed := strings.TrimSpace(rawLines[i])
 		if isTUIBorderLine(trimmed) {
 			topBorderIdx = i
+			if promptIdx != -1 && i < promptIdx {
+				break
+			}
 		} else if promptIdx == -1 && hasTUIPromptGlyph(trimmed) {
 			promptIdx = i
 		}
@@ -364,10 +369,30 @@ func (s *Shell) tuiComposerOverlayHeight(surface *terminalSurface, bodyH float32
 	return h
 }
 
-// renderTUIComposerOverlay mounts the native MyGo composer overlay at the
-// bottom of the focused Agent pane card when toggled open (no transparent WebView).
-// The full-width opaque backdrop matches the terminal card surface so the
-// underlying Agent TUI's own bottom composer never peeks through on either side.
+// renderTUIComposerDocked mounts the native MyGo composer in normal layout flow
+// at the bottom of the Agent pane card (below the clipped terminal viewport),
+// spanning the full pane width with opaque card surface background.
+// Returns the composer's rendered DIP height so floating popovers anchor cleanly above it.
+func (s *Shell) renderTUIComposerDocked(c *ui.Context, surface *terminalSurface, tuiNativeH float32) float32 {
+	if s.tuiComposer.boundPaneID != surface.paneID {
+		s.syncTUIComposerBinding(surface.paneID)
+	}
+	state := s.chatBridgeState()
+	maskBg := paneCardFaceOf(c.Theme().Dark, surface.focused, false).paper
+	host := ui.Column(c.Key("tui-composer-host:" + surface.paneID)).
+		FillWidth().Shrink(0).
+		Background(maskBg)
+	host.Children(func() {
+		s.renderNativeChatComposerWithOverlay(c, state, true, tuiNativeH)
+	})
+	h := host.Bounds().H
+	if h > 0 {
+		s.tuiComposer.reportedHeight = h
+	}
+	return h
+}
+
+// renderTUIComposerOverlay is kept as a compatibility entry point for tests.
 func (s *Shell) renderTUIComposerOverlay(c *ui.Context, surface *terminalSurface, bodyH float32) {
 	if !surface.focused || surface.takenOver || surface.heldElsewhere || surface.disconnected {
 		return
@@ -375,23 +400,8 @@ func (s *Shell) renderTUIComposerOverlay(c *ui.Context, surface *terminalSurface
 	if s.paneAgent(surface.paneID) == nil || !s.tuiComposerOpenFor(surface.paneID) {
 		return
 	}
-	if s.tuiComposer.boundPaneID != surface.paneID {
-		s.syncTUIComposerBinding(surface.paneID)
-	}
-	state := s.chatBridgeState()
-	minMaskH := s.tuiComposerMinHeight(surface, bodyH)
-	maskBg := paneCardFaceOf(c.Theme().Dark, surface.focused, false).paper
-	host := ui.Column(c.Key("tui-composer-host:" + surface.paneID)).
-		Absolute().Left(0).Right(0).Bottom(0).
-		MinHeight(minMaskH).
-		Background(maskBg)
-	host.Children(func() {
-		ui.Spacer(c)
-		s.renderNativeChatComposerWithOverlay(c, state, true, minMaskH)
-	})
-	if h := host.Bounds().H; h > 0 {
-		s.tuiComposer.reportedHeight = h
-	}
+	tuiNativeH := s.tuiComposerMinHeight(surface, bodyH)
+	s.renderTUIComposerDocked(c, surface, tuiNativeH)
 }
 
 // renderTUIComposerHeaderButton renders the TUI rich composer toggle icon

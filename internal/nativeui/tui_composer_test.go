@@ -63,6 +63,21 @@ func TestDetectTUIComposerRows(t *testing.T) {
 	if got := detectTUIComposerRows("plain output without borders", history.AgentCodex); got != 4 {
 		t.Fatalf("plain codex fallback = %d, want 4", got)
 	}
+
+	// agy CLI with a Markdown horizontal rule in main output above the composer:
+	// detection must stop at the composer's own top border (4 rows) and never
+	// swallow the horizontal rule in main output.
+	agyScreen := "" +
+		"Summary section\n" +
+		"────────────────────────────────────────────────────────\n" +
+		"Final answer line right above composer.\n" +
+		"────────────────────────────────────────────────────────\n" +
+		"❯ Ask Antigravity…\n" +
+		"────────────────────────────────────────────────────────\n" +
+		"  READY · Gemini 3.8 Flash (Medium)"
+	if got := detectTUIComposerRows(agyScreen, history.AgentAntigravity); got != 4 {
+		t.Fatalf("agy screen rows = %d, want 4", got)
+	}
 }
 
 func TestTUIComposerToggleAndFocusLifecycle(t *testing.T) {
