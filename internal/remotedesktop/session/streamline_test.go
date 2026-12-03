@@ -45,3 +45,37 @@ func TestAStatsTickWithFramesLogsTheStreamLine(t *testing.T) {
 		t.Fatalf("an idle tick logged a stream line:\n%s", buf.String())
 	}
 }
+
+// A scroll that moves nothing is told apart from a pause: two scrolling ticks without a content frame report once, a frame
+// with content ends the stall, a tick without scrolling changes nothing.
+func TestAStallIsReportedOncePerStallAfterTwoScrollingTicksWithoutContent(t *testing.T) {
+	var c streamCounters
+	steps := []struct {
+		scrolled, content int
+		want              bool
+	}{
+		{20, 0, false}, {0, 0, false}, {20, 0, true}, {30, 0, false}, {30, 0, false}, // reported once
+		{30, 3, false}, {20, 0, false}, {20, 0, true}, // content ended it; a new stall reports again
+		{2, 0, false}, // a few events are a touch, not a scroll
+	}
+	for i, st := range steps {
+		if got := c.stallStep(st.scrolled, st.content); got != st.want {
+			t.Fatalf("step %d %+v: got %v", i, st, got)
+		}
+	}
+}
+
+func TestAStalledWindowThatMovedBehindOurBackGetsItsMappingBack(t *testing.T) {
+	f := newFitRig(t, protocol.ModeFullControl)
+	f.openFitted(t)
+	f.fc.mu2.Lock()
+	f.fc.windows[0].X, f.fc.windows[0].Y = 300, 40 // the app laid itself out somewhere else
+	f.fc.mu2.Unlock()
+	f.s.diagnoseStall(40)
+	f.s.mu.Lock()
+	src, first := f.s.win.geom.Source, f.s.win.geom.Windows[0]
+	f.s.mu.Unlock()
+	if src.X != 300 || src.Y != 40 || first.X != 300 {
+		t.Fatalf("the mapping stayed at %+v / %+v", src, first)
+	}
+}

@@ -490,3 +490,64 @@ func openFailReason(err error) string {
 	}
 	return "failed"
 }
+
+// diagnoseStall runs when the phone's finger has scrolled for two stats ticks and no frame carried changed content. In
+// window mode it asks the Mac where the window really is: a window that moved or resized behind our back (an app laying
+// itself out after a fit) leaves the pointer mapping on empty space, and nothing scrolls. A drift is adopted at once, the
+// way a geometry event would; either way the facts are logged — sizes and positions only, never a title.
+func (s *Session) diagnoseStall(scrolled int) {
+	s.mu.Lock()
+	active, id := s.win.active(), s.win.info.ID
+	fitted, stage, src := s.win.fitted, s.win.stage, s.win.geom.Source
+	s.mu.Unlock()
+	kv := []any{"scroll_events", scrolled, "window_mode", active, "fitted", fitted, "stage", stage}
+	if active {
+		kv = append(kv, "known_x", int(src.X), "known_y", int(src.Y), "known_w", int(src.Width), "known_h", int(src.Height))
+		if api, ok := s.windowsAPI(); ok {
+			ctx, cancel := context.WithTimeout(s.ctx, 3*time.Second)
+			list, err := api.ListWindows(ctx)
+			cancel()
+			found := false
+			for _, w := range list {
+				if w.ID != id {
+					continue
+				}
+				found = true
+				kv = append(kv, "real_x", int(w.X), "real_y", int(w.Y), "real_w", int(w.Width), "real_h", int(w.Height), "on_screen", w.OnScreen)
+				drift := absf(w.X-src.X) > 2 || absf(w.Y-src.Y) > 2 || absf(w.Width-src.Width) > 2 || absf(w.Height-src.Height) > 2
+				kv = append(kv, "drift", drift)
+				if drift {
+					s.adoptWindowFrame(id, w)
+				}
+			}
+			if err != nil || !found {
+				kv = append(kv, "window_found", found, "list_err", err != nil)
+			}
+		}
+	}
+	s.log.Warn("remote desktop picture stalled under scrolling", kv...)
+}
+
+func absf(v float64) float64 {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
+
+// adoptWindowFrame puts the pointer mapping on the window's real frame (the first rect of the geometry is the chosen window).
+func (s *Session) adoptWindowFrame(id string, w protocol.WindowInfo) {
+	frame := protocol.Rect{X: w.X, Y: w.Y, Width: w.Width, Height: w.Height}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.win.active() || s.win.info.ID != id {
+		return
+	}
+	s.win.geom.Source = frame
+	rects := append([]protocol.Rect{frame}, s.win.geom.Windows...) // the popups stay; the chosen window comes first
+	if len(s.win.geom.Windows) > 0 {
+		rects = append([]protocol.Rect{frame}, s.win.geom.Windows[1:]...)
+	}
+	s.win.geom.Windows = rects
+	s.haveLast = false
+}

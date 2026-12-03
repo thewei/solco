@@ -24,6 +24,7 @@ type streamWindow struct {
 	armed             time.Time
 	gotAny            bool
 	toFrame, toScroll []time.Duration
+	content           int // frames since the last take that carry changed content: not a keyframe, at least contentFrameBytes
 }
 
 // contentFrameBytes: a frame at least this big is scrolled content, not a still picture's repeat.
@@ -43,6 +44,9 @@ func (w *streamWindow) frame(now time.Time, size int, key bool) {
 		w.gaps = append(w.gaps, now.Sub(w.last))
 	}
 	w.last = now
+	if !key && size >= contentFrameBytes {
+		w.content++
+	}
 	if !w.armed.IsZero() {
 		if !w.gotAny && len(w.toFrame) < maxGaps {
 			w.toFrame, w.gotAny = append(w.toFrame, now.Sub(w.armed)), true
@@ -73,6 +77,15 @@ func (w *streamWindow) take() (gapStats, int, int) {
 	return st, max, key
 }
 
+// takeContent returns how many changed-content frames the window saw, and starts anew.
+func (w *streamWindow) takeContent() int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	n := w.content
+	w.content = 0
+	return n
+}
+
 // takeLatency returns the gesture-to-picture times of the window and starts anew.
 func (w *streamWindow) takeLatency() (toFrame, toScroll gapStats) {
 	w.mu.Lock()
@@ -95,6 +108,7 @@ type streamCounters struct {
 	lastScroll time.Time
 	scrollGaps []time.Duration // arrival gaps of finger scroll events since the last line
 	beganAt    time.Time       // a gesture's `began`, until its first `changed` arrives
+	stalled    int             // consecutive scrolling ticks without content (-1: this stall was already reported)
 	slops      []time.Duration // began → first changed: what the finger spent moving before the phone started the scroll
 }
 
@@ -146,4 +160,24 @@ func (c *streamCounters) takeScrollGaps() gapStats {
 	st := summarize(c.scrollGaps)
 	c.scrollGaps = nil
 	return st
+}
+
+// stallStep counts stats ticks in which the finger scrolled but no frame carried changed content (2026-12-03, a real
+// phone: 75 s of scrolling on a picture that did not move; the capture delivered 0 frames a second while the link was
+// healthy). A tick without scrolling leaves the count alone — the person paused. It reports true once per stall, at the
+// second such tick; a frame with content ends the stall.
+func (c *streamCounters) stallStep(scrolled, content int) (diagnose bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	switch {
+	case content > 0:
+		c.stalled = 0
+	case scrolled >= 5 && c.stalled >= 0:
+		c.stalled++
+		if c.stalled == 2 {
+			c.stalled = -1 // reported: quiet until content comes back
+			return true
+		}
+	}
+	return false
 }

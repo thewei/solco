@@ -826,9 +826,13 @@ func (s *Session) sendStats() {
 		sg := s.sc.takeScrollGaps()
 		toFrame, toScroll := s.stream.takeLatency()
 		slop := s.sc.takeSlops()
+		scrolled := int(s.sc.scrollEvents.Swap(0))
+		if s.sc.stallStep(scrolled, s.stream.takeContent()) {
+			go s.diagnoseStall(scrolled)
+		}
 		s.log.Info("remote desktop stream", "fps", int(st.FPS+0.5), "kbps", st.BitrateKbps, "target_kbps", s.sc.targetKbps.Load(), "estimate_kbps", s.sc.estimateKbps.Load(),
 			"frame_gap_p50_ms", ms(gaps.P50), "frame_gap_p95_ms", ms(gaps.P95), "frame_gap_max_ms", ms(gaps.Max), "frame_max_kb", maxBytes/1024, "key_max_kb", keyBytes/1024,
-			"dropped", st.FramesDropped, "keyframes", st.KeyframesSent, "key_requests", st.KeyframeRequest, "scroll_events", s.sc.scrollEvents.Swap(0), "scroll_gap_p50_ms", ms(sg.P50), "scroll_gap_p95_ms", ms(sg.P95), "glide_frames", s.sc.glideFrames.Swap(0),
+			"dropped", st.FramesDropped, "keyframes", st.KeyframesSent, "key_requests", st.KeyframeRequest, "scroll_events", scrolled, "scroll_gap_p50_ms", ms(sg.P50), "scroll_gap_p95_ms", ms(sg.P95), "glide_frames", s.sc.glideFrames.Swap(0),
 			"scroll_gestures", toFrame.N, "scroll_slop_p50_ms", ms(slop.P50), "scroll_slop_max_ms", ms(slop.Max), "scroll_to_frame_p50_ms", ms(toFrame.P50), "scroll_to_frame_max_ms", ms(toFrame.Max), "scroll_to_content_p50_ms", ms(toScroll.P50), "scroll_to_content_max_ms", ms(toScroll.Max), "rtt_ms", st.RTTMillis, "path", st.PathType)
 	}
 }
