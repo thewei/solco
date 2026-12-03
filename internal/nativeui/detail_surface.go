@@ -110,12 +110,7 @@ func (s *Shell) detailReturnButton(c *ui.Context, k *gorexColors, size, glyph fl
 // same paper, edge and soft shadow (paneCardFace.dress), so switching between
 // Terminal and Detail changes what is in the card, not how the window looks.
 func (s *Shell) detailCardHost(c *ui.Context) {
-	t := c.Theme()
-	ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Padding(gorexGap).Children(func() {
-		card := ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Radius(gorexCardR).Clip().Label("Detail")
-		paneCardFaceOf(t.Dark, false, false).dress(card)
-		card.Children(func() { s.workspaceDetailSurface(c) })
-	})
+	paneCardHost(c, "Detail", false, func() { s.workspaceDetailSurface(c) })
 }
 
 // workspaceDetailSurface is the Detail card: the Terminal card's own form (the

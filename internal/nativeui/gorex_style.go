@@ -211,6 +211,22 @@ func gorexContentCard(c *ui.Context, k *gorexColors, build func()) {
 		Background(designTokens(c.Theme().Dark).Content).Children(build)
 }
 
+// paneCardHost seats ONE full-size card (Chat, Detail) on the cards' ground at
+// the exact spot a lone Terminal Pane card occupies: flush under the title bar,
+// gorexGap on the other three sides, the same paper / edge / soft shadow
+// (paneCardFace.dress). Switching Terminal <-> Chat <-> Detail then changes what
+// is inside the card and never the margins around it. selected adds the
+// focused card's neutral edge — Chat passes true because a lone Terminal card
+// is always the focused one.
+func paneCardHost(c *ui.Context, label string, selected bool, build func()) {
+	dark := c.Theme().Dark
+	ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Padding(0, gorexGap, gorexGap, gorexGap).Children(func() {
+		card := ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Radius(gorexCardR).Clip().Label(label)
+		paneCardFaceOf(dark, selected, false).dress(card)
+		card.Children(build)
+	})
+}
+
 // gorexToggleFace is the one set of state faces a button wears: pressed,
 // hovered and — for a toggle that is on — the quiet filled chip. Icon
 // buttons, the surface switch and text toggles all take it from here, so

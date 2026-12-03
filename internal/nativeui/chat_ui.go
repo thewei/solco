@@ -83,7 +83,7 @@ func (s *Shell) workspaceChatSurface(c *ui.Context) {
 		// unified header stays, the body is the launching/failed card, and
 		// no composer exists to type into.
 		k := gorexColorsOf(t.Dark)
-		ui.Column(c).Grow(1).MinWidth(0).Background(designTokens(t.Dark).Content).Children(func() {
+		ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
 			s.chatSurfaceHeader(c, k)
 			s.renderLaunchState(c)
 		})
@@ -94,7 +94,7 @@ func (s *Shell) workspaceChatSurface(c *ui.Context) {
 		s.rebindWorkspaceChat()
 	}
 
-	ui.Column(c).Grow(1).MinWidth(0).Background(designTokens(t.Dark).Content).Children(func() {
+	ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
 		// Unified card header (N19 #3/#8): the same anatomy as the terminal
 		// pane card — Agent mark, name, live status dot, and the single
 		// Terminal⇄Chat toggle. Double-click zooms (#6).

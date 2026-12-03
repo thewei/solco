@@ -191,15 +191,7 @@ func (s *Shell) renderNativeChatTimeline(c *ui.Context, state ChatBridgeState, c
 					})
 				})
 				if nc.scroll.MaxY > 80 && nc.scroll.Y < nc.scroll.MaxY-40 {
-					jumpBtn := ui.Row(c.Key("chat-scroll-latest")).Absolute().Right(18).Bottom(10).ZIndex(10).
-						Padding(4, 10).Radius(chatPillRadius).Background(st.Panel).Border(1, st.Hair2)
-					if jumpBtn.Hovered() {
-						jumpBtn.Background(st.Tint2)
-					}
-					jumpBtn.Children(func() {
-						ui.Text(c, "↓ Latest").FontSize(12).FontWeight(WeightMedium).TextColor(st.Ink1).SingleLine()
-					})
-					if jumpBtn.Clicked() {
+					if chatJumpLatestButton(c, st, "chat-scroll-latest").Clicked() {
 						nc.scroll.ScrollTo(0, math.MaxFloat32, ui.Smooth)
 					}
 				}
@@ -217,21 +209,35 @@ func (s *Shell) renderNativeChatTimeline(c *ui.Context, state ChatBridgeState, c
 					})
 				}).Fill().Padding(18, 0, 14, 0)
 				if !nc.list.AtEnd() {
-					jumpBtn := ui.Row(c.Key("chat-list-latest")).Absolute().Right(18).Bottom(10).ZIndex(10).
-						Padding(4, 10).Radius(chatPillRadius).Background(st.Panel).Border(1, st.Hair2)
-					if jumpBtn.Hovered() {
-						jumpBtn.Background(st.Tint2)
-					}
-					jumpBtn.Children(func() {
-						ui.Text(c, "↓ Latest").FontSize(12).FontWeight(WeightMedium).TextColor(st.Ink1).SingleLine()
-					})
-					if jumpBtn.Clicked() {
+					if chatJumpLatestButton(c, st, "chat-list-latest").Clicked() {
 						nc.list.ScrollToEnd()
 					}
 				}
 			})
 		}
 	})
+}
+
+// chatJumpLatestSize is the diameter of the round "jump to latest" button.
+const chatJumpLatestSize float32 = 30
+
+// chatJumpLatestButton is the floating round arrow that returns a scrolled-up
+// Chat to its newest message: icon only (the tooltip names it), pinned to the
+// bottom-right of the scroll area. One owner for both the plain-scroll and the
+// virtual-list paths.
+func chatJumpLatestButton(c *ui.Context, st chatStyle, key string) ui.Element {
+	btn := ui.Box(c.Key(key)).Absolute().Right(18).Bottom(10).ZIndex(10).
+		Size(chatJumpLatestSize, chatJumpLatestSize).Center().Radius(chatJumpLatestSize/2).
+		Background(st.Panel).Border(1, st.Hair2).
+		Cursor(ui.CursorPointer).Role(ui.RoleButton).Label("Scroll to latest")
+	if btn.Hovered() {
+		btn.Background(st.Tint2)
+	}
+	btn.Transition(ui.ElementTransition{Colors: true, Duration: motionColor})
+	btn.Children(func() {
+		ui.Icon(c, iconArrowDown).Size(15, 15).TextColor(st.Ink1)
+	})
+	return tipped(c, btn, "Scroll to latest")
 }
 
 func (s *Shell) copyNativeChatText(key, text string) {

@@ -122,4 +122,13 @@ func TestContentGroundFollowsTheCards(t *testing.T) {
 	if got := s.contentGround(false); got != want {
 		t.Fatalf("light Detail: ground = %+v, want %+v", got, want)
 	}
+	// Chat is a card on the same ground, so Terminal <-> Chat keeps the margins.
+	s.surface.resetToTerminal(s.workspaceContext())
+	s.surface.openChat(s.workspaceContext())
+	if s.surface.current() != WorkspaceSurfaceChat {
+		t.Fatalf("surface = %v, want Chat", s.surface.current())
+	}
+	if got := s.contentGround(false); got != want {
+		t.Fatalf("light Chat: ground = %+v, want %+v", got, want)
+	}
 }

@@ -29,7 +29,8 @@ func (s *Shell) workspacePage(c *ui.Context) {
 // the strip beside the right panel are one colour (2026-11-08); every other
 // route and surface keeps the canvas.
 func (s *Shell) contentGround(dark bool) ui.Color {
-	if s.router.Path() == routeWorkspace && (s.surface.current() == WorkspaceSurfaceDetail || s.surface.current() == WorkspaceSurfaceTerminal && len(s.terminals) > 0 && !s.terminalLaunchHeld()) {
+	if s.router.Path() == routeWorkspace && (s.surface.current() == WorkspaceSurfaceDetail || s.surface.current() == WorkspaceSurfaceChat ||
+		s.surface.current() == WorkspaceSurfaceTerminal && len(s.terminals) > 0 && !s.terminalLaunchHeld()) {
 		if ground, ok := paneGround(dark); ok {
 			return ground
 		}
@@ -54,7 +55,9 @@ func (s *Shell) workspaceCenter(c *ui.Context) {
 			// Commit is a modal above the diff it is about, never a second editor.
 			gorexContentCard(c, gorexColorsOf(t.Dark), func() { s.gdDiffSurface(c) })
 		case WorkspaceSurfaceChat:
-			gorexContentCard(c, gorexColorsOf(t.Dark), func() { s.workspaceChatSurface(c) })
+			// Chat is a card like the Terminal's (paneCardHost): same margins,
+			// so Terminal <-> Chat never shifts the content.
+			paneCardHost(c, "Chat", true, func() { s.workspaceChatSurface(c) })
 		case WorkspaceSurfaceDetail:
 			// The panel's picked item as a card, in place of the Terminal or
 			// Chat it was opened from (detail_surface.go).
