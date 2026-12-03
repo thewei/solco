@@ -1,6 +1,7 @@
 package nativeui
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -218,5 +219,19 @@ func TestComposerInputMode(t *testing.T) {
 	}
 	if got := composerInputMode("normal prompt"); got != "" {
 		t.Fatalf("got %q, want empty", got)
+	}
+}
+
+func TestEstimateDraftTokensAndQuoteReply(t *testing.T) {
+	if got := estimateDraftTokens("short", nil); got != 0 {
+		t.Fatalf("short draft tokens = %d, want 0", got)
+	}
+	long := strings.Repeat("abcd", 200) // 800 runes -> 200 tokens
+	if got := estimateDraftTokens(long, nil); got != 200 {
+		t.Fatalf("long draft tokens = %d, want 200", got)
+	}
+	q := formatQuotedReply("line 1\nline 2")
+	if q != "> line 1\n> line 2\n\n" {
+		t.Fatalf("formatQuotedReply = %q", q)
 	}
 }

@@ -44,6 +44,9 @@ func (s *Shell) nativeChatBody(c *ui.Context) {
 		nc.modelMenuOpen = false
 		nc.modelSearchQuery = ""
 		nc.effortMenuOpen = false
+		nc.plusMenuOpen = false
+		nc.historySearchOpen = false
+		nc.historySearchQuery = ""
 		nc.contextCardOpen = false
 		nc.contextUsage = nil
 		nc.contextUsageConv = ""
@@ -508,6 +511,16 @@ func (s *Shell) renderNativeChatTurn(
 				}
 				if chatIconBtn(c.Key("asst-copy:"+copyKey), st, ic, 14, "Copy", false) {
 					s.copyNativeChatText(copyKey, prose)
+				}
+				if !state.ReadOnly {
+					if chatIconBtn(c.Key("asst-quote:"+copyKey), st, iconEdit, 14, "Quote in composer", false) {
+						quoted := formatQuotedReply(prose)
+						cur := nc.draftFor(convID)
+						if cur != "" && !strings.HasSuffix(cur, "\n") {
+							cur += "\n"
+						}
+						nc.setDraft(convID, cur+quoted)
+					}
 				}
 			})
 		}

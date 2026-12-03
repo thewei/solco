@@ -11,9 +11,13 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -475,6 +479,14 @@ func (s *Shell) nativePlusActions(convID string, state ChatBridgeState) []native
 			nc.menuPickIdx = 0
 		},
 	})
+	items = append(items, nativePlusAction{
+		Label:  "Edit in external editor",
+		Detail: "Ctrl+G",
+		Run: func() {
+			nc.plusMenuOpen = false
+			s.openDraftInExternalEditor(convID)
+		},
+	})
 	if strings.TrimSpace(nc.draftFor(convID)) != "" {
 		items = append(items, nativePlusAction{
 			Label:  "Stash current draft",
@@ -496,6 +508,83 @@ func (s *Shell) nativePlusActions(convID string, state ChatBridgeState) []native
 		})
 	}
 	return items
+}
+
+// estimateDraftTokens returns a rough token count (~4 chars/token, ~1.5 CJK
+// runes/token) for the current draft plus any folded paste snippets.
+func estimateDraftTokens(draft string, snippets []nativePastedSnippet) int {
+	totalChars := utf8.RuneCountInString(draft)
+	for _, s := range snippets {
+		totalChars += utf8.RuneCountInString(s.Text)
+	}
+	if totalChars < 400 {
+		return 0
+	}
+	return max(1, totalChars/4)
+}
+
+// formatQuotedReply formats a turn's prose as a compact Markdown blockquote
+// for quoting back into the composer.
+func formatQuotedReply(prose string) string {
+	prose = strings.TrimSpace(prose)
+	if prose == "" {
+		return ""
+	}
+	lines := strings.Split(prose, "\n")
+	if len(lines) > 6 {
+		lines = append(lines[:6], "…")
+	}
+	for i, l := range lines {
+		if len(l) > 120 {
+			l = l[:120] + "…"
+		}
+		lines[i] = "> " + l
+	}
+	return strings.Join(lines, "\n") + "\n\n"
+}
+
+// openDraftInExternalEditor writes the current draft to a temp Markdown file,
+// opens it in $VISUAL / $EDITOR (or macOS default text editor with -W), and
+// reloads the edited content back into the composer on close (Ctrl+G).
+func (s *Shell) openDraftInExternalEditor(convID string) {
+	nc := &s.nativeChat
+	initial := nc.draftFor(convID)
+	s.dispatch(func() {
+		f, err := os.CreateTemp("", "solco-prompt-*.md")
+		if err != nil {
+			return
+		}
+		path := f.Name()
+		_, _ = f.WriteString(initial)
+		_ = f.Close()
+		defer func() { _ = os.Remove(path) }()
+
+		var cmd *exec.Cmd
+		editor := strings.TrimSpace(os.Getenv("VISUAL"))
+		if editor == "" {
+			editor = strings.TrimSpace(os.Getenv("EDITOR"))
+		}
+		if editor != "" {
+			parts := strings.Fields(editor)
+			args := append(parts[1:], path)
+			cmd = exec.Command(parts[0], args...)
+		} else if runtime.GOOS == "darwin" {
+			cmd = exec.Command("open", "-W", "-t", path)
+		} else {
+			return
+		}
+		if err := cmd.Run(); err != nil {
+			return
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return
+		}
+		edited := strings.TrimRight(string(data), "\r\n")
+		s.applyOnWindow(func() {
+			nc.setDraft(convID, edited)
+		})
+	})
 }
 
 func (s *Shell) renderNativeChatComposer(c *ui.Context, state ChatBridgeState, compactOverlay bool) {
@@ -880,10 +969,14 @@ func (s *Shell) renderNativeChatComposerWithOverlay(c *ui.Context, state ChatBri
 								})
 							}
 						}
-						// Draft stash (Ctrl+S)
-						if draft != "" && c.Shortcut(ui.Ctrl, ui.KeyS) {
+						// Draft stash (Ctrl+S) & safe clear (⌘K)
+						if draft != "" && (c.Shortcut(ui.Ctrl, ui.KeyS) || c.Shortcut(ui.Cmd, ui.KeyK)) {
 							nc.stashDraft(convID)
 							draft = ""
+						}
+						// External editor (Ctrl+G)
+						if c.Shortcut(ui.Ctrl, ui.KeyG) {
+							s.openDraftInExternalEditor(convID)
 						}
 						// Reverse fuzzy prompt history search (Ctrl+R)
 						if c.Shortcut(ui.Ctrl, ui.KeyR) {
@@ -1143,6 +1236,40 @@ func (s *Shell) renderNativeChatComposerWithOverlay(c *ui.Context, state ChatBri
 						}
 
 						ui.Spacer(c)
+
+						// Quiet TUI micro-status metadata (replaces clipped native TUI status line)
+						if compactOverlay {
+							var metaParts []string
+							if s.git != nil && s.git.snapshot.Branch != "" {
+								b := s.git.snapshot.Branch
+								if n := len(s.git.snapshot.Files); n > 0 {
+									b = fmt.Sprintf("%s · %d", b, n)
+								}
+								metaParts = append(metaParts, b)
+							}
+							if s.tuiComposer.detectedSandbox {
+								metaParts = append(metaParts, "sandbox")
+							}
+							runningSubs := 0
+							for _, sub := range state.Subagents {
+								if sub.Status == "running" {
+									runningSubs++
+								}
+							}
+							if runningSubs > 0 {
+								metaParts = append(metaParts, fmt.Sprintf("%d sub", runningSubs))
+							}
+							if len(metaParts) > 0 {
+								ui.Text(c, strings.Join(metaParts, " · ")).
+									FontSize(11).TextColor(st.Ink4).SingleLine().Ellipsis("…").MaxWidth(180)
+							}
+						}
+
+						// Draft token estimate for long prompts (>400 chars)
+						if estTok := estimateDraftTokens(draft, snippets); estTok > 0 {
+							ui.Text(c, "~"+formatContextTokens(int64(estTok))).
+								FontSize(11).TextColor(st.Ink4).SingleLine().Tooltip("Estimated draft tokens")
+						}
 
 						// Queue count badge in TUI overlay when messages are queued
 						if compactOverlay && len(state.QueuedItems) > 0 {
