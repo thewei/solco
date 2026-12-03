@@ -224,6 +224,14 @@ type RegionCapturer interface {
 	RegionSupported() bool
 }
 
+// RegionMover is the optional capability of a Capturer to move a running block capture to another block of the same size
+// without restarting it (no capture restart, no new encoder: a pan of a zoomed-in view costs a frame or two, not a
+// restart). MoveRegionSupported is per helper, like RegionSupported.
+type RegionMover interface {
+	MoveRegionSupported() bool
+	MoveRegion(ctx context.Context, r protocol.Region) error
+}
+
 // WindowSupport is the optional capability of a Backend to say, without opening a helper, that its
 // Capturers implement Windows.
 type WindowSupport interface {

@@ -160,3 +160,62 @@ func TestRegionWorksInAViewOnlySession(t *testing.T) {
 		t.Fatal("a region is a view, not input: view-only sessions may ask")
 	}
 }
+
+func TestRegionOfTheSameSizeMovesTheRunningCaptureWithoutRestarting(t *testing.T) {
+	r := newRig(t, protocol.ModeFullControl)
+	r.cap.regionOK, r.cap.moveOK = true, true
+	r.connect()
+	a := protocol.Region{X: 0.1, Y: 0.1, W: 0.4, H: 0.6}
+	r.s.OnControl(regionMsg(&a))
+	waitFor(t, "first block restarts the capture", func() bool { return r.cap.startCount() == 2 })
+	frame := r.s.State()
+
+	b := protocol.Region{X: 0.35, Y: 0.25, W: 0.4, H: 0.6} // a pan: the same size, elsewhere
+	r.s.OnControl(regionMsg(&b))
+	waitFor(t, "block moved live", func() bool { return len(r.cap.moved()) == 1 })
+	waitFor(t, "state follows", func() bool { st := r.s.State(); return st.Region != nil && *st.Region == b })
+	time.Sleep(100 * time.Millisecond)
+	if got := r.cap.startCount(); got != 2 {
+		t.Fatalf("a pan restarted the capture (%d starts)", got)
+	}
+	if m := r.cap.moved(); m[0] != b {
+		t.Fatalf("helper was told %+v, want %+v", m[0], b)
+	}
+	if st := r.s.State(); st.FrameWidth != frame.FrameWidth || st.FrameHeight != frame.FrameHeight {
+		t.Fatalf("the frame size changed on a pan: %dx%d -> %dx%d", frame.FrameWidth, frame.FrameHeight, st.FrameWidth, st.FrameHeight)
+	}
+
+	// another size is another frame: that one restarts
+	c := protocol.Region{X: 0.2, Y: 0.2, W: 0.3, H: 0.3}
+	r.s.OnControl(regionMsg(&c))
+	waitFor(t, "a resized block restarts", func() bool { return r.cap.startCount() == 3 })
+	if len(r.cap.moved()) != 1 {
+		t.Fatalf("a resized block must not be a live move: %v", r.cap.moved())
+	}
+}
+
+func TestRegionMoveFallsBackToARestartWhenTheHelperCannotOrFails(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		moveOK bool
+		err    error
+	}{
+		{"old helper without the move capability", false, nil},
+		{"the move fails", true, protocol.Errf(protocol.CodeInternal, "boom")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t, protocol.ModeFullControl)
+			r.cap.regionOK, r.cap.moveOK, r.cap.moveErr = true, tc.moveOK, tc.err
+			r.connect()
+			a := protocol.Region{X: 0.1, Y: 0.1, W: 0.4, H: 0.6}
+			r.s.OnControl(regionMsg(&a))
+			waitFor(t, "first block", func() bool { return r.cap.startCount() == 2 })
+			b := protocol.Region{X: 0.4, Y: 0.2, W: 0.4, H: 0.6}
+			r.s.OnControl(regionMsg(&b))
+			waitFor(t, "a pan restarts the capture instead", func() bool { return r.cap.startCount() == 3 })
+			if cfg := r.cap.lastStart(); cfg.Region == nil || *cfg.Region != b {
+				t.Fatalf("the restart must carry the new block: %+v", cfg.Region)
+			}
+		})
+	}
+}

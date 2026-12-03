@@ -95,9 +95,27 @@ type fakeCap struct {
 	closed   bool
 	startErr error
 	regionOK bool // announces `capture.region` (read without the lock: set before the session asks)
+	moveOK   bool // announces `capture.region.move` (same)
+	moveErr  error
+	moves    []protocol.Region
 }
 
-func (c *fakeCap) RegionSupported() bool { return c.regionOK }
+func (c *fakeCap) RegionSupported() bool     { return c.regionOK }
+func (c *fakeCap) MoveRegionSupported() bool { return c.moveOK }
+func (c *fakeCap) MoveRegion(_ context.Context, r protocol.Region) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.moveErr != nil {
+		return c.moveErr
+	}
+	c.moves = append(c.moves, r)
+	return nil
+}
+func (c *fakeCap) moved() []protocol.Region {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]protocol.Region(nil), c.moves...)
+}
 
 func newFakeCap() *fakeCap {
 	return &fakeCap{

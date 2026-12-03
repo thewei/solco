@@ -1,7 +1,10 @@
 package session
 
 import (
+	"context"
 	"fmt"
+	"math"
+	"time"
 
 	"github.com/thewei/solco/internal/remotedesktop/platform"
 	"github.com/thewei/solco/internal/remotedesktop/protocol"
@@ -84,10 +87,51 @@ func (s *Session) setRegion(want *protocol.Region) {
 		s.mu.Unlock()
 		return
 	}
+	// Same block size, only moved (a pan of a zoomed-in view): the helper re-aims the running capture, no restart.
+	_, moves := s.cap.(platform.RegionMover)
+	move := moves && s.sharing && next != nil && s.region != nil && sameBlockSize(*next, *s.region)
 	s.region = next
 	fw, fh := protocol.Specs[s.cfg.Tier].WithFPS(s.fps).Size(s.regionBaseLocked())
 	s.regionKey = regionKeyOf(s.display.ID, s.win.info.ID, fw, fh) // the key setDisplayLocked derives
 	s.state.Region = s.regionCopyLocked()
 	s.mu.Unlock()
+	if move && s.moveRegionLive(*next) {
+		s.sendState()
+		return
+	}
 	s.restartAndAnnounce()
+}
+
+func sameBlockSize(a, b protocol.Region) bool {
+	return math.Abs(a.W-b.W) < 1e-9 && math.Abs(a.H-b.H) < 1e-9
+}
+
+// moveRegionLive re-aims the running capture at `r` (same size as the block it has) and reports whether the helper did it;
+// false = the caller restarts the capture instead. Taken under capMu, so it never overlaps a restart: a start in flight
+// finishes first (and its idea of the block is replaced by ours), a later one reads the block we set.
+func (s *Session) moveRegionLive(r protocol.Region) bool {
+	mover, ok := s.cap.(platform.RegionMover)
+	if !ok || !mover.MoveRegionSupported() {
+		return false
+	}
+	s.capMu.Lock()
+	defer s.capMu.Unlock()
+	s.mu.Lock()
+	if s.closed || s.region == nil || !s.region.Equal(r) {
+		s.mu.Unlock() // superseded by a newer ask, which does its own move or restart
+		return true
+	}
+	s.mu.Unlock()
+	ctx, cancel := context.WithTimeout(s.ctx, 3*time.Second)
+	defer cancel()
+	if err := mover.MoveRegion(ctx, r); err != nil {
+		s.log.Warn("remote desktop region move failed, restarting the capture", "error", err.Error())
+		return false
+	}
+	s.mu.Lock()
+	if s.region != nil && s.region.Equal(r) {
+		s.state.Region = s.regionCopyLocked() // a start that finished just before us wrote the block it began with
+	}
+	s.mu.Unlock()
+	return true
 }

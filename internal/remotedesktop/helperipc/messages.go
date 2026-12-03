@@ -19,6 +19,7 @@ const (
 	OpCaptureStop        = "capture.stop"
 	OpCaptureKeyframe    = "capture.keyframe"
 	OpCaptureTune        = "capture.tune"
+	OpCaptureRegionMove  = "capture.region.move"
 	OpInputMouse         = "input.mouse"
 	OpInputScroll        = "input.scroll"
 	OpInputKey           = "input.key"
@@ -61,6 +62,8 @@ const (
 	CapWindowMenu     = "window.menu"
 	CapClipboardMedia = "clipboard.media"
 	CapCaptureRegion  = "capture.region" // CaptureConfig.Region: capture a block of the display / window source (2026-12-03)
+	// CapCaptureRegionMove: OpCaptureRegionMove moves the running capture's block (same size) without restarting it.
+	CapCaptureRegionMove = "capture.region.move"
 )
 
 // Event names (helper → Go).
@@ -206,6 +209,11 @@ type TextArgs struct {
 
 type TuneArgs struct {
 	BitrateKbps *int `json:"bitrateKbps,omitempty"`
+}
+
+// RegionMoveArgs is the new block of the running capture (the same size as the current one).
+type RegionMoveArgs struct {
+	Region protocol.Region `json:"region"`
 }
 
 type PermissionRequestArgs struct {

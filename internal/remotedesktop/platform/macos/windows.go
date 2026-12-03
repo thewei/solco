@@ -38,7 +38,23 @@ func (c *capturer) RegionSupported() bool {
 	return false
 }
 
+// MoveRegionSupported: only a helper that announced `capture.region.move` can re-aim a running block capture.
+func (c *capturer) MoveRegionSupported() bool {
+	for _, name := range c.conn.Hello.Capabilities {
+		if name == helperipc.CapCaptureRegionMove {
+			return true
+		}
+	}
+	return false
+}
+
+// MoveRegion re-aims the running block capture at another block of the same size.
+func (c *capturer) MoveRegion(ctx context.Context, r protocol.Region) error {
+	return asProtocolErr(c.conn.Call(ctx, helperipc.OpCaptureRegionMove, helperipc.RegionMoveArgs{Region: r}, nil))
+}
+
 var (
+	_ platform.RegionMover     = (*capturer)(nil)
 	_ platform.RegionSupport   = (*Backend)(nil)
 	_ platform.RegionCapturer  = (*capturer)(nil)
 	_ platform.WindowSupport   = (*Backend)(nil)
