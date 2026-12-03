@@ -165,7 +165,7 @@ func chatCenteredCol(c *ui.Context, padX float32, fn func()) {
 func chatIconBtn(c *ui.Context, st chatStyle, ic *ui.SVG, size float32, tooltip string, disabled bool) bool {
 	btn := ui.Row(c).Width(26).Height(26).Radius(8).Center()
 	if tooltip != "" {
-		btn.Tooltip(tooltip)
+		tipped(c, btn, tooltip)
 	}
 	fg := st.Ink3
 	if disabled {
@@ -188,7 +188,7 @@ func chatSendBtn(c *ui.Context, st chatStyle, tooltip string, disabled bool) boo
 	}
 	btn := ui.Row(c).Width(30).Height(30).Radius(15).Center().Background(bg)
 	if tooltip != "" {
-		btn.Tooltip(tooltip)
+		tipped(c, btn, tooltip)
 	}
 	btn.Children(func() {
 		ui.Icon(c, iconArrowUp).Size(15, 15).TextColor(st.Panel)

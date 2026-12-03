@@ -560,8 +560,8 @@ func (s *Shell) renderTUIComposerToggle(c *ui.Context, surface *terminalSurface,
 		Shadow(0, 2, 8, 0, ui.RGBA(0, 0, 0, 0.16)).
 		Center().
 		FocusRing(false).
-		Label(tip).
-		Tooltip(tip)
+		Label(tip)
+	tipped(c, btn, tip)
 
 	if btn.Hovered() && !open {
 		btn.Background(t.SurfaceHover).Border(1, t.Accent.Alpha(0.45))

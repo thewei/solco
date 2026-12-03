@@ -27,9 +27,11 @@ type nativePastedSnippet struct {
 }
 
 type nativeChatState struct {
-	list          ui.ListState
-	lastConvID    string
-	lastTurnCount int
+	list                ui.ListState
+	scroll              ui.ScrollState
+	lastConvID          string
+	initialScrolledConv string
+	lastTurnCount       int
 
 	mdOpts  *markdown.Options
 	mdDark  bool

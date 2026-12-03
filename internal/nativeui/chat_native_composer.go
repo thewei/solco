@@ -215,6 +215,9 @@ func (s *Shell) submitNativeChat(convID string, interrupt bool) {
 	delete(nc.attachments, convID)
 	delete(nc.pastedSnippets, convID)
 	nc.expandedPasteID = 0
+	// Snap timeline to bottom immediately when the user sends a prompt.
+	nc.scroll.Y = math.MaxFloat32
+	nc.list.ScrollToEnd()
 	// Auto-restore any stashed draft (Ctrl+S) after sending the interrupting prompt.
 	nc.restoreStashedDraft(convID)
 
@@ -1122,7 +1125,7 @@ func (s *Shell) renderNativeChatComposerWithOverlay(c *ui.Context, state ChatBri
 							}
 							modeBtn := ui.Row(c.Key("tui-mode-capsule")).Height(24).Padding(0, 8).Gap(4).
 								AlignItems(ui.Center).Radius(chatPillRadius).Background(modeBg)
-							modeBtn.Tooltip("Cycle execution mode (Shift+Tab)")
+							tipped(c, modeBtn, "Cycle execution mode (Shift+Tab)")
 							if modeBtn.Hovered() {
 								modeBtn.Border(1, modeFg.Alpha(0.45))
 							}
@@ -1147,7 +1150,7 @@ func (s *Shell) renderNativeChatComposerWithOverlay(c *ui.Context, state ChatBri
 								cmdBtn.Background(st.Tint)
 								fg = st.Ink1
 							}
-							cmdBtn.Tooltip("Commands (/)")
+							tipped(c, cmdBtn, "Commands (/)")
 							cmdBtn.Children(func() {
 								ui.Text(c, "/").FontSize(12.5).FontWeight(WeightMedium).TextColor(fg).SingleLine()
 							})
@@ -1167,7 +1170,7 @@ func (s *Shell) renderNativeChatComposerWithOverlay(c *ui.Context, state ChatBri
 								skBtn.Background(st.Tint)
 								fg = st.Ink1
 							}
-							skBtn.Tooltip("Skills ($)")
+							tipped(c, skBtn, "Skills ($)")
 							skBtn.Children(func() {
 								ui.Text(c, "$").FontSize(12.5).FontWeight(WeightMedium).TextColor(fg).SingleLine()
 							})
@@ -1221,7 +1224,7 @@ func (s *Shell) renderNativeChatComposerWithOverlay(c *ui.Context, state ChatBri
 						if len(efforts) > 0 {
 							effLabel := currentEffortLabel(efforts, state.Model, nc.selectedEffort[convID])
 							eBtn := ui.Row(c.Key("chat-effort")).Padding(3, 8).Gap(4).AlignItems(ui.Center).Radius(chatPillRadius)
-							eBtn.Tooltip("Thinking effort")
+							tipped(c, eBtn, "Thinking effort")
 							fg := st.Ink2
 							if eBtn.Hovered() || nc.effortMenuOpen {
 								eBtn.Background(st.Tint)
@@ -1280,8 +1283,9 @@ func (s *Shell) renderNativeChatComposerWithOverlay(c *ui.Context, state ChatBri
 
 						// Draft token estimate for long prompts (>400 chars)
 						if estTok := estimateDraftTokens(draft, snippets); estTok > 0 {
-							ui.Text(c, "~"+formatContextTokens(int64(estTok))).
-								FontSize(11).TextColor(st.Ink4).SingleLine().Tooltip("Estimated draft tokens")
+							estEl := ui.Text(c, "~"+formatContextTokens(int64(estTok))).
+								FontSize(11).TextColor(st.Ink4).SingleLine()
+							tipped(c, estEl, "Estimated draft tokens")
 						}
 
 						// Queue count badge in TUI overlay when messages are queued
@@ -1314,9 +1318,9 @@ func (s *Shell) renderNativeChatComposerWithOverlay(c *ui.Context, state ChatBri
 								ringBtn.Background(st.Tint)
 							}
 							if pctText != "" {
-								ringBtn.Tooltip(fmt.Sprintf("Context window: %s / %s (%s)", formatContextTokens(used), formatContextTokens(window), pctText))
+								tipped(c, ringBtn, fmt.Sprintf("Context window: %s / %s (%s)", formatContextTokens(used), formatContextTokens(window), pctText))
 							} else {
-								ringBtn.Tooltip(fmt.Sprintf("Context window: %s tokens", formatContextTokens(used)))
+								tipped(c, ringBtn, fmt.Sprintf("Context window: %s tokens", formatContextTokens(used)))
 							}
 							ringBtn.Children(func() {
 								chatContextRing(c, st, fraction, lv)
@@ -1339,7 +1343,7 @@ func (s *Shell) renderNativeChatComposerWithOverlay(c *ui.Context, state ChatBri
 							if compactOverlay && history.AgentID(state.Provider) == history.AgentClaudeCode {
 								bgBtn := ui.Row(c.Key("chat-bg-task")).Padding(4, 9).Gap(4).AlignItems(ui.Center).
 									Radius(chatPillRadius).Border(1, st.Hair2)
-								bgBtn.Tooltip("Move running task to background (Ctrl+B)")
+								tipped(c, bgBtn, "Move running task to background (Ctrl+B)")
 								bfg := st.Ink2
 								if bgBtn.Hovered() {
 									bgBtn.Background(st.Tint)

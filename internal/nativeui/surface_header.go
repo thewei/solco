@@ -84,6 +84,7 @@ func (s *Shell) openAgentFromSidebar(card agent.AgentCardModel) {
 func (s *Shell) chatSurfaceHeader(c *ui.Context, k *gorexColors) {
 	dark := c.Theme().Dark
 	h := ui.Row(c).Height(gorexHeaderH).Padding(0, gorexGap, 0, 12).Gap(7).AlignItems(ui.Center).MinWidth(0)
+	hovered := h.Hovered()
 	if h.DoubleClicked() && s.chatPaneID != "" {
 		s.zoomPaneAction(s.chatPaneID)
 	}
@@ -135,7 +136,28 @@ func (s *Shell) chatSurfaceHeader(c *ui.Context, k *gorexColors) {
 			}
 		}
 		ui.Spacer(c)
-		s.detailReturnButton(c, k, gorexIconBtn, gorexIconGlyph)
-		s.surfaceToggle(c, k, WorkspaceSurfaceChat, s.chatPaneID)
+		// Unified right-edge action cluster matching paneCardHeader's exact
+		// right-to-left button order so toggling Chat⇄Terminal never shifts
+		// button coordinates under the cursor:
+		// [detailReturn] [surfaceToggle] [⋯ menu] [× close]
+		ui.Row(c).Gap(1).AlignItems(ui.Center).Shrink(0).Children(func() {
+			s.detailReturnButton(c, k, gorexPaneBtn, gorexPaneGlyph)
+			s.surfaceToggle(c, k, WorkspaceSurfaceChat, s.chatPaneID)
+			if s.chatPaneID != "" {
+				more := gorexIconButton(c, k, iconActions, "Pane menu", "Pane menu", false, gorexPaneBtn, gorexPaneGlyph)
+				more.Menu(func(m *ui.Menu) {
+					s.paneOverflowItems(m, s.chatPaneID, title)
+				})
+				if hovered {
+					closeBtn := gorexIconButton(c, k, iconClose, "Close Pane", "Close Pane", false, gorexPaneBtn, gorexPaneGlyph)
+					if !closeBtn.Hovered() {
+						closeBtn.Opacity(0.65)
+					}
+					if closeBtn.Clicked() {
+						s.closePaneAction(s.chatPaneID)
+					}
+				}
+			}
+		})
 	})
 }

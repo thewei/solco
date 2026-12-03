@@ -10,6 +10,7 @@ package nativeui
 import (
 	"context"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -40,15 +41,20 @@ func (s *Shell) nativeChatBody(c *ui.Context) {
 	}
 	if nc.lastConvID != convID {
 		nc.lastConvID = convID
+		nc.initialScrolledConv = ""
 		nc.lastTurnCount = 0
+		nc.scroll.Y = 0
+		nc.scroll.MaxY = 0
 		nc.closeComposerPopovers()
 		nc.contextUsage = nil
 		nc.contextUsageConv = ""
 		nc.composerError = ""
 	}
-	if len(state.Turns) > nc.lastTurnCount {
+	newTurnsArrived := len(state.Turns) > nc.lastTurnCount && nc.lastTurnCount > 0
+	if len(state.Turns) != nc.lastTurnCount {
 		nc.lastTurnCount = len(state.Turns)
 	}
+	_ = newTurnsArrived
 
 	t := c.Theme()
 	st := chatStyleFor(t.Dark)
@@ -165,23 +171,65 @@ func (s *Shell) renderNativeChatTimeline(c *ui.Context, state ChatBridgeState, c
 		}
 
 		if len(state.Turns) <= 80 {
-			ui.Scroll(c).Grow(1).FillWidth().Children(func() {
-				ui.Column(c).FillWidth().Padding(22, 0, 14, 0).Children(func() {
-					chatCenteredCol(c, chatColPadX, func() {
-						ui.Column(c).FillWidth().Children(func() {
-							for i := range state.Turns {
-								s.renderNativeChatTurn(c, state, convID, state.Turns[i], i, subMap)
-							}
+			atBottom := nc.scroll.MaxY <= 0 || nc.scroll.Y >= nc.scroll.MaxY-28
+			if nc.initialScrolledConv != convID {
+				nc.scroll.Y = math.MaxFloat32
+				nc.initialScrolledConv = convID
+			} else if atBottom {
+				nc.scroll.Y = math.MaxFloat32
+			}
+			ui.Box(c).Grow(1).FillWidth().MinHeight(0).Children(func() {
+				ui.Scroll(c.Key("chat-scroll:"+convID)).Fill().TrackScroll(&nc.scroll).Children(func() {
+					ui.Column(c).FillWidth().Padding(22, 0, 14, 0).Children(func() {
+						chatCenteredCol(c, chatColPadX, func() {
+							ui.Column(c).FillWidth().Children(func() {
+								for i := range state.Turns {
+									s.renderNativeChatTurn(c, state, convID, state.Turns[i], i, subMap)
+								}
+							})
 						})
 					})
 				})
+				if nc.scroll.MaxY > 80 && nc.scroll.Y < nc.scroll.MaxY-40 {
+					jumpBtn := ui.Row(c.Key("chat-scroll-latest")).Absolute().Right(18).Bottom(10).ZIndex(10).
+						Padding(4, 10).Radius(chatPillRadius).Background(st.Panel).Border(1, st.Hair2)
+					if jumpBtn.Hovered() {
+						jumpBtn.Background(st.Tint2)
+					}
+					jumpBtn.Children(func() {
+						ui.Text(c, "↓ Latest").FontSize(12).FontWeight(WeightMedium).TextColor(st.Ink1).SingleLine()
+					})
+					if jumpBtn.Clicked() {
+						nc.scroll.ScrollTo(0, math.MaxFloat32, ui.Smooth)
+					}
+				}
 			})
 		} else {
-			ui.List(c, &nc.list, len(state.Turns), func(i int) {
-				chatCenteredCol(c, chatColPadX, func() {
-					s.renderNativeChatTurn(c, state, convID, state.Turns[i], i, subMap)
-				})
-			}).Grow(1).FillWidth().Padding(18, 0, 14, 0)
+			nc.list.FollowEnd = true
+			if nc.initialScrolledConv != convID {
+				nc.list.ScrollToEnd()
+				nc.initialScrolledConv = convID
+			}
+			ui.Box(c).Grow(1).FillWidth().MinHeight(0).Children(func() {
+				ui.List(c, &nc.list, len(state.Turns), func(i int) {
+					chatCenteredCol(c, chatColPadX, func() {
+						s.renderNativeChatTurn(c, state, convID, state.Turns[i], i, subMap)
+					})
+				}).Fill().Padding(18, 0, 14, 0)
+				if !nc.list.AtEnd() {
+					jumpBtn := ui.Row(c.Key("chat-list-latest")).Absolute().Right(18).Bottom(10).ZIndex(10).
+						Padding(4, 10).Radius(chatPillRadius).Background(st.Panel).Border(1, st.Hair2)
+					if jumpBtn.Hovered() {
+						jumpBtn.Background(st.Tint2)
+					}
+					jumpBtn.Children(func() {
+						ui.Text(c, "↓ Latest").FontSize(12).FontWeight(WeightMedium).TextColor(st.Ink1).SingleLine()
+					})
+					if jumpBtn.Clicked() {
+						nc.list.ScrollToEnd()
+					}
+				}
+			})
 		}
 	})
 }

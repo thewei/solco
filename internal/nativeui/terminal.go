@@ -770,11 +770,11 @@ func (s *Shell) paneCard(c *ui.Context, k *gorexColors, surface *terminalSurface
 				s.takenOverBanner(c, surface)
 				if surface.scrollOffset > 0 && !surface.takenOver && !surface.disconnected {
 					t := c.Theme()
-					btn := ui.ButtonBase(c.Key("scroll-latest")).Absolute().Right(14).Bottom(12).
-						Padding(4, 10).Radius(999).Background(t.Surface).
-						Border(1, designTokens(t.Dark).BorderSubtle).FocusRing(false).Label("Jump to latest")
+					btn := tipped(c, ui.ButtonBase(c.Key("scroll-latest")).Absolute().Right(14).Bottom(12).
+						Width(28).Height(28).Center().Radius(999).Background(t.Surface).
+						Border(1, designTokens(t.Dark).BorderSubtle).FocusRing(false).TextColor(t.Text).Label("Jump to latest"), "Jump to latest")
 					btn.Children(func() {
-						ui.Text(c, "↓ Latest").FontSize(Typography().Micro).FontWeight(WeightMedium).TextColor(t.Text).SingleLine()
+						ui.Icon(c, iconArrowDown).FontSize(14)
 					})
 					if btn.Clicked() {
 						surface.scrollOffset = 0
@@ -1008,13 +1008,16 @@ func (s *Shell) paneCardHeader(c *ui.Context, k *gorexColors, surface *terminalS
 		})
 		show := focused || hovered
 		ui.Row(c).Gap(1).AlignItems(ui.Center).Shrink(0).Children(func() {
-			// High-frequency pane header controls only (UX-R03): Run, Detail
-			// Return, Chat⇄Terminal (when focused/hovered), always-anchored ⋯
-			// menu (so opening the dropdown on an unfocused pane never loses
-			// its anchor), and lightweight hover-only Close. Split/Zoom live in
-			// ⋯ → Layout ▸.
+			// Unified right-edge action cluster (matching chatSurfaceHeader):
+			// TUI-only buttons (Run, TUI Rich Composer toggle) sit to the LEFT
+			// of the shared [detailReturn] [surfaceToggle] [⋯] [×] tail so
+			// toggling Terminal⇄Chat keeps surfaceToggle & ⋯ at the exact same
+			// horizontal pixel coordinate under the cursor.
 			if show {
 				s.paneRunCommandControl(c, k, surface)
+			}
+			s.renderTUIComposerHeaderButton(c, k, surface, show)
+			if show {
 				if surface.paneID == s.selectedPaneID {
 					s.detailReturnButton(c, k, gorexPaneBtn, gorexPaneGlyph)
 				}
@@ -1022,7 +1025,6 @@ func (s *Shell) paneCardHeader(c *ui.Context, k *gorexColors, surface *terminalS
 					s.surfaceToggle(c, k, WorkspaceSurfaceTerminal, surface.paneID)
 				}
 			}
-			s.renderTUIComposerHeaderButton(c, k, surface, show)
 			more := gorexIconButton(c, k, iconActions, "Pane menu", "Pane menu", false, gorexPaneBtn, gorexPaneGlyph)
 			if !show {
 				more.Opacity(0.5)
