@@ -40,6 +40,11 @@ const (
 	// narrow stacks its columns and drops secondary labels.
 	surfaceCompactBelow float32 = 560
 	surfaceWideFrom     float32 = 840
+
+	// terminalPaneMinWidth: a terminal pane narrower than this has too few
+	// columns for a shell or an agent TUI (about 55 at 13pt), so a split that
+	// would make one is laid out as a single column (paneFrames).
+	terminalPaneMinWidth float32 = 400
 )
 
 // viewportClassOf maps a width onto the three classes using the given

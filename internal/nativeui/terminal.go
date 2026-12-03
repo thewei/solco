@@ -312,7 +312,7 @@ func (s *Shell) terminalCanvas(c *ui.Context) {
 				s.paneCard(c, k, surface)
 			})
 		}
-		if layout, ok := layoutForTab(s.projection, s.selectedTabID); ok && !layout.Zoomed && len(surfaces) > 1 && len(layout.Splits) > 0 && !panesStacked(len(surfaces), bounds.W) {
+		if layout, ok := layoutForTab(s.projection, s.selectedTabID); ok && !layout.Zoomed && len(surfaces) > 1 && len(layout.Splits) > 0 && !panesStacked(surfaces, bounds.W) {
 			s.renderSplitDividers(c, inner, layout)
 		}
 	})
@@ -1345,21 +1345,30 @@ type paneFrame struct {
 	left, top, width, height float32
 }
 
-// panesStacked reports whether n panes on a canvas canvasW wide read as
-// Compact (responsive.go): then the split is laid out locally as one column,
-// since two or more terminals side by side get too few columns to use.
-// Herdr's own layout is untouched and comes back as soon as the canvas widens.
-func panesStacked(n int, canvasW float32) bool {
-	return n > 1 && canvasW > 0 && surfaceClass(canvasW) == viewportCompact
+// panesStacked reports whether Herdr's split would leave a pane narrower than
+// terminalPaneMinWidth on a canvas canvasW wide: then the panes are laid out
+// locally as one column, since a terminal that narrow has too few columns to
+// use. The test reads Herdr's own rects, not the stacked geometry, so it cannot
+// feed back on itself; Herdr's layout is untouched and returns as the canvas widens.
+func panesStacked(surfaces []*terminalSurface, canvasW float32) bool {
+	if len(surfaces) < 2 || canvasW <= 0 {
+		return false
+	}
+	narrowest := float32(100)
+	for _, surface := range surfaces {
+		_, _, width, _ := surfacePercent(surface.area, surface.rect)
+		narrowest = min(narrowest, width)
+	}
+	return canvasW*narrowest/100 < terminalPaneMinWidth
 }
 
 // paneFrames is the one owner of pane geometry on the canvas: terminalCanvas
 // draws from it and terminalAtPoint (file drop) hit-tests with it, so they
 // cannot disagree about where a pane is. It follows Herdr's layout, except
-// that a Compact canvas stacks the panes in reading order (top, then left).
+// that a canvas too narrow for the split stacks the panes in reading order (top, then left).
 func paneFrames(surfaces []*terminalSurface, canvasW float32) []paneFrame {
 	frames := make([]paneFrame, 0, len(surfaces))
-	if panesStacked(len(surfaces), canvasW) {
+	if panesStacked(surfaces, canvasW) {
 		ordered := slices.Clone(surfaces)
 		slices.SortFunc(ordered, func(a, b *terminalSurface) int {
 			return cmp.Or(cmp.Compare(a.rect.Y, b.rect.Y), cmp.Compare(a.rect.X, b.rect.X), strings.Compare(a.key, b.key))
