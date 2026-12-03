@@ -145,6 +145,9 @@ func TestNativeSpecKeeps30FPSAndScalesBitrateWithTheFrameArea(t *testing.T) {
 	fw, fh := Specs[TierStandard].Size(d)
 	nw, nh := NativeSize(d)
 	want := Specs[TierStandard].BitrateKbps * nw * nh / (fw * fh)
+	if want > NativeMaxBitrateKbps { // a big frame is held at the cap: its keyframes (a few hundred KB) must not flood a Wi-Fi link
+		want = NativeMaxBitrateKbps
+	}
 	if diff := std.BitrateKbps - want; diff < -5 || diff > 5 {
 		t.Fatalf("bitrate %d is not the tier's per-pixel budget over the native area (%d)", std.BitrateKbps, want)
 	}

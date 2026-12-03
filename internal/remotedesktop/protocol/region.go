@@ -63,7 +63,7 @@ type RegionSet struct {
 // The native frame's ceiling: H.264 level 5.1 carries 4096x2304 at 30 fps, which phones' hardware decoders take.
 const (
 	NativeMaxPixels      = 4096 * 2304
-	NativeMaxBitrateKbps = 24000
+	NativeMaxBitrateKbps = 12000
 )
 
 // NativeSize is the encoded frame size of the whole picture of display d at its own pixels, scaled down uniformly only
