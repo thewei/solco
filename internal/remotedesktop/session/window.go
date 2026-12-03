@@ -526,6 +526,19 @@ func (s *Session) diagnoseStall(scrolled int) {
 		}
 	}
 	s.log.Warn("remote desktop picture stalled under scrolling", kv...)
+	// Whatever the cause, a capture that gives no frames while the phone scrolls is not worth keeping: build it again (once
+	// per stall — stallStep stays quiet until content comes back, so a page that simply cannot scroll further costs one restart).
+	s.mu.Lock()
+	live := s.sharing && !s.closed && !s.state.Locked
+	s.mu.Unlock()
+	if !live {
+		return
+	}
+	if active {
+		s.restartWindow()
+	} else {
+		s.restartAndAnnounce()
+	}
 }
 
 func absf(v float64) float64 {

@@ -71,7 +71,11 @@ func TestAStalledWindowThatMovedBehindOurBackGetsItsMappingBack(t *testing.T) {
 	f.fc.mu2.Lock()
 	f.fc.windows[0].X, f.fc.windows[0].Y = 300, 40 // the app laid itself out somewhere else
 	f.fc.mu2.Unlock()
+	before := f.cap.startCount()
 	f.s.diagnoseStall(40)
+	if got := f.cap.startCount(); got != before+1 {
+		t.Fatalf("a stalled capture is built again once: %d starts", got-before)
+	}
 	f.s.mu.Lock()
 	src, first := f.s.win.geom.Source, f.s.win.geom.Windows[0]
 	f.s.mu.Unlock()
