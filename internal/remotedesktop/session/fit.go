@@ -32,6 +32,12 @@ func (s *Session) fitWindow(vp protocol.Viewport, stageWidth float64, again ...b
 	if s.fitSeq.Load() != seq {
 		return
 	}
+	s.fitNow(vp, stageWidth, again...)
+}
+
+// fitNow is the fit itself, for a caller already inside the one-at-a-time lock (the auto text size at the end of a fit
+// re-fits through it; going back through fitWindow would wait for the lock it holds).
+func (s *Session) fitNow(vp protocol.Viewport, stageWidth float64, again ...bool) {
 	api, ok := s.fitAPI()
 	if !ok {
 		s.sendError(protocol.CodeFitUnavailable, "")

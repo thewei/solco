@@ -209,7 +209,9 @@ func (s *Session) zoomApplied(id, dir string, steps int) {
 		s.mu.Lock()
 		fitted, vp, stageWidth := s.win.fitted, s.win.viewport, s.win.stageWidth
 		s.mu.Unlock()
-		if fitted {
+		if fitted && dir == "auto" { // the automatic size runs at the end of a fit, which holds the fit lock
+			s.fitNow(vp, stageWidth, true)
+		} else if fitted {
 			s.fitWindow(vp, stageWidth, true)
 		}
 	}
