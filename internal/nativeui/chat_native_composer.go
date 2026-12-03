@@ -851,7 +851,7 @@ func (s *Shell) renderNativeChatComposerWithOverlay(c *ui.Context, state ChatBri
 			// TUI overlay uses compact adaptive padding to match the Agent TUI's own box height.
 			cmpRadius := chatComposerRadius
 			cmpGap := float32(8)
-			cmp := ui.Column(c.Key("cmp-box:"+convID)).FillWidth()
+			cmp := ui.Column(c.Key("cmp-box:" + convID)).FillWidth()
 			if compactOverlay {
 				cmpRadius = 16
 				cmpGap = 4
@@ -889,7 +889,7 @@ func (s *Shell) renderNativeChatComposerWithOverlay(c *ui.Context, state ChatBri
 								Radius(chatPillRadius).Background(st.Tint2).Children(func() {
 								ui.Icon(c, iconFile).Size(12, 12).TextColor(st.Ink3)
 								ui.Text(c, base).FontSize(12).TextColor(st.Ink1).SingleLine()
-								rm := ui.Row(c.Key("att-rm:"+p)).Width(18).Height(18).Radius(9).Center()
+								rm := ui.Row(c.Key("att-rm:" + p)).Width(18).Height(18).Radius(9).Center()
 								if rm.Hovered() {
 									rm.Background(st.Tint2)
 								}
@@ -960,301 +960,304 @@ func (s *Shell) renderNativeChatComposerWithOverlay(c *ui.Context, state ChatBri
 				}
 				field := composerTextArea(c.Key("chat-composer-input:"+convID), &inputVal).
 					FillWidth().Height(fieldH).Placeholder(placeholder).Label("Chat composer")
-					if inputVal != draft {
-						if rem, pasted, isLong := extractLongPaste(draft, inputVal); isLong {
-							nc.addPastedSnippet(convID, pasted)
-							nc.setDraft(convID, rem)
-							draft = rem
-							snippets = nc.pastedSnippets[convID]
+				if inputVal != draft {
+					if rem, pasted, isLong := extractLongPaste(draft, inputVal); isLong {
+						nc.addPastedSnippet(convID, pasted)
+						nc.setDraft(convID, rem)
+						draft = rem
+						snippets = nc.pastedSnippets[convID]
+					} else {
+						nc.setDraft(convID, inputVal)
+						draft = inputVal
+					}
+					canSend = !nc.sending && (strings.TrimSpace(draft) != "" || len(attachments) > 0 || len(snippets) > 0)
+				}
+				focused := field.Focused()
+				nc.composerFocused[convID] = focused
+				if focused {
+					cmp.Border(1, st.Hair3)
+					// Clipboard image paste (⌘V) -> save to chatattach cache & attach as chip
+					if state.Features.Attach && c.Shortcut(ui.Cmd, ui.KeyV) {
+						if img := mygo.Clipboard.ReadImage(); len(img) > 0 {
+							dir := s.userDataDir
+							s.dispatch(func() {
+								cache, err := chatattach.Dir(dir)
+								if err != nil {
+									return
+								}
+								saved, err := chatattach.Save(cache, img, "image/png", "clipboard.png", time.Now())
+								if err == nil && saved != "" {
+									s.applyOnWindow(func() { nc.addAttachment(convID, saved) })
+								}
+							})
+						}
+					}
+					// Draft stash (Ctrl+S) & safe clear (⌘K)
+					if draft != "" && (c.Shortcut(ui.Ctrl, ui.KeyS) || c.Shortcut(ui.Cmd, ui.KeyK)) {
+						nc.stashDraft(convID)
+						draft = ""
+					}
+					// External editor (Ctrl+G)
+					if c.Shortcut(ui.Ctrl, ui.KeyG) {
+						s.openDraftInExternalEditor(convID)
+					}
+					// Reverse fuzzy prompt history search (Ctrl+R)
+					if c.Shortcut(ui.Ctrl, ui.KeyR) {
+						nextOpen := !nc.historySearchOpen
+						nc.closeComposerPopovers()
+						nc.historySearchOpen = nextOpen
+						nc.menuPickIdx = 0
+					}
+				}
+				if compactOverlay {
+					s.tuiComposer.focused = focused
+				}
+				if focused && !popoverHandledKey {
+					if compactOverlay && c.Shortcut(ui.Shift, ui.KeyTab) {
+						s.sendTUIAgentKeys(state.PaneID, []string{"shift+tab"})
+					} else if compactOverlay && isWorking && c.Shortcut(ui.Ctrl, ui.KeyB) {
+						s.sendTUIAgentKeys(state.PaneID, []string{"ctrl+b"})
+					} else if compactOverlay && isWorking && draft == "" && c.Shortcut(ui.Ctrl, ui.KeyC) {
+						s.sendTUIAgentKeys(state.PaneID, []string{"ctrl+c"})
+					} else if c.Shortcut(ui.Cmd, ui.KeyEnter) || c.Shortcut(ui.Ctrl, ui.KeyEnter) {
+						s.submitNativeChat(convID, true)
+					} else if c.Shortcut(ui.Alt, ui.KeyEnter) {
+						s.submitNativeChat(convID, false)
+					} else if c.Shortcut(0, ui.KeyEnter) {
+						s.submitNativeChat(convID, false)
+					} else if len(state.QueuedItems) > 0 && ((draft == "" && c.Shortcut(0, ui.KeyUp)) || c.Shortcut(ui.Alt, ui.KeyUp)) {
+						last := state.QueuedItems[len(state.QueuedItems)-1]
+						nc.setDraft(convID, last.Text)
+						if last.ID != "" {
+							id := last.ID
+							bridge := NewChatBridge(s)
+							s.dispatch(func() { _, _ = bridge.CancelQueuedItem(context.Background(), id) })
 						} else {
-							nc.setDraft(convID, inputVal)
-							draft = inputVal
+							s.cancelChatFollowUp()
 						}
-						canSend = !nc.sending && (strings.TrimSpace(draft) != "" || len(attachments) > 0 || len(snippets) > 0)
-					}
-					focused := field.Focused()
-					nc.composerFocused[convID] = focused
-					if focused {
-						cmp.Border(1, st.Hair3)
-						// Clipboard image paste (⌘V) -> save to chatattach cache & attach as chip
-						if state.Features.Attach && c.Shortcut(ui.Cmd, ui.KeyV) {
-							if img := mygo.Clipboard.ReadImage(); len(img) > 0 {
-								dir := s.userDataDir
-								s.dispatch(func() {
-									cache, err := chatattach.Dir(dir)
-									if err != nil {
-										return
-									}
-									saved, err := chatattach.Save(cache, img, "image/png", "clipboard.png", time.Now())
-									if err == nil && saved != "" {
-										s.applyOnWindow(func() { nc.addAttachment(convID, saved) })
-									}
-								})
-							}
-						}
-						// Draft stash (Ctrl+S) & safe clear (⌘K)
-						if draft != "" && (c.Shortcut(ui.Ctrl, ui.KeyS) || c.Shortcut(ui.Cmd, ui.KeyK)) {
-							nc.stashDraft(convID)
-							draft = ""
-						}
-						// External editor (Ctrl+G)
-						if c.Shortcut(ui.Ctrl, ui.KeyG) {
-							s.openDraftInExternalEditor(convID)
-						}
-						// Reverse fuzzy prompt history search (Ctrl+R)
-						if c.Shortcut(ui.Ctrl, ui.KeyR) {
-							nextOpen := !nc.historySearchOpen
-							nc.closeComposerPopovers()
-							nc.historySearchOpen = nextOpen
-							nc.menuPickIdx = 0
-						}
-					}
-					if compactOverlay {
-						s.tuiComposer.focused = focused
-					}
-					if focused && !popoverHandledKey {
-						if compactOverlay && c.Shortcut(ui.Shift, ui.KeyTab) {
-							s.sendTUIAgentKeys(state.PaneID, []string{"shift+tab"})
-						} else if compactOverlay && isWorking && c.Shortcut(ui.Ctrl, ui.KeyB) {
-							s.sendTUIAgentKeys(state.PaneID, []string{"ctrl+b"})
-						} else if compactOverlay && isWorking && draft == "" && c.Shortcut(ui.Ctrl, ui.KeyC) {
-							s.sendTUIAgentKeys(state.PaneID, []string{"ctrl+c"})
-						} else if c.Shortcut(ui.Cmd, ui.KeyEnter) || c.Shortcut(ui.Ctrl, ui.KeyEnter) {
-							s.submitNativeChat(convID, true)
-						} else if c.Shortcut(ui.Alt, ui.KeyEnter) {
-							s.submitNativeChat(convID, false)
-						} else if c.Shortcut(0, ui.KeyEnter) {
-							s.submitNativeChat(convID, false)
-						} else if len(state.QueuedItems) > 0 && ((draft == "" && c.Shortcut(0, ui.KeyUp)) || c.Shortcut(ui.Alt, ui.KeyUp)) {
-							last := state.QueuedItems[len(state.QueuedItems)-1]
-							nc.setDraft(convID, last.Text)
-							if last.ID != "" {
-								id := last.ID
-								bridge := NewChatBridge(s)
-								s.dispatch(func() { _, _ = bridge.CancelQueuedItem(context.Background(), id) })
+					} else if c.Shortcut(0, ui.KeyEscape) {
+						if compactOverlay && draft == "" {
+							if isWorking {
+								s.sendTUIAgentKeys(state.PaneID, []string{"esc"})
 							} else {
-								s.cancelChatFollowUp()
-							}
-						} else if c.Shortcut(0, ui.KeyEscape) {
-							if compactOverlay && draft == "" {
-								if isWorking {
-									s.sendTUIAgentKeys(state.PaneID, []string{"esc"})
+								now := timeNow()
+								if !s.tuiComposer.lastEscAt.IsZero() && now.Sub(s.tuiComposer.lastEscAt) < 600*time.Millisecond &&
+									history.AgentID(state.Provider) == history.AgentClaudeCode {
+									s.tuiComposer.lastEscAt = time.Time{}
+									s.sendTUIAgentKeys(state.PaneID, []string{"esc", "esc"})
 								} else {
-									now := timeNow()
-									if !s.tuiComposer.lastEscAt.IsZero() && now.Sub(s.tuiComposer.lastEscAt) < 600*time.Millisecond &&
-										history.AgentID(state.Provider) == history.AgentClaudeCode {
-										s.tuiComposer.lastEscAt = time.Time{}
-										s.sendTUIAgentKeys(state.PaneID, []string{"esc", "esc"})
-									} else {
-										s.tuiComposer.lastEscAt = now
-									}
+									s.tuiComposer.lastEscAt = now
 								}
 							}
-						} else if (draft == "" || nc.historyCursor[convID] > 0) && c.Shortcut(0, ui.KeyUp) {
-							hist := s.composerPromptHistoryList(convID, state)
-							if len(hist) > 0 {
-								cur := nc.historyCursor[convID]
-								if cur == 0 {
-									nc.historySavedDraft[convID] = draft
-								}
-								if cur < len(hist) {
-									cur++
-									nc.historyCursor[convID] = cur
-									nc.setDraft(convID, hist[len(hist)-cur])
-								}
+						}
+					} else if (draft == "" || nc.historyCursor[convID] > 0) && c.Shortcut(0, ui.KeyUp) {
+						hist := s.composerPromptHistoryList(convID, state)
+						if len(hist) > 0 {
+							cur := nc.historyCursor[convID]
+							if cur == 0 {
+								nc.historySavedDraft[convID] = draft
 							}
-						} else if nc.historyCursor[convID] > 0 && c.Shortcut(0, ui.KeyDown) {
-							hist := s.composerPromptHistoryList(convID, state)
-							cur := nc.historyCursor[convID] - 1
-							if cur <= 0 {
-								delete(nc.historyCursor, convID)
-								nc.setDraft(convID, nc.historySavedDraft[convID])
-								delete(nc.historySavedDraft, convID)
-							} else {
+							if cur < len(hist) {
+								cur++
 								nc.historyCursor[convID] = cur
 								nc.setDraft(convID, hist[len(hist)-cur])
 							}
 						}
+					} else if nc.historyCursor[convID] > 0 && c.Shortcut(0, ui.KeyDown) {
+						hist := s.composerPromptHistoryList(convID, state)
+						cur := nc.historyCursor[convID] - 1
+						if cur <= 0 {
+							delete(nc.historyCursor, convID)
+							nc.setDraft(convID, nc.historySavedDraft[convID])
+							delete(nc.historySavedDraft, convID)
+						} else {
+							nc.historyCursor[convID] = cur
+							nc.setDraft(convID, hist[len(hist)-cur])
+						}
+					}
+				}
+
+				// Bottom toolbar (.cbar)
+				bar := ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4)
+				barW := bar.Bounds().W // last frame's width; 0 on the first, which reads as roomy
+				barCompact := barW > 0 && surfaceClass(barW) == viewportCompact
+				bar.Children(func() {
+					if chatIconBtn(c.Key("chat-attach"), st, iconPlus, 15, "Add context, attach, or commands", false) {
+						nextOpen := !nc.plusMenuOpen
+						nc.closeComposerPopovers()
+						nc.plusMenuOpen = nextOpen
+						nc.menuPickIdx = 0
 					}
 
-					// Bottom toolbar (.cbar)
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
-						if chatIconBtn(c.Key("chat-attach"), st, iconPlus, 15, "Add context, attach, or commands", false) {
-							nextOpen := !nc.plusMenuOpen
+					if inputMode == "shell" || inputMode == "shell-local" {
+						lbl := "Shell"
+						if inputMode == "shell-local" {
+							lbl = "Local shell"
+						}
+						ui.Row(c).Height(22).Padding(0, 7).AlignItems(ui.Center).Radius(chatPillRadius).
+							Background(st.Warn.Alpha(0.16)).Children(func() {
+							ui.Text(c, lbl).FontSize(11).FontWeight(WeightMedium).TextColor(st.Warn).SingleLine()
+						})
+					} else if inputMode == "btw" {
+						ui.Row(c).Height(22).Padding(0, 7).AlignItems(ui.Center).Radius(chatPillRadius).
+							Background(st.AccentSoft).Children(func() {
+							ui.Text(c, "Side question").FontSize(11).FontWeight(WeightMedium).TextColor(st.Link).SingleLine()
+						})
+					}
+
+					// Execution/permission mode capsule (Shift+Tab cycling via Herdr)
+					agentID := history.AgentID(state.Provider)
+					if compactOverlay && (s.tuiComposer.detectedMode != "" || tuiModeSupportsShiftTab(agentID)) {
+						mode := s.tuiComposer.detectedMode
+						modeLabel := "Default"
+						modeBg := st.Tint
+						modeFg := st.Ink2
+						switch mode {
+						case "plan":
+							modeLabel = "Plan"
+							modeBg = st.AccentSoft
+							modeFg = st.Link
+						case "auto":
+							modeLabel = "Auto"
+							modeBg = st.Ok.Alpha(0.14)
+							modeFg = st.Ok
+						case "accept-edits":
+							modeLabel = "Accept edits"
+							modeBg = st.Warn.Alpha(0.15)
+							modeFg = st.Warn
+						}
+						modeBtn := ui.Row(c.Key("tui-mode-capsule")).Height(24).Padding(0, 8).Gap(4).
+							AlignItems(ui.Center).Radius(chatPillRadius).Background(modeBg)
+						tipped(c, modeBtn, "Cycle execution mode (Shift+Tab)")
+						if modeBtn.Hovered() {
+							modeBtn.Border(1, modeFg.Alpha(0.45))
+						}
+						modeBtn.Children(func() {
+							ui.Box(c).Width(6).Height(6).Radius(3).Background(modeFg)
+							ui.Text(c, modeLabel).FontSize(11.5).FontWeight(WeightMedium).TextColor(modeFg).SingleLine()
+						})
+						if modeBtn.Clicked() {
+							if tuiModeSupportsShiftTab(agentID) {
+								s.sendTUIAgentKeys(state.PaneID, []string{"shift+tab"})
+							} else if agentID == history.AgentCodex {
+								s.sendChatText("/plan")
+							}
+						}
+					}
+
+					// Quick "/" command & "$" skill triggers in TUI overlay for fast CLI discovery
+					if compactOverlay && len(nc.catalog.Commands) > 0 {
+						cmdBtn := ui.Row(c.Key("tui-slash-trigger")).Height(26).Padding(0, 7).AlignItems(ui.Center).Radius(8)
+						fg := st.Ink3
+						if cmdBtn.Hovered() {
+							cmdBtn.Background(st.Tint)
+							fg = st.Ink1
+						}
+						tipped(c, cmdBtn, "Commands (/)")
+						cmdBtn.Children(func() {
+							ui.Text(c, "/").FontSize(12.5).FontWeight(WeightMedium).TextColor(fg).SingleLine()
+						})
+						if cmdBtn.Clicked() {
+							next := draft
+							if next != "" && !strings.HasSuffix(next, " ") && !strings.HasSuffix(next, "\n") {
+								next += " "
+							}
+							nc.setDraft(convID, next+"/")
+							nc.sugDismissedDraft = ""
+						}
+					}
+					if compactOverlay && len(nc.catalog.Skills) > 0 && strings.HasPrefix(nc.catalog.Skills[0].Name, "$") {
+						skBtn := ui.Row(c.Key("tui-dollar-trigger")).Height(26).Padding(0, 7).AlignItems(ui.Center).Radius(8)
+						fg := st.Ink3
+						if skBtn.Hovered() {
+							skBtn.Background(st.Tint)
+							fg = st.Ink1
+						}
+						tipped(c, skBtn, "Skills ($)")
+						skBtn.Children(func() {
+							ui.Text(c, "$").FontSize(12.5).FontWeight(WeightMedium).TextColor(fg).SingleLine()
+						})
+						if skBtn.Clicked() {
+							next := draft
+							if next != "" && !strings.HasSuffix(next, " ") && !strings.HasSuffix(next, "\n") {
+								next += " "
+							}
+							nc.setDraft(convID, next+"$")
+							nc.sugDismissedDraft = ""
+						}
+					}
+
+					// Model + Thinking effort pills: each drops to a short label and then to
+					// an icon when the bar is too narrow (chat_native_chips.go).
+					modelLabel := shortNativeModelName(state.Model)
+					if modelLabel == "" {
+						modelLabel = shortNativeModelName(nc.catalog.DefaultModel)
+					}
+					hasModel := nc.catalog.CanSwitchModel || nc.catalog.ModelPicker != ""
+					if modelLabel == "" {
+						modelLabel = "Model"
+					}
+					effLabel := ""
+					hasEffort := len(efforts) > 0
+					if hasEffort {
+						effLabel = currentEffortLabel(efforts, state.Model, nc.selectedEffort[convID])
+					}
+					var modelW, effortW chipWidths
+					if hasModel {
+						modelW = modelChipWidths(c, modelLabel)
+					}
+					if hasEffort {
+						effortW = effortChipWidths(c, effLabel)
+					}
+					modelLevel, effortLevel := composerChipLevels(
+						composerChipRoom(barW, composerLeadingReserve(inputMode, compactOverlay, nc.catalog), nc.composerTrailingW),
+						modelW, effortW, hasModel, hasEffort)
+
+					if hasModel {
+						if s.composerModelChip(c, st, state.PaneID, modelLabel, modelLevel, nc.modelMenuOpen) {
+							nextOpen := !nc.modelMenuOpen
 							nc.closeComposerPopovers()
-							nc.plusMenuOpen = nextOpen
+							nc.modelMenuOpen = nextOpen
 							nc.menuPickIdx = 0
-						}
-
-						if inputMode == "shell" || inputMode == "shell-local" {
-							lbl := "Shell"
-							if inputMode == "shell-local" {
-								lbl = "Local shell"
-							}
-							ui.Row(c).Height(22).Padding(0, 7).AlignItems(ui.Center).Radius(chatPillRadius).
-								Background(st.Warn.Alpha(0.16)).Children(func() {
-								ui.Text(c, lbl).FontSize(11).FontWeight(WeightMedium).TextColor(st.Warn).SingleLine()
-							})
-						} else if inputMode == "btw" {
-							ui.Row(c).Height(22).Padding(0, 7).AlignItems(ui.Center).Radius(chatPillRadius).
-								Background(st.AccentSoft).Children(func() {
-								ui.Text(c, "Side question").FontSize(11).FontWeight(WeightMedium).TextColor(st.Link).SingleLine()
-							})
-						}
-
-						// Execution/permission mode capsule (Shift+Tab cycling via Herdr)
-						agentID := history.AgentID(state.Provider)
-						if compactOverlay && (s.tuiComposer.detectedMode != "" || tuiModeSupportsShiftTab(agentID)) {
-							mode := s.tuiComposer.detectedMode
-							modeLabel := "Default"
-							modeBg := st.Tint
-							modeFg := st.Ink2
-							switch mode {
-							case "plan":
-								modeLabel = "Plan"
-								modeBg = st.AccentSoft
-								modeFg = st.Link
-							case "auto":
-								modeLabel = "Auto"
-								modeBg = st.Ok.Alpha(0.14)
-								modeFg = st.Ok
-							case "accept-edits":
-								modeLabel = "Accept edits"
-								modeBg = st.Warn.Alpha(0.15)
-								modeFg = st.Warn
-							}
-							modeBtn := ui.Row(c.Key("tui-mode-capsule")).Height(24).Padding(0, 8).Gap(4).
-								AlignItems(ui.Center).Radius(chatPillRadius).Background(modeBg)
-							tipped(c, modeBtn, "Cycle execution mode (Shift+Tab)")
-							if modeBtn.Hovered() {
-								modeBtn.Border(1, modeFg.Alpha(0.45))
-							}
-							modeBtn.Children(func() {
-								ui.Box(c).Width(6).Height(6).Radius(3).Background(modeFg)
-								ui.Text(c, modeLabel).FontSize(11.5).FontWeight(WeightMedium).TextColor(modeFg).SingleLine()
-							})
-							if modeBtn.Clicked() {
-								if tuiModeSupportsShiftTab(agentID) {
-									s.sendTUIAgentKeys(state.PaneID, []string{"shift+tab"})
-								} else if agentID == history.AgentCodex {
-									s.sendChatText("/plan")
-								}
-							}
-						}
-
-						// Quick "/" command & "$" skill triggers in TUI overlay for fast CLI discovery
-						if compactOverlay && len(nc.catalog.Commands) > 0 {
-							cmdBtn := ui.Row(c.Key("tui-slash-trigger")).Height(26).Padding(0, 7).AlignItems(ui.Center).Radius(8)
-							fg := st.Ink3
-							if cmdBtn.Hovered() {
-								cmdBtn.Background(st.Tint)
-								fg = st.Ink1
-							}
-							tipped(c, cmdBtn, "Commands (/)")
-							cmdBtn.Children(func() {
-								ui.Text(c, "/").FontSize(12.5).FontWeight(WeightMedium).TextColor(fg).SingleLine()
-							})
-							if cmdBtn.Clicked() {
-								next := draft
-								if next != "" && !strings.HasSuffix(next, " ") && !strings.HasSuffix(next, "\n") {
-									next += " "
-								}
-								nc.setDraft(convID, next+"/")
-								nc.sugDismissedDraft = ""
-							}
-						}
-						if compactOverlay && len(nc.catalog.Skills) > 0 && strings.HasPrefix(nc.catalog.Skills[0].Name, "$") {
-							skBtn := ui.Row(c.Key("tui-dollar-trigger")).Height(26).Padding(0, 7).AlignItems(ui.Center).Radius(8)
-							fg := st.Ink3
-							if skBtn.Hovered() {
-								skBtn.Background(st.Tint)
-								fg = st.Ink1
-							}
-							tipped(c, skBtn, "Skills ($)")
-							skBtn.Children(func() {
-								ui.Text(c, "$").FontSize(12.5).FontWeight(WeightMedium).TextColor(fg).SingleLine()
-							})
-							if skBtn.Clicked() {
-								next := draft
-								if next != "" && !strings.HasSuffix(next, " ") && !strings.HasSuffix(next, "\n") {
-									next += " "
-								}
-								nc.setDraft(convID, next+"$")
-								nc.sugDismissedDraft = ""
-							}
-						}
-
-						// Model switcher pill
-						modelLabel := shortNativeModelName(state.Model)
-						if modelLabel == "" {
-							modelLabel = shortNativeModelName(nc.catalog.DefaultModel)
-						}
-						if nc.catalog.CanSwitchModel || nc.catalog.ModelPicker != "" {
-							btnLabel := "Model"
-							if modelLabel != "" {
-								btnLabel = modelLabel
-							}
-							mBtn := ui.Row(c.Key("chat-model")).Padding(3, 8).Gap(4).AlignItems(ui.Center).Radius(chatPillRadius)
-							fg := st.Ink2
-							if mBtn.Hovered() || nc.modelMenuOpen {
-								mBtn.Background(st.Tint)
-								fg = st.Ink1
-							}
-							mBtn.Children(func() {
-								ui.Text(c, btnLabel).FontSize(12).TextColor(fg).SingleLine()
-								ui.Icon(c, iconChevronDown).Size(12, 12).TextColor(st.Ink3)
-							})
-							if mBtn.Clicked() {
-								nextOpen := !nc.modelMenuOpen
-								nc.closeComposerPopovers()
-								nc.modelMenuOpen = nextOpen
-								nc.menuPickIdx = 0
-								if nextOpen {
-									for i, m := range nc.catalog.Models {
-										if m.ID == state.Model {
-											nc.menuPickIdx = i
-											break
-										}
+							if nextOpen {
+								for i, m := range nc.catalog.Models {
+									if m.ID == state.Model {
+										nc.menuPickIdx = i
+										break
 									}
 								}
 							}
 						}
-
-						// Standalone Thinking Effort pill next to Model switcher
-						if len(efforts) > 0 {
-							effLabel := currentEffortLabel(efforts, state.Model, nc.selectedEffort[convID])
-							eBtn := ui.Row(c.Key("chat-effort")).Padding(3, 8).Gap(4).AlignItems(ui.Center).Radius(chatPillRadius)
-							tipped(c, eBtn, "Thinking effort")
-							fg := st.Ink2
-							if eBtn.Hovered() || nc.effortMenuOpen {
-								eBtn.Background(st.Tint)
-								fg = st.Ink1
-							}
-							eBtn.Children(func() {
-								ui.Icon(c, iconSparkles).Size(12, 12).TextColor(st.Ink3)
-								ui.Text(c, effLabel).FontSize(12).TextColor(fg).SingleLine()
-								ui.Icon(c, iconChevronDown).Size(11, 11).TextColor(st.Ink3)
-							})
-							if eBtn.Clicked() {
-								nextOpen := !nc.effortMenuOpen
-								nc.closeComposerPopovers()
-								nc.effortMenuOpen = nextOpen
-								nc.menuPickIdx = 0
-								if nextOpen {
-									for i, eff := range efforts {
-										if eff.Label == effLabel {
-											nc.menuPickIdx = i
-											break
-										}
+					}
+					if hasEffort {
+						if s.composerEffortChip(c, st, effLabel, effortLevel, nc.effortMenuOpen) {
+							nextOpen := !nc.effortMenuOpen
+							nc.closeComposerPopovers()
+							nc.effortMenuOpen = nextOpen
+							nc.menuPickIdx = 0
+							if nextOpen {
+								for i, eff := range efforts {
+									if eff.Label == effLabel {
+										nc.menuPickIdx = i
+										break
 									}
 								}
 							}
 						}
+					}
 
-						ui.Spacer(c)
+					ui.Spacer(c)
+
+					// Everything right of the spacer is one cluster whose width
+					// (last frame) is taken off the chips' room above.
+					trailing := ui.Row(c.Key("composer-trailing")).AlignItems(ui.Center).Gap(4).Shrink(0)
+					if w := trailing.Bounds().W; w > 0 {
+						nc.composerTrailingW = w
+					}
+					trailing.Children(func() {
 
 						// Quiet TUI micro-status metadata (replaces clipped native TUI status line)
-						if compactOverlay {
+						if compactOverlay && !barCompact {
 							var metaParts []string
 							if s.git != nil && s.git.snapshot.Branch != "" {
 								b := s.git.snapshot.Branch
@@ -1282,7 +1285,7 @@ func (s *Shell) renderNativeChatComposerWithOverlay(c *ui.Context, state ChatBri
 						}
 
 						// Draft token estimate for long prompts (>400 chars)
-						if estTok := estimateDraftTokens(draft, snippets); estTok > 0 {
+						if estTok := estimateDraftTokens(draft, snippets); estTok > 0 && !barCompact {
 							estEl := ui.Text(c, "~"+formatContextTokens(int64(estTok))).
 								FontSize(11).TextColor(st.Ink4).SingleLine()
 							tipped(c, estEl, "Estimated draft tokens")
@@ -1387,9 +1390,10 @@ func (s *Shell) renderNativeChatComposerWithOverlay(c *ui.Context, state ChatBri
 					})
 				})
 			})
+		})
 	}
 
-	outer := ui.Column(c.Key("composer-outer:" + convID)).FillWidth().Padding(padTop, 0, padBottom, 0)
+	outer := ui.Column(c.Key("composer-outer:"+convID)).FillWidth().Padding(padTop, 0, padBottom, 0)
 	outer.Children(func() {
 		if compactOverlay {
 			ui.Column(c).FillWidth().Padding(0, padX).Children(renderComposerInner)

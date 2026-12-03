@@ -362,7 +362,10 @@ type Shell struct {
 
 	// sidebarCollapsed hides the sidebar (2026-10-06 A6): session-only
 	// presentation state, toggled from the header's leading cluster.
-	sidebarCollapsed     bool
+	sidebarCollapsed bool
+	// sidebarFold folds the sidebar when the window narrows and gives it back
+	// when it widens again (responsive.go); a manual toggle disarms the restore.
+	sidebarFold          autoFold
 	railsZoomed          bool
 	railsZoomPrevSidebar bool
 	// sidebarSlideW is the sidebar's animated width this frame: the title
@@ -995,6 +998,7 @@ func (s *Shell) AttachWindow(win *mygo.Window) {
 // toggleSidebar flips the sidebar's collapsed state (2026-10-06 A6).
 func (s *Shell) toggleSidebar() {
 	s.sidebarCollapsed = !s.sidebarCollapsed
+	s.sidebarFold.userToggled()
 	s.railsZoomed = false
 }
 
@@ -1107,6 +1111,10 @@ func (s *Shell) View(c *ui.Context) {
 		if c.Shortcut(sidePanelToggleBinding.Modifiers, sidePanelToggleBinding.Key) {
 			s.toggleSidePanel()
 		}
+		// The window narrowing folds the sidebar like a phone's drawer; widening
+		// brings it back unless the user took over (responsive.go).
+		windowW, _ := c.Size()
+		s.sidebarFold.step(windowW, windowCompactBelow, windowRestoreAbove, &s.sidebarCollapsed)
 		s.syncRouteVisibility()
 		// History walks (chrome Back/Forward, ⌘[/⌘]) land on workspace
 		// locations that carry a selection query; the mirror applies it.

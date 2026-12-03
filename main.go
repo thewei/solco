@@ -211,10 +211,11 @@ func main() {
 			Title:  "Solco",
 			Width:  1280,
 			Height: 820,
-			// Sidebar (250) + a usable content column + a closed right
-			// panel: below this the titlebar tools and diff gutters squeeze
-			// into unreadability (2026-10-06 F41).
-			MinWidth:  720,
+			// A usable content column with the sidebar folded: the shell folds
+			// the sidebar itself below windowCompactBelow (responsive.go), so
+			// the floor is the content's, not sidebar + content (2026-10-06
+			// F41 set 720 while the sidebar could not fold).
+			MinWidth:  600,
 			MinHeight: 420,
 			// Restore the last bounds (position/size/maximized) unless the
 			// user disabled restoration in Settings → General.

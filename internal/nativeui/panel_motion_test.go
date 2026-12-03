@@ -70,8 +70,48 @@ func TestWorkspaceRouteHasNoRightRailAcrossWidths(t *testing.T) {
 		if tt.HasText("Show Workspace Tools") || tt.HasText("History details") || tt.HasText("Listening ports") {
 			t.Fatalf("right rail returned at %dx%d: %q", size[0], size[1], tt.Texts())
 		}
-		if !tt.HasText("History view") {
-			t.Fatal("the sidebar's search row disappeared on resize")
+		// The sidebar folds itself in a narrow window (responsive.go) and is
+		// back once the window is wide again.
+		wantSidebar := float32(size[0]) > windowRestoreAbove || (float32(size[0]) >= windowCompactBelow && !s.sidebarCollapsed)
+		if size[0] < int(windowCompactBelow) {
+			wantSidebar = false
 		}
+		if got := tt.HasText("History view"); got != wantSidebar {
+			t.Fatalf("at %dx%d the sidebar's search row shown = %v, want %v", size[0], size[1], got, wantSidebar)
+		}
+	}
+}
+
+func TestNarrowWindowFoldsTheSidebarAndWideningRestoresIt(t *testing.T) {
+	s := slideTestShell(t)
+	tt := slideWithoutMotion(s)
+	tt.SetSize(1280, 800)
+	tt.Frame()
+	if s.sidebarCollapsed {
+		t.Fatal("a wide window starts with the sidebar open")
+	}
+	tt.SetSize(760, 800)
+	tt.Frame()
+	tt.Frame()
+	if !s.sidebarCollapsed || tt.HasText("No active agents") {
+		t.Fatal("a narrow window must fold the sidebar")
+	}
+	tt.SetSize(1280, 800)
+	tt.Frame()
+	tt.Frame()
+	if s.sidebarCollapsed || !tt.HasText("No active agents") {
+		t.Fatal("widening must restore the sidebar the window folded")
+	}
+
+	// A sidebar the user closed on a wide window stays closed.
+	s.toggleSidebar()
+	tt.Frame()
+	tt.SetSize(760, 800)
+	tt.Frame()
+	tt.SetSize(1280, 800)
+	tt.Frame()
+	tt.Frame()
+	if !s.sidebarCollapsed {
+		t.Fatal("the window must not reopen a sidebar the user closed")
 	}
 }
