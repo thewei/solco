@@ -463,6 +463,32 @@ func (s *Shell) renderNativeChatComposerWithOverlay(c *ui.Context, state ChatBri
 			nc.effortMenuOpen = false
 			popoverHandledKey = true
 		}
+	} else if nc.historySearchOpen {
+		matches := filterPromptHistory(s.composerPromptHistoryList(convID, state), nc.historySearchQuery)
+		total := len(matches)
+		if total > 0 {
+			if nc.menuPickIdx < 0 || nc.menuPickIdx >= total {
+				nc.menuPickIdx = 0
+			}
+			if c.Shortcut(0, ui.KeyDown) {
+				nc.menuPickIdx = (nc.menuPickIdx + 1) % total
+				popoverHandledKey = true
+			} else if c.Shortcut(0, ui.KeyUp) {
+				nc.menuPickIdx = (nc.menuPickIdx - 1 + total) % total
+				popoverHandledKey = true
+			} else if c.Shortcut(0, ui.KeyEnter) || c.Shortcut(0, ui.KeyTab) {
+				nc.setDraft(convID, matches[nc.menuPickIdx])
+				draft = matches[nc.menuPickIdx]
+				nc.historySearchOpen = false
+				nc.historySearchQuery = ""
+				popoverHandledKey = true
+			}
+		}
+		if c.Shortcut(0, ui.KeyEscape) {
+			nc.historySearchOpen = false
+			nc.historySearchQuery = ""
+			popoverHandledKey = true
+		}
 	} else if nc.contextCardOpen {
 		if c.Shortcut(0, ui.KeyEscape) {
 			nc.contextCardOpen = false
@@ -688,6 +714,15 @@ func (s *Shell) renderNativeChatComposerWithOverlay(c *ui.Context, state ChatBri
 							nc.stashDraft(convID)
 							draft = ""
 						}
+						// Reverse fuzzy prompt history search (Ctrl+R)
+						if c.Shortcut(ui.Ctrl, ui.KeyR) {
+							nc.historySearchOpen = !nc.historySearchOpen
+							nc.historySearchQuery = ""
+							nc.modelMenuOpen = false
+							nc.effortMenuOpen = false
+							nc.contextCardOpen = false
+							nc.menuPickIdx = 0
+						}
 					}
 					if compactOverlay {
 						s.tuiComposer.focused = focused
@@ -701,8 +736,20 @@ func (s *Shell) renderNativeChatComposerWithOverlay(c *ui.Context, state ChatBri
 							s.sendTUIAgentKeys(state.PaneID, []string{"ctrl+c"})
 						} else if c.Shortcut(ui.Cmd, ui.KeyEnter) || c.Shortcut(ui.Ctrl, ui.KeyEnter) {
 							s.submitNativeChat(convID, true)
+						} else if c.Shortcut(ui.Alt, ui.KeyEnter) {
+							s.submitNativeChat(convID, false)
 						} else if c.Shortcut(0, ui.KeyEnter) {
 							s.submitNativeChat(convID, false)
+						} else if len(state.QueuedItems) > 0 && ((draft == "" && c.Shortcut(0, ui.KeyUp)) || c.Shortcut(ui.Alt, ui.KeyUp)) {
+							last := state.QueuedItems[len(state.QueuedItems)-1]
+							nc.setDraft(convID, last.Text)
+							if last.ID != "" {
+								id := last.ID
+								bridge := NewChatBridge(s)
+								s.dispatch(func() { _, _ = bridge.CancelQueuedItem(context.Background(), id) })
+							} else {
+								s.cancelChatFollowUp()
+							}
 						} else if c.Shortcut(0, ui.KeyEscape) {
 							if compactOverlay && draft == "" {
 								if isWorking {
@@ -1010,9 +1057,9 @@ func (s *Shell) renderNativeChatComposerWithOverlay(c *ui.Context, state ChatBri
 							}
 						}
 
-						sendTip := "Send"
+						sendTip := "Send (↵)"
 						if isWorking && state.Features.Queue {
-							sendTip = "Queue message (⌘↵ to interrupt)"
+							sendTip = "Queue / Steer (⌥↵ queue · ⌘↵ interrupt)"
 						}
 						if chatSendBtn(c.Key("chat-send"), st, sendTip, !canSend) {
 							s.submitNativeChat(convID, false)
@@ -1063,8 +1110,9 @@ func (s *Shell) renderNativeChatComposerPopovers(c *ui.Context, state ChatBridge
 	hasSug := len(suggestions) > 0 && trigger != nil
 	hasModel := nc.modelMenuOpen
 	hasEffort := nc.effortMenuOpen && len(efforts) > 0
+	hasHistory := nc.historySearchOpen
 	hasCtx := nc.contextCardOpen && state.ContextTokens != nil && *state.ContextTokens > 0
-	if !hasSug && !hasModel && !hasEffort && !hasCtx {
+	if !hasSug && !hasModel && !hasEffort && !hasHistory && !hasCtx {
 		return
 	}
 
@@ -1078,6 +1126,8 @@ func (s *Shell) renderNativeChatComposerPopovers(c *ui.Context, state ChatBridge
 			s.renderNativeModelPanel(c, state)
 		} else if hasEffort {
 			s.renderNativeEffortPanel(c, convID, state, efforts)
+		} else if hasHistory {
+			s.renderNativeHistorySearchPanel(c, convID, state)
 		} else if hasCtx {
 			s.renderNativeContextCard(c, state, *state.ContextTokens)
 		} else if hasSug {
@@ -1130,6 +1180,71 @@ func (s *Shell) renderNativeChatComposerPopovers(c *ui.Context, state ChatBridge
 				chatCenteredCol(c, padX, renderPop)
 			}
 		})
+}
+
+func (s *Shell) renderNativeHistorySearchPanel(c *ui.Context, convID string, state ChatBridgeState) {
+	t := c.Theme()
+	st := chatStyleFor(t.Dark)
+	nc := &s.nativeChat
+	matches := filterPromptHistory(s.composerPromptHistoryList(convID, state), nc.historySearchQuery)
+
+	panel := chatPopoverShadow(
+		ui.Column(c).FillWidth().Padding(10, 12).Gap(6).Clip().
+			Radius(chatCardRadius).Background(st.Panel).Border(1, st.Hair2),
+		t.Dark,
+	)
+	panel.Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+			ui.Text(c, "Prompt history").FontSize(13).FontWeight(WeightMedium).TextColor(st.Ink1)
+			ui.Spacer(c)
+			ui.Text(c, "↑↓ · ↵ · Esc").FontSize(11).TextColor(st.Ink4).SingleLine()
+			if chatIconBtn(c.Key("hist-panel-close"), st, iconClose, 13, "Close", false) {
+				nc.historySearchOpen = false
+				nc.historySearchQuery = ""
+			}
+		})
+		q := nc.historySearchQuery
+		textField(c.Key("hist-search-input"), &q).FillWidth().Placeholder("Search previous prompts…").Label("Search prompt history")
+		if q != nc.historySearchQuery {
+			nc.historySearchQuery = q
+			nc.menuPickIdx = 0
+		}
+		ui.Scroll(c.Key("hist-panel-scroll")).FillWidth().MaxHeight(220).Children(func() {
+			ui.Column(c).FillWidth().Gap(1).Children(func() {
+				if len(matches) == 0 {
+					ui.Row(c).FillWidth().Padding(8, 10).Children(func() {
+						ui.Text(c, "No matching prompts").FontSize(12).TextColor(st.Ink3)
+					})
+					return
+				}
+				for idx, item := range matches {
+					txt := item
+					i := idx
+					picked := nc.menuPickIdx == i
+					singleLine := strings.ReplaceAll(txt, "\n", " ↵ ")
+					row := ui.Row(c.Key(fmt.Sprintf("hist:%d", i))).FillWidth().Padding(6, 10).Gap(8).
+						AlignItems(ui.Center).Radius(8)
+					if picked || row.Hovered() {
+						row.Background(st.Tint2)
+						if row.Hovered() {
+							nc.menuPickIdx = i
+						}
+					}
+					row.Children(func() {
+						if picked {
+							ui.Box(c).Width(2).Height(15).Radius(1).Background(st.Accent)
+						}
+						ui.Text(c, singleLine).FontSize(12.5).TextColor(st.Ink1).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+					})
+					if row.Clicked() {
+						nc.setDraft(convID, txt)
+						nc.historySearchOpen = false
+						nc.historySearchQuery = ""
+					}
+				}
+			})
+		})
+	})
 }
 
 func (s *Shell) renderNativeModelPanel(c *ui.Context, state ChatBridgeState) {

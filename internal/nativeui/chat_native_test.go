@@ -193,3 +193,15 @@ func TestExtractLongPasteAndDraftStash(t *testing.T) {
 		t.Fatalf("restoreStashedDraft failed, draft=%q", nc.draftFor("c1"))
 	}
 }
+
+func TestFilterPromptHistory(t *testing.T) {
+	items := []string{"first prompt", "fix build error", "first prompt", "deploy release"}
+	all := filterPromptHistory(items, "")
+	if len(all) != 3 || all[0] != "deploy release" || all[1] != "first prompt" {
+		t.Fatalf("newest-first dedup failed: %+v", all)
+	}
+	hits := filterPromptHistory(items, "BUILD")
+	if len(hits) != 1 || hits[0] != "fix build error" {
+		t.Fatalf("fuzzy filter failed: %+v", hits)
+	}
+}

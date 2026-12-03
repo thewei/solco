@@ -64,10 +64,12 @@ type nativeChatState struct {
 	composerFocused   map[string]bool
 	composerBoxHeight float32
 
-	promptHistory     map[string][]string
-	historyCursor     map[string]int
-	historySavedDraft map[string]string
-	pastedSnippets    map[string][]nativePastedSnippet
+	promptHistory      map[string][]string
+	historyCursor      map[string]int
+	historySavedDraft  map[string]string
+	historySearchOpen  bool
+	historySearchQuery string
+	pastedSnippets     map[string][]nativePastedSnippet
 	nextPasteSeq      int
 	expandedPasteID   int
 	stashedDraft      map[string]string
@@ -225,6 +227,29 @@ func extractLongPaste(prev, next string) (remaining, pasted string, ok bool) {
 	}
 	rem := prev[:p] + prev[sPrev:]
 	return rem, inserted, true
+}
+
+// filterPromptHistory returns matching prompts newest-first, deduplicated,
+// filtered by case-insensitive substring query (for Ctrl+R fuzzy search).
+func filterPromptHistory(items []string, query string) []string {
+	q := strings.ToLower(strings.TrimSpace(query))
+	seen := map[string]bool{}
+	var out []string
+	for i := len(items) - 1; i >= 0; i-- {
+		txt := strings.TrimSpace(items[i])
+		if txt == "" || seen[txt] {
+			continue
+		}
+		if q != "" && !strings.Contains(strings.ToLower(txt), q) {
+			continue
+		}
+		seen[txt] = true
+		out = append(out, txt)
+		if len(out) >= 30 {
+			break
+		}
+	}
+	return out
 }
 
 func (nc *nativeChatState) draftFor(convID string) string {
