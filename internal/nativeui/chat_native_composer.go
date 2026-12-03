@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/thewei/solco/internal/agentcatalog"
+	"github.com/thewei/solco/internal/history"
 )
 
 func (s *Shell) ensureNativeChatCatalog(provider, root string) {
@@ -179,6 +181,14 @@ func (s *Shell) submitNativeChat(convID string, interrupt bool) {
 	delete(nc.historySavedDraft, convID)
 	nc.setDraft(convID, "")
 	delete(nc.attachments, convID)
+
+	// If a KindTerminal command (e.g. /config, /resume, /mcp, /permissions) is
+	// submitted from TUI Composer, yield keyboard focus to terminal.View so the
+	// user can immediately navigate the TUI's interactive menu.
+	provider, _ := s.chatProvider()
+	if agentcatalog.Classify(provider, payload) == agentcatalog.KindTerminal {
+		s.tuiComposer.focused = false
+	}
 
 	bridge := NewChatBridge(s)
 	s.dispatch(func() {
@@ -559,13 +569,30 @@ func (s *Shell) renderNativeChatComposerWithOverlay(c *ui.Context, state ChatBri
 						s.tuiComposer.focused = focused
 					}
 					if focused && !popoverHandledKey {
-						if c.Shortcut(ui.Cmd, ui.KeyEnter) || c.Shortcut(ui.Ctrl, ui.KeyEnter) {
+						if compactOverlay && c.Shortcut(ui.Shift, ui.KeyTab) {
+							s.sendTUIAgentKeys(state.PaneID, []string{"shift+tab"})
+						} else if compactOverlay && isWorking && c.Shortcut(ui.Ctrl, ui.KeyB) {
+							s.sendTUIAgentKeys(state.PaneID, []string{"ctrl+b"})
+						} else if compactOverlay && isWorking && draft == "" && c.Shortcut(ui.Ctrl, ui.KeyC) {
+							s.sendTUIAgentKeys(state.PaneID, []string{"ctrl+c"})
+						} else if c.Shortcut(ui.Cmd, ui.KeyEnter) || c.Shortcut(ui.Ctrl, ui.KeyEnter) {
 							s.submitNativeChat(convID, true)
 						} else if c.Shortcut(0, ui.KeyEnter) {
 							s.submitNativeChat(convID, false)
 						} else if c.Shortcut(0, ui.KeyEscape) {
-							if compactOverlay {
-								s.closeTUIComposer(state.PaneID)
+							if compactOverlay && draft == "" {
+								if isWorking {
+									s.sendTUIAgentKeys(state.PaneID, []string{"esc"})
+								} else {
+									now := timeNow()
+									if !s.tuiComposer.lastEscAt.IsZero() && now.Sub(s.tuiComposer.lastEscAt) < 600*time.Millisecond &&
+										history.AgentID(state.Provider) == history.AgentClaudeCode {
+										s.tuiComposer.lastEscAt = time.Time{}
+										s.sendTUIAgentKeys(state.PaneID, []string{"esc", "esc"})
+									} else {
+										s.tuiComposer.lastEscAt = now
+									}
+								}
 							}
 						} else if (draft == "" || nc.historyCursor[convID] > 0) && c.Shortcut(0, ui.KeyUp) {
 							hist := s.composerPromptHistoryList(convID, state)
@@ -613,6 +640,46 @@ func (s *Shell) renderNativeChatComposerWithOverlay(c *ui.Context, state ChatBri
 										}
 									})
 								})
+							}
+						}
+
+						// Execution/permission mode capsule (Shift+Tab cycling via Herdr)
+						agentID := history.AgentID(state.Provider)
+						if compactOverlay && (s.tuiComposer.detectedMode != "" || tuiModeSupportsShiftTab(agentID)) {
+							mode := s.tuiComposer.detectedMode
+							modeLabel := "Default"
+							modeBg := st.Tint
+							modeFg := st.Ink2
+							switch mode {
+							case "plan":
+								modeLabel = "Plan"
+								modeBg = st.AccentSoft
+								modeFg = st.Link
+							case "auto":
+								modeLabel = "Auto"
+								modeBg = st.Ok.Alpha(0.14)
+								modeFg = st.Ok
+							case "accept-edits":
+								modeLabel = "Accept edits"
+								modeBg = st.Warn.Alpha(0.15)
+								modeFg = st.Warn
+							}
+							modeBtn := ui.Row(c.Key("tui-mode-capsule")).Height(24).Padding(0, 8).Gap(4).
+								AlignItems(ui.Center).Radius(chatPillRadius).Background(modeBg)
+							modeBtn.Tooltip("Cycle execution mode (Shift+Tab)")
+							if modeBtn.Hovered() {
+								modeBtn.Border(1, modeFg.Alpha(0.45))
+							}
+							modeBtn.Children(func() {
+								ui.Box(c).Width(6).Height(6).Radius(3).Background(modeFg)
+								ui.Text(c, modeLabel).FontSize(11.5).FontWeight(WeightMedium).TextColor(modeFg).SingleLine()
+							})
+							if modeBtn.Clicked() {
+								if tuiModeSupportsShiftTab(agentID) {
+									s.sendTUIAgentKeys(state.PaneID, []string{"shift+tab"})
+								} else if agentID == history.AgentCodex {
+									s.sendChatText("/plan")
+								}
 							}
 						}
 
@@ -782,6 +849,22 @@ func (s *Shell) renderNativeChatComposerWithOverlay(c *ui.Context, state ChatBri
 						}
 
 						if isWorking {
+							if compactOverlay && history.AgentID(state.Provider) == history.AgentClaudeCode {
+								bgBtn := ui.Row(c.Key("chat-bg-task")).Padding(4, 9).Gap(4).AlignItems(ui.Center).
+									Radius(chatPillRadius).Border(1, st.Hair2)
+								bgBtn.Tooltip("Move running task to background (Ctrl+B)")
+								bfg := st.Ink2
+								if bgBtn.Hovered() {
+									bgBtn.Background(st.Tint)
+									bfg = st.Ink1
+								}
+								bgBtn.Children(func() {
+									ui.Text(c, "Bg").FontSize(11.5).TextColor(bfg).SingleLine()
+								})
+								if bgBtn.Clicked() {
+									s.sendTUIAgentKeys(state.PaneID, []string{"ctrl+b"})
+								}
+							}
 							stopBtn := ui.Row(c.Key("chat-stop")).Padding(4, 10).Gap(5).AlignItems(ui.Center).
 								Radius(chatPillRadius).Border(1, st.Hair2)
 							fg := st.Ink2

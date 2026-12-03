@@ -7,6 +7,7 @@
 package nativeui
 
 import (
+	"context"
 	"log/slog"
 	"math"
 	"strings"
@@ -58,11 +59,15 @@ type tuiComposerState struct {
 	dragDist        float32
 	suppressClickID string
 	// cached TUI composer height measurement to avoid scanning term.Text() every frame.
-	cachedPaneID   string
-	cachedRows     int
-	cachedBodyH    float32
-	cachedMinH     float32
-	cachedMeasured time.Time
+	cachedPaneID    string
+	cachedRows      int
+	cachedBodyH     float32
+	cachedMinH      float32
+	cachedMeasured  time.Time
+	detectedMode    string
+	detectedSandbox bool
+	lastEscAt       time.Time
+	rowOffsets      map[history.AgentID]int
 }
 
 // clampTUIComposerButtonY normalizes the persisted vertical ratio for the
@@ -320,6 +325,12 @@ func (s *Shell) tuiComposerMinHeight(surface *terminalSurface, bodyH float32) fl
 		screen = surface.term.Text()
 	}
 	tuiRows := detectTUIComposerRows(screen, provider)
+	if offset := s.tuiComposer.rowOffsets[provider]; offset != 0 {
+		tuiRows = max(2, min(10, tuiRows+offset))
+	}
+	mode, sandbox := detectTUIMode(screen, provider)
+	s.tuiComposer.detectedMode = mode
+	s.tuiComposer.detectedSandbox = sandbox
 
 	var cellH float32
 	if rows > 0 && bodyH > 12 {
@@ -425,6 +436,81 @@ func (s *Shell) renderTUIComposerHeaderButton(c *ui.Context, k *gorexColors, sur
 	if btn.Clicked() {
 		s.toggleTUIComposer(surface.paneID)
 	}
+}
+
+// tuiModeSupportsShiftTab reports whether the agent TUI cycles execution /
+// permission modes via Shift+Tab.
+func tuiModeSupportsShiftTab(provider history.AgentID) bool {
+	switch provider {
+	case history.AgentClaudeCode, history.AgentAntigravity, history.AgentGemini:
+		return true
+	default:
+		return false
+	}
+}
+
+// detectTUIMode scans the bottom 3 non-empty lines of the terminal screen to
+// infer the Agent TUI's active execution/permission mode and sandbox status.
+func detectTUIMode(screen string, provider history.AgentID) (mode string, sandbox bool) {
+	if strings.TrimSpace(screen) == "" {
+		return "", false
+	}
+	rawLines := strings.Split(strings.ReplaceAll(screen, "\r\n", "\n"), "\n")
+	var tail []string
+	for i := len(rawLines) - 1; i >= 0 && len(tail) < 3; i-- {
+		line := strings.TrimSpace(rawLines[i])
+		if line != "" {
+			tail = append(tail, strings.ToLower(line))
+		}
+	}
+	joined := strings.Join(tail, " ")
+	sandbox = strings.Contains(joined, "sandbox")
+	switch {
+	case strings.Contains(joined, "plan mode") || strings.Contains(joined, "· plan") || strings.Contains(joined, "[plan]") || strings.Contains(joined, "mode: plan"):
+		mode = "plan"
+	case strings.Contains(joined, "accept edits") || strings.Contains(joined, "accept-edits"):
+		mode = "accept-edits"
+	case strings.Contains(joined, "auto mode") || strings.Contains(joined, "auto-approve") || strings.Contains(joined, "· auto") || strings.Contains(joined, "[auto]") || strings.Contains(joined, "bypass permissions"):
+		mode = "auto"
+	case strings.Contains(joined, "manual") || strings.Contains(joined, "default mode") || strings.Contains(joined, "shift+tab"):
+		mode = "default"
+	}
+	return mode, sandbox
+}
+
+// sendTUIAgentKeys forwards named terminal keys (e.g. shift+tab, ctrl+b, esc)
+// directly to the bound Agent pane via Herdr without leaving the Composer.
+func (s *Shell) sendTUIAgentKeys(paneID string, keys []string) {
+	if s.runtime == nil || paneID == "" || len(keys) == 0 {
+		return
+	}
+	instance := s.activeInstance
+	s.tuiComposer.cachedMeasured = time.Time{} // refresh mode/rows on next frame
+	s.dispatch(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = s.runtime.SendAgentKeys(ctx, instance, paneID, keys)
+	})
+}
+
+// adjustTUIComposerRows fine-tunes the clipped TUI composer row count per
+// provider (e.g. for custom statusLine setups).
+func (s *Shell) adjustTUIComposerRows(provider history.AgentID, delta int) {
+	if provider == "" || delta == 0 {
+		return
+	}
+	if s.tuiComposer.rowOffsets == nil {
+		s.tuiComposer.rowOffsets = map[history.AgentID]int{}
+	}
+	next := s.tuiComposer.rowOffsets[provider] + delta
+	if next < -3 {
+		next = -3
+	}
+	if next > 4 {
+		next = 4
+	}
+	s.tuiComposer.rowOffsets[provider] = next
+	s.tuiComposer.cachedMeasured = time.Time{}
 }
 
 // renderTUIComposerToggle draws the vertically draggable rounded-rectangle

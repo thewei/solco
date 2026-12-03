@@ -80,6 +80,27 @@ func TestDetectTUIComposerRows(t *testing.T) {
 	}
 }
 
+func TestDetectTUIMode(t *testing.T) {
+	cases := []struct {
+		name        string
+		screen      string
+		provider    history.AgentID
+		wantMode    string
+		wantSandbox bool
+	}{
+		{"claude plan", "❯ \n  plan mode · shift+tab to cycle", history.AgentClaudeCode, "plan", false},
+		{"claude accept edits", "❯ \n  accept edits on · shift+tab", history.AgentClaudeCode, "accept-edits", false},
+		{"agy auto sandbox", "❯ \n  Auto mode · sandbox · Gemini 3.8 Flash", history.AgentAntigravity, "auto", true},
+		{"default hint", "❯ \n  ? for shortcuts · shift+tab to cycle", history.AgentClaudeCode, "default", false},
+	}
+	for _, tc := range cases {
+		mode, sandbox := detectTUIMode(tc.screen, tc.provider)
+		if mode != tc.wantMode || sandbox != tc.wantSandbox {
+			t.Errorf("%s: got (%q, %v), want (%q, %v)", tc.name, mode, sandbox, tc.wantMode, tc.wantSandbox)
+		}
+	}
+}
+
 func TestTUIComposerToggleAndFocusLifecycle(t *testing.T) {
 	shell := NewShell()
 	shell.projection = herdr.Projection{
