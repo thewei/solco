@@ -3,6 +3,7 @@ package rtc
 import (
 	"bytes"
 	"context"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -22,6 +23,7 @@ type phone struct {
 	pointer   *webrtc.DataChannel
 	rtpCount  atomic.Int64
 	mediaSSRC atomic.Uint32
+	codecFmtp atomic.Value // string: the fmtp line of the payload type the video arrived on
 	ctrlRecv  chan string
 }
 
@@ -49,6 +51,7 @@ func newPhone(t *testing.T) (*phone, string) {
 	p.control.OnMessage(func(m webrtc.DataChannelMessage) { p.ctrlRecv <- string(m.Data) })
 	pc.OnTrack(func(tr *webrtc.TrackRemote, _ *webrtc.RTPReceiver) {
 		p.mediaSSRC.Store(uint32(tr.SSRC()))
+		p.codecFmtp.Store(tr.Codec().SDPFmtpLine)
 		for {
 			if _, _, err := tr.ReadRTP(); err != nil {
 				return
@@ -251,5 +254,86 @@ func TestFloorPacerSpreadsAFrameAndIgnoresACollapsedEstimate(t *testing.T) {
 	}
 	if took := at[len(at)-1].Sub(start); took > 500*time.Millisecond {
 		t.Fatalf("the frame took %v at a 12 Mbps pacing rate", took)
+	}
+}
+
+func TestH264ProfilesListsTheProfilesAnSDPNames(t *testing.T) {
+	sdp := "v=0\r\na=fmtp:96 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f\r\n" +
+		"a=fmtp:97 apt=96\r\na=fmtp:98 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=640C1F\r\n" +
+		"a=fmtp:99 level-asymmetry-allowed=1;packetization-mode=0;profile-level-id=640c1f\r\n" +
+		"a=fmtp:100 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f\r\n"
+	if got := H264Profiles(sdp); got != "42e01f,640c1f" {
+		t.Fatalf("H264Profiles = %q", got)
+	}
+	if H264Profiles("v=0\r\n") != "" {
+		t.Fatal("no codecs must list nothing")
+	}
+}
+
+func TestHighFmtpForPrefersConstrainedHighAndNeedsPacketizationMode1(t *testing.T) {
+	line := func(id, mode string) string {
+		return "a=fmtp:96 level-asymmetry-allowed=1;packetization-mode=" + mode + ";profile-level-id=" + id + "\r\n"
+	}
+	cases := []struct {
+		name, sdp, want string
+	}{
+		{"baseline only", line("42e01f", "1"), ""},
+		{"plain high", line("42e01f", "1") + line("640032", "1"), highFmtp},
+		{"constrained high wins", line("640032", "1") + line("640c1f", "1"), highConstrainedFmtp},
+		{"mode 0 high is no use", line("640c1f", "0"), ""},
+		{"main is not high", line("4d001f", "1"), ""},
+	}
+	for _, c := range cases {
+		if got := highFmtpFor(c.sdp); got != c.want {
+			t.Errorf("%s: got %q want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// With AllowHigh and a phone that offers High, the answer carries High and the video still flows; without it, or with
+// a phone that does not offer High, it stays Baseline.
+func TestAnswerNegotiatesHighOnlyWhenAllowedAndOffered(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		allow    bool
+		wantHigh bool
+	}{
+		{"allowed and offered", true, true},
+		{"not allowed", false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ph, offer := newPhone(t)
+			if !strings.Contains(offer, "profile-level-id=640") {
+				t.Skip("Pion's default phone offers no High")
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			peer, answer, err := Answer(ctx, offer, Options{IncludeLoopback: true, AllowHigh: tc.allow, Handlers: Handlers{OnControl: func([]byte) {}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer peer.Close()
+			if peer.HighProfile() != tc.wantHigh {
+				t.Fatalf("HighProfile = %v, want %v", peer.HighProfile(), tc.wantHigh)
+			}
+			if has := strings.Contains(H264Profiles(answer), "640"); has != tc.wantHigh {
+				t.Fatalf("answer lists %q; High present = %v, want %v", H264Profiles(answer), has, tc.wantHigh)
+			}
+			if err := ph.pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: answer}); err != nil {
+				t.Fatal(err)
+			}
+			deadline := time.Now().Add(15 * time.Second)
+			for ph.rtpCount.Load() == 0 && time.Now().Before(deadline) {
+				_ = peer.WriteVideo(fakeIDR(), 33*time.Millisecond)
+				time.Sleep(33 * time.Millisecond)
+			}
+			if ph.rtpCount.Load() == 0 {
+				t.Fatal("no RTP reached the phone")
+			}
+			got, _ := ph.codecFmtp.Load().(string)
+			if isHigh := strings.Contains(got, "profile-level-id=640"); isHigh != tc.wantHigh {
+				t.Fatalf("video arrived on %q; High = %v, want %v", got, isHigh, tc.wantHigh)
+			}
+		})
 	}
 }

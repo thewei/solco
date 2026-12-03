@@ -100,6 +100,9 @@ type Options struct {
 	IncludeLoopback bool
 	// StartKbps seeds the bandwidth estimator (the tier's own target), so a good link is not ramped up from scratch.
 	StartKbps int
+	// AllowHigh lets the answer use H.264 High when the phone's offer lists it (it is better at the same bitrate); false
+	// keeps Constrained Baseline, which every phone decodes.
+	AllowHigh bool
 	// Trace receives link diagnostics (ICE state, nominated pair types — never addresses); nil is silent.
 	Trace    func(event string, kv ...any)
 	Handlers Handlers
@@ -119,11 +122,15 @@ type Peer struct {
 	timer    *time.Timer
 
 	startedAt  time.Time
+	high       bool // the stream is H.264 High (negotiated at Answer)
 	trace      func(event string, kv ...any)
 	framesSent atomic.Uint64
 	bytesSent  atomic.Uint64
 	keyReqs    atomic.Uint64
 }
+
+// HighProfile reports whether this peer's video was negotiated as H.264 High; the capture must then encode High.
+func (p *Peer) HighProfile() bool { return p.high }
 
 // ErrControlNotOpen is returned by SendControl before the phone's control channel is up.
 var ErrControlNotOpen = errors.New("rtc: control channel not open")
@@ -133,15 +140,16 @@ var ErrControlNotOpen = errors.New("rtc: control channel not open")
 // well under one frame interval).
 func pacerFloorBps(startKbps int) int { return 2 * startKbps * 1000 }
 
-func newAPI(opts Options) (*webrtc.API, error) {
+func newAPI(opts Options, high string) (*webrtc.API, error) {
 	m := &webrtc.MediaEngine{}
 	fb := []webrtc.RTCPFeedback{{Type: "goog-remb"}, {Type: "ccm", Parameter: "fir"}, {Type: "nack"}, {Type: "nack", Parameter: "pli"}, {Type: "transport-cc"}}
 	// Constrained Baseline, packetization-mode 1: the profile every phone decodes in hardware.
 	// 42001f (plain Baseline) is registered too — VideoToolbox's Baseline output declares it.
-	for i, fmtp := range []string{
-		h264Fmtp,
-		"level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42001f",
-	} {
+	fmtps := []string{h264Fmtp, "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42001f"}
+	if high != "" {
+		fmtps = append([]string{high}, fmtps...) // High first: the Baseline lines stay as the fallback
+	}
+	for i, fmtp := range fmtps {
 		if err := m.RegisterCodec(webrtc.RTPCodecParameters{
 			RTPCodecCapability: webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeH264, ClockRate: videoClockRate, SDPFmtpLine: fmtp, RTCPFeedback: fb},
 			PayloadType:        webrtc.PayloadType(102 + 4*i),
@@ -194,7 +202,11 @@ func newAPI(opts Options) (*webrtc.API, error) {
 // Answer builds the peer for the phone's offer and returns it with the answer SDP (all gathered
 // candidates inline). On error nothing is left open.
 func Answer(ctx context.Context, offerSDP string, opts Options) (*Peer, string, error) {
-	api, err := newAPI(opts)
+	high := ""
+	if opts.AllowHigh {
+		high = highFmtpFor(offerSDP)
+	}
+	api, err := newAPI(opts, high)
 	if err != nil {
 		return nil, "", err
 	}
@@ -206,7 +218,7 @@ func Answer(ctx context.Context, offerSDP string, opts Options) (*Peer, string, 
 	if err != nil {
 		return nil, "", err
 	}
-	p := &Peer{pc: pc, handlers: opts.Handlers, startedAt: time.Now(), trace: opts.Trace}
+	p := &Peer{pc: pc, handlers: opts.Handlers, startedAt: time.Now(), trace: opts.Trace, high: high != ""}
 	if opts.Trace != nil {
 		pc.OnICEConnectionStateChange(func(st webrtc.ICEConnectionState) {
 			kv := []any{"state", st.String(), "after_ms", time.Since(p.startedAt).Milliseconds()}
@@ -221,7 +233,11 @@ func Answer(ctx context.Context, offerSDP string, opts Options) (*Peer, string, 
 		return nil, "", err
 	}
 
-	track, err := webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeH264, ClockRate: videoClockRate, SDPFmtpLine: h264Fmtp}, "screen", "solco-remote-desktop")
+	trackFmtp := h264Fmtp
+	if high != "" {
+		trackFmtp = high // the track binds to the payload type whose fmtp equals its own
+	}
+	track, err := webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeH264, ClockRate: videoClockRate, SDPFmtpLine: trackFmtp}, "screen", "solco-remote-desktop")
 	if err != nil {
 		return fail(err)
 	}

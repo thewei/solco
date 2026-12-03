@@ -460,15 +460,3 @@ func TestICEServersOnlyForAnOffLANOffer(t *testing.T) {
 		}
 	}
 }
-
-func TestH264ProfilesListsTheProfilesAnSDPNames(t *testing.T) {
-	sdp := "v=0\r\na=fmtp:96 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f\r\n" +
-		"a=fmtp:97 apt=96\r\na=fmtp:98 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=640c1f\r\n" +
-		"a=fmtp:99 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f\r\n"
-	if got := h264Profiles(sdp); got != "42e01f,640c1f" {
-		t.Fatalf("h264Profiles = %q", got)
-	}
-	if got := h264Profiles("v=0\r\n"); got != "" {
-		t.Fatalf("no codecs = %q", got)
-	}
-}

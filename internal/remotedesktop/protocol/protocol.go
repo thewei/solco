@@ -115,6 +115,9 @@ type CaptureConfig struct {
 	BitrateKbps         int    `json:"bitrateKbps"`
 	KeyframeIntervalSec int    `json:"keyframeIntervalSec"`
 	HideCursor          bool   `json:"hideCursor,omitempty"` // absent = the Mac's pointer is drawn
+	// HighProfile asks the encoder for H.264 High instead of Constrained Baseline. Set only when the phone's offer
+	// listed High and the answer carries it; absent = Baseline, which every helper and phone handles.
+	HighProfile bool `json:"highProfile,omitempty"`
 }
 
 // CaptureStarted is the helper's answer to a successful start.

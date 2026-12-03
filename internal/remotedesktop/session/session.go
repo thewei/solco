@@ -122,8 +122,10 @@ type Info struct {
 // Session is one live session. Methods are safe for concurrent use.
 type Session struct {
 	cfg Config
-	log *slog.Logger
-	cap platform.Capturer
+	// high: the link's video is H.264 High (SetHighProfile), so captures encode High. Guarded by mu.
+	high bool
+	log  *slog.Logger
+	cap  platform.Capturer
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -221,6 +223,14 @@ func New(cfg Config) *Session {
 func (s *Session) SetStats(f func() LinkStats) {
 	s.mu.Lock()
 	s.cfg.Stats = f
+	s.mu.Unlock()
+}
+
+// SetHighProfile records that the link's video was negotiated as H.264 High, so the capture encodes High. Call it
+// before Attach: the capture starts there.
+func (s *Session) SetHighProfile(high bool) {
+	s.mu.Lock()
+	s.high = high
 	s.mu.Unlock()
 }
 
@@ -323,7 +333,7 @@ func (s *Session) captureConfigLocked() protocol.CaptureConfig {
 	cfg := protocol.CaptureConfig{
 		CaptureID: s.captureSeq.Add(1), DisplayID: s.display.ID,
 		Width: s.state.Width, Height: s.state.Height, FPS: spec.FPS, BitrateKbps: spec.BitrateKbps,
-		KeyframeIntervalSec: protocol.KeyframeIntervalSec, HideCursor: s.hideCursor,
+		KeyframeIntervalSec: protocol.KeyframeIntervalSec, HideCursor: s.hideCursor, HighProfile: s.high,
 	}
 	if s.win.active() {
 		cfg.WindowID = s.win.info.ID

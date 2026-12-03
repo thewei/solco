@@ -580,3 +580,24 @@ func TestBandwidthOnADirectLinkNeverGoesUnderHalfTheTierTarget(t *testing.T) {
 		}
 	}
 }
+
+// A link negotiated as H.264 High makes the capture ask the encoder for High; the default stays Baseline.
+func TestCaptureConfigCarriesTheNegotiatedProfile(t *testing.T) {
+	for _, high := range []bool{false, true} {
+		cp, link := newFakeCap(), &fakeLink{}
+		s := New(Config{ID: "s1", Device: protocol.DeviceInfo{ID: "d1"}, Mode: protocol.ModeViewOnly, Tier: protocol.TierStandard, Capturer: cp, OnEnd: func(protocol.ErrorCode) {}})
+		if _, err := s.Prepare(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if high {
+			s.SetHighProfile(true)
+		}
+		s.Attach(link)
+		s.OnLinkState(LinkConnected)
+		waitFor(t, "capture started", func() bool { return cp.startCount() == 1 })
+		if got := cp.lastStart().HighProfile; got != high {
+			t.Errorf("negotiated high=%v but the capture config says %v", high, got)
+		}
+		s.Close(protocol.CodeSessionEnded)
+	}
+}
