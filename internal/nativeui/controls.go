@@ -18,14 +18,14 @@ import "github.com/egoist/mygo/ui"
 
 // regularButton is the outline button of the regular tier.
 func regularButton(c *ui.Context, label string) ui.Element {
-	return ui.Button(c, label)
+	return pressFeedback(ui.Button(c, label))
 }
 
 // regularPrimaryButton is regularButton's accent-filled form. MyGo gives a
 // primary no border, which makes it two points shorter than the button beside
 // it; nova's carries one, transparent, and so does this.
 func regularPrimaryButton(c *ui.Context, label string) ui.Element {
-	return ui.PrimaryButton(c, label).Border(1, ui.Transparent)
+	return pressFeedback(ui.PrimaryButton(c, label).Border(1, ui.Transparent))
 }
 
 // textField is the single-line text input.

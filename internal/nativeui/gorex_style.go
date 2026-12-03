@@ -303,6 +303,7 @@ func gorexIconFace(c *ui.Context, b ui.Element, k *gorexColors, svg *ui.SVG, too
 	}
 	gorexToggleFace(b, k, selected)
 	b.Transition(ui.ElementTransition{Colors: true, Duration: motionColor})
+	pressFeedback(b)
 	col := k.iconMuted
 	if b.Hovered() || selected {
 		col = k.text
@@ -324,6 +325,7 @@ func gorexPulldown(c *ui.Context, k *gorexColors, svg *ui.SVG, label string, hei
 		Radius(iconButtonRadius(height)).Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(label), label)
 	gorexToggleFace(b, k, false)
 	b.Transition(ui.ElementTransition{Colors: true, Duration: motionColor})
+	pressFeedback(b)
 	col := k.iconMuted
 	if b.Hovered() {
 		col = k.text
