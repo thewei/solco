@@ -8,6 +8,8 @@ package nativeui
  */
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -124,5 +126,58 @@ func TestFeedbackDetailBehindCatchesUpOnce(t *testing.T) {
 	nf.lastSelected, nf.view.Detail.ID = "th-1", "th-2"
 	if nf.detailBehind() {
 		t.Fatal("its timeline is already shown")
+	}
+}
+
+// A notification click lands on the Ask it names even when the thread is
+// long: the card is scrolled into the window, once.
+func TestFeedbackLandingScrollsTheNamedAskIntoView(t *testing.T) {
+	var asks []*feedback.Ask
+	for i := 0; i < 12; i++ {
+		asks = append(asks, &feedback.Ask{
+			ID: fmt.Sprintf("a%02d", i), ThreadID: "th-1", State: feedback.StateAnswered,
+			Description: strings.Repeat("A long answered paragraph that fills the page.\n\n", 4),
+			Questions:   []feedback.Question{{ID: "q", Text: "Pick"}},
+			Answers:     map[string]feedback.Answer{"q": {Selected: []string{"x"}}},
+		})
+	}
+	asks = append(asks, &feedback.Ask{
+		ID: "a_new", ThreadID: "th-1", State: feedback.StatePending,
+		Description: "the newest question",
+		Questions:   []feedback.Question{{ID: "q", Text: "Pick one", Type: "single", Options: []string{"yes", "no"}}},
+	})
+	view := &FeedbackView{
+		Online:   true,
+		Threads:  []feedback.ThreadSummary{{ID: "th-1", Title: "Deploy check"}},
+		Selected: "th-1",
+		Detail:   &feedback.Thread{ID: "th-1", Title: "Deploy check", Asks: asks},
+	}
+	s := feedbackStateShell(view, "th-1", "")
+	nf := &s.feedback.native
+	nf.landing, nf.landAsk = true, "a_new"
+	tt := ui.NewTester(func(c *ui.Context) { s.nativeFeedbackPage(c) }, 1100, 760)
+	tt.Frame()
+	tt.Frame()
+	card, ok := tt.Find("the newest question")
+	if !ok {
+		t.Fatalf("the newest Ask never rendered; texts=%q", tt.Texts())
+	}
+	if card.Y < 0 || card.Y >= 760 {
+		t.Fatalf("the landed Ask is off screen: %+v", card)
+	}
+	if nf.landing {
+		t.Error("the landing stayed armed after it was drawn")
+	}
+}
+
+func TestFeedbackLandTargetFallsBackToTheNewest(t *testing.T) {
+	asks := []*feedback.Ask{{ID: "a1"}, nil, {ID: "a2"}, {ID: "a3"}}
+	for want, got := range map[string]string{"a2": "a2", "": "a3", "gone": "a3"} {
+		if g := feedbackLandTarget(asks, want); g != got {
+			t.Errorf("want %q -> %q, got %q", want, got, g)
+		}
+	}
+	if feedbackLandTarget(nil, "x") != "" {
+		t.Error("no asks, no target")
 	}
 }

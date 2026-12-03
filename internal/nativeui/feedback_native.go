@@ -2,7 +2,7 @@ package nativeui
 
 /**
  * [INPUT]: 依赖 FeedbackBridge（Snapshot/Answer/End/DeleteThreads/OpenProject）、ui/markdown、controls.go 统一控件
- * [OUTPUT]: nativeFeedbackState、Shell.nativeFeedbackPage（/feedback 原生 MyGo 收件箱：左侧线程搜索与列表（listNav：↑/↓ 移动并选中、搜索框 ↓ 进列表），右侧时间线与单选/多选/文本作答表单）
+ * [OUTPUT]: nativeFeedbackState、Shell.nativeFeedbackPage（/feedback 原生 MyGo 收件箱：左侧线程搜索与列表（listNav：↑/↓ 移动并选中、搜索框 ↓ 进列表），右侧时间线与单选/多选/文本作答表单；通知/深链落点把被点名的 Ask（缺省最新一条）滚进视野一次）
  * [POS]: 桌面端 /feedback 的原生 MyGo 表现层，替代 frontend/src/feedback/FeedbackPage.tsx WebView；broker 仍为唯一数据所有者
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -35,6 +35,10 @@ type nativeFeedbackState struct {
 	// detailOpen is the compact (single-column) layout's "showing a thread"
 	// flag: the list and the thread are separate screens there, like a phone.
 	detailOpen bool
+	// landing is a notification/link landing not yet drawn: the thread's
+	// timeline brings landAsk (or the newest ask) into view once, then clears.
+	landing bool
+	landAsk string
 
 	// Per-ask, per-question draft answers: askID -> questionID -> Answer
 	drafts map[string]map[string]feedback.Answer
@@ -103,6 +107,7 @@ func (s *Shell) refreshNativeFeedback(force bool) {
 			if v.Focus != nil && v.Focus.Thread != "" {
 				nf.selected = v.Focus.Thread
 				nf.detailOpen = true // a notification lands on the thread itself
+				nf.landing, nf.landAsk = true, v.Focus.Ask
 			} else if nf.selected == "" && v.Selected != "" {
 				nf.selected = v.Selected
 			}
@@ -388,11 +393,16 @@ func (s *Shell) renderNativeFeedbackThread(c *ui.Context, view *FeedbackView, de
 						})
 					}
 
+					target := ""
+					if nf.landing && detail.ID == nf.selected {
+						target = feedbackLandTarget(detail.Asks, nf.landAsk)
+						nf.landing = false
+					}
 					for _, askPtr := range detail.Asks {
 						if askPtr == nil {
 							continue
 						}
-						s.renderNativeFeedbackAsk(c, askPtr, mdOpts)
+						s.renderNativeFeedbackAsk(c, askPtr, mdOpts, askPtr.ID == target)
 					}
 				})
 			})
@@ -400,7 +410,25 @@ func (s *Shell) renderNativeFeedbackThread(c *ui.Context, view *FeedbackView, de
 	})
 }
 
-func (s *Shell) renderNativeFeedbackAsk(c *ui.Context, ask *feedback.Ask, mdOpts *markdown.Options) {
+// feedbackLandTarget picks the ask a landing brings into view: the one the
+// notification named, else (a link to the thread, or an ask since deleted)
+// the newest.
+func feedbackLandTarget(asks []*feedback.Ask, want string) string {
+	newest := ""
+	for _, a := range asks {
+		if a == nil {
+			continue
+		}
+		if want != "" && a.ID == want {
+			return a.ID
+		}
+		newest = a.ID
+	}
+	return newest
+}
+
+// renderNativeFeedbackAsk draws one ask; land scrolls it into view (once).
+func (s *Shell) renderNativeFeedbackAsk(c *ui.Context, ask *feedback.Ask, mdOpts *markdown.Options, land bool) {
 	t := c.Theme()
 	cst := chatStyleFor(t.Dark)
 	nf := &s.feedback.native
@@ -408,7 +436,7 @@ func (s *Shell) renderNativeFeedbackAsk(c *ui.Context, ask *feedback.Ask, mdOpts
 
 	// Answered / Ended asks read like the Chat timeline: Agent prose + right-aligned user tint2 bubbles
 	if !canAnswer {
-		ui.Column(c.Key("fb-ask:" + ask.ID)).FillWidth().Gap(10).Children(func() {
+		card := ui.Column(c.Key("fb-ask:" + ask.ID)).FillWidth().Gap(10).Children(func() {
 			if strings.TrimSpace(ask.Description) != "" {
 				markdown.View(c.Key("fb-desc:"+ask.ID), ask.Description, mdOpts)
 			}
@@ -433,11 +461,14 @@ func (s *Shell) renderNativeFeedbackAsk(c *ui.Context, ask *feedback.Ask, mdOpts
 				})
 			}
 		})
+		if land {
+			card.ScrollIntoView()
+		}
 		return
 	}
 
 	// Waiting / Expired ask: .ask card (14px radius, 1px --hair2 border, clean .opt rows)
-	ui.Column(c.Key("fb-ask:"+ask.ID)).FillWidth().Padding(14, 16).Gap(10).
+	card := ui.Column(c.Key("fb-ask:"+ask.ID)).FillWidth().Padding(14, 16).Gap(10).
 		Radius(chatCardRadius).Background(cst.Panel).Border(1, cst.Hair2).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.Row(c).Padding(1, 8).Radius(chatPillRadius).Background(cst.Tint2).Children(func() {
@@ -571,6 +602,9 @@ func (s *Shell) renderNativeFeedbackAsk(c *ui.Context, ask *feedback.Ask, mdOpts
 			}
 		})
 	})
+	if land {
+		card.ScrollIntoView()
+	}
 }
 
 // feedbackAnswersReady reports whether every required question of the ask has
