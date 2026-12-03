@@ -25,6 +25,14 @@ func (s *Session) regionBaseLocked() protocol.DisplayInfo {
 	return s.display
 }
 
+// fullSizeLocked is the whole picture's encoded size, worked out from what it is a picture of (the display, or the
+// window as last fitted) and the tier. It is never read back from a capture start: a start that finished late would
+// carry the size of the geometry it began with and undo a fit that completed meanwhile (2026-12-03, real Mac: a fitted
+// window stayed a small landscape block on a portrait phone). Zero when there is nothing to size (no display yet).
+func (s *Session) fullSizeLocked() (w, h int) {
+	return protocol.Specs[s.cfg.Tier].WithFPS(s.fps).Size(s.regionBaseLocked())
+}
+
 // captureSizeLocked is the encoded frame size of the capture about to start: the whole picture's, or the block's.
 func (s *Session) captureSizeLocked() (w, h int) {
 	if s.region != nil {
@@ -32,6 +40,9 @@ func (s *Session) captureSizeLocked() (w, h int) {
 		if rw, rh := spec.RegionSize(s.regionBaseLocked(), *s.region); rw > 0 && rh > 0 {
 			return rw, rh
 		}
+	}
+	if fw, fh := s.fullSizeLocked(); fw > 0 && fh > 0 {
+		return fw, fh
 	}
 	return s.state.Width, s.state.Height
 }

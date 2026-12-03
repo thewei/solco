@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -484,5 +485,49 @@ func TestADisplaySizeOutOfRangeIsRefused(t *testing.T) {
 		if !(protocol.WindowFit{StageWidth: w}).StageWidthValid() {
 			t.Fatalf("stageWidth %v refused", w)
 		}
+	}
+}
+
+// gatedCap holds the first capture start until released: the helper being slow (it was 4 s on a Mac that was building the
+// Stage) while the phone's fit completes behind it.
+type gatedCap struct {
+	*fitCap
+	gate  chan struct{}
+	first atomic.Bool
+}
+
+func (g *gatedCap) StartCapture(ctx context.Context, cfg protocol.CaptureConfig) (protocol.CaptureStarted, error) {
+	if g.first.CompareAndSwap(false, true) {
+		<-g.gate
+	}
+	return g.fitCap.StartCapture(ctx, cfg)
+}
+
+// Real Mac, 2026-12-03: the window showed as a small landscape block on a portrait phone. The first capture start (of the
+// window as it was) came back after the fit had finished, and wrote its own size over the fitted shape; the restart the
+// fit queued then sized itself from that stale value. The picture's size must come from the geometry, not from the last start.
+func TestAFitFinishingWhileAnOlderCaptureStartsDoesNotLoseTheFittedShape(t *testing.T) {
+	var gc *gatedCap
+	f := newFitRigWith(t, protocol.ModeFullControl, func(fc *fitCap) platform.Capturer {
+		gc = &gatedCap{fitCap: fc, gate: make(chan struct{})}
+		return gc
+	})
+	f.s.OnLinkState(LinkConnected)
+	f.s.OnControl(ctl("target.select", "kind", "window", "id", "11"))
+	waitFor(t, "first start is held", func() bool { return gc.first.Load() })
+	f.s.OnControl(ctl("window.fit", "viewport", phoneViewport))
+	waitFor(t, "fit applied", func() bool { return len(f.fc.fitted()) == 1 })
+	time.Sleep(60 * time.Millisecond) // the fit's own restart is now queued behind the held start
+	close(gc.gate)
+	waitFor(t, "both starts ran", func() bool { return f.fc.startCount() == 2 })
+	waitFor(t, "state settled", func() bool { return f.s.State().Fitted })
+	time.Sleep(60 * time.Millisecond)
+
+	portrait := func(w, h int) bool { return w*763 >= h*389 && w*763 <= h*391 }
+	if cfg := f.fc.lastStart(); !portrait(cfg.Width, cfg.Height) {
+		t.Fatalf("the restart after the fit asked for %dx%d, want the fitted 390x763 shape", cfg.Width, cfg.Height)
+	}
+	if st := f.s.State(); !portrait(st.Width, st.Height) {
+		t.Fatalf("the state tells the phone %dx%d, want the fitted shape", st.Width, st.Height)
 	}
 }

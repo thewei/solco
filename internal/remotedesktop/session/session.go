@@ -367,7 +367,12 @@ func (s *Session) startCapture(ctx context.Context) error {
 	}
 	s.mu.Lock()
 	if cfg.Region == nil { // a block's frame is not the picture's size: the state keeps the whole picture's, which taps are laid out on
-		s.state.Width, s.state.Height = started.Width, started.Height
+		// The geometry's size, not `started`'s: this start may have begun before a fit and be finishing after it.
+		if fw, fh := s.fullSizeLocked(); fw > 0 && fh > 0 {
+			s.state.Width, s.state.Height = fw, fh
+		} else {
+			s.state.Width, s.state.Height = started.Width, started.Height
+		}
 		s.state.FrameWidth, s.state.FrameHeight = 0, 0
 	} else {
 		s.state.FrameWidth, s.state.FrameHeight = started.Width, started.Height
