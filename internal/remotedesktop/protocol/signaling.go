@@ -72,6 +72,9 @@ type SessionState struct {
 	// picture's); absent otherwise, when the frame is Width×Height. The phone lays its video surface out at this size.
 	FrameWidth  int `json:"frameWidth,omitempty"`
 	FrameHeight int `json:"frameHeight,omitempty"`
+	// Native: the video is the whole picture at the display's own pixels (view.region with native, 2026-12-03); FrameWidth/
+	// FrameHeight then hold that size and Region is absent.
+	Native bool `json:"native,omitempty"`
 	// Target is what the video shows: "display" (absent = display), "window" or "none" (idle, nothing
 	// chosen yet or the window left). Window names the window while Target is "window".
 	Target string        `json:"target,omitempty"`

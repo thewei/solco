@@ -109,3 +109,49 @@ func TestRegionSetDecodes(t *testing.T) {
 		}
 	}
 }
+
+func TestNativeSizeIsTheDisplaysOwnPixelsUntilTheEncoderCeiling(t *testing.T) {
+	cases := []struct {
+		name         string
+		d            DisplayInfo
+		wantW, wantH int
+	}{
+		{"retina laptop stays as it is", DisplayInfo{PixelWidth: 3024, PixelHeight: 1964}, 3024, 1964},
+		{"a 5K panel is scaled to the pixel ceiling", DisplayInfo{PixelWidth: 5120, PixelHeight: 2880}, 4096, 2304},
+		{"a tall Stage window is held by the side limit", DisplayInfo{PixelWidth: 1960, PixelHeight: 4160}, 1930, 4096},
+		{"no pixel size falls back to points", DisplayInfo{Width: 1920, Height: 1080}, 1920, 1080},
+		{"unknown", DisplayInfo{}, 0, 0},
+	}
+	for _, c := range cases {
+		w, h := NativeSize(c.d)
+		if w != c.wantW || h != c.wantH {
+			t.Errorf("%s: got %dx%d want %dx%d", c.name, w, h, c.wantW, c.wantH)
+		}
+		if w%2 != 0 || h%2 != 0 || w > maxEncodeWidth || h > maxEncodeWidth || w*h > NativeMaxPixels {
+			t.Errorf("%s: %dx%d breaks the encoder limits", c.name, w, h)
+		}
+	}
+}
+
+func TestNativeSpecKeeps30FPSAndScalesBitrateWithTheFrameArea(t *testing.T) {
+	d := DisplayInfo{PixelWidth: 3024, PixelHeight: 1964}
+	std := Specs[TierStandard].Native(d)
+	if std.FPS != FPS30 {
+		t.Fatalf("native is 30 fps, got %d", std.FPS)
+	}
+	if std.BitrateKbps <= Specs[TierStandard].BitrateKbps || std.BitrateKbps > NativeMaxBitrateKbps {
+		t.Fatalf("bitrate %d must rise above the tier's %d and stay under the cap", std.BitrateKbps, Specs[TierStandard].BitrateKbps)
+	}
+	fw, fh := Specs[TierStandard].Size(d)
+	nw, nh := NativeSize(d)
+	want := Specs[TierStandard].BitrateKbps * nw * nh / (fw * fh)
+	if diff := std.BitrateKbps - want; diff < -5 || diff > 5 {
+		t.Fatalf("bitrate %d is not the tier's per-pixel budget over the native area (%d)", std.BitrateKbps, want)
+	}
+	if got := Specs[TierHigh].Native(DisplayInfo{PixelWidth: 5120, PixelHeight: 2880}).BitrateKbps; got > NativeMaxBitrateKbps {
+		t.Fatalf("bitrate %d passes the cap", got)
+	}
+	if Specs[TierStandard].Native(DisplayInfo{}).BitrateKbps != Specs[TierStandard].BitrateKbps {
+		t.Fatal("an unknown display must leave the spec alone")
+	}
+}

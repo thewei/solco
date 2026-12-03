@@ -51,10 +51,61 @@ func (r Region) Equal(o Region) bool {
 	return math.Abs(r.X-o.X) < eps && math.Abs(r.Y-o.Y) < eps && math.Abs(r.W-o.W) < eps && math.Abs(r.H-o.H) < eps
 }
 
-// RegionSet is `view.region`; a null or absent Region means the whole picture again.
+// RegionSet is `view.region`; a null or absent Region means the whole picture again. Native asks for the whole picture
+// at the display's own pixels instead (Region is then ignored): zoomed in on a fast link, one big frame beats a block
+// that has to be re-aimed on every pan, because a pan then needs nothing from the Mac at all.
 type RegionSet struct {
 	Type   string  `json:"type"`
 	Region *Region `json:"region,omitempty"`
+	Native bool    `json:"native,omitempty"`
+}
+
+// The native frame's ceiling: H.264 level 5.1 carries 4096x2304 at 30 fps, which phones' hardware decoders take.
+const (
+	NativeMaxPixels      = 4096 * 2304
+	NativeMaxBitrateKbps = 24000
+)
+
+// NativeSize is the encoded frame size of the whole picture of display d at its own pixels, scaled down uniformly only
+// when it passes the encoder's side limit or NativeMaxPixels; each side even. Zero means d is unknown.
+func NativeSize(d DisplayInfo) (w, h int) {
+	pw, ph := d.PixelWidth, d.PixelHeight
+	if pw <= 0 || ph <= 0 {
+		pw, ph = int(d.Width), int(d.Height)
+	}
+	if pw <= 0 || ph <= 0 {
+		return 0, 0
+	}
+	k := math.Min(1, math.Sqrt(float64(NativeMaxPixels)/(float64(pw)*float64(ph))))
+	k = math.Min(k, math.Min(maxEncodeWidth/float64(pw), maxEncodeWidth/float64(ph)))
+	w, h = int(float64(pw)*k+0.5)&^1, int(float64(ph)*k+0.5)&^1
+	if w < 2 {
+		w = 2
+	}
+	if h < 2 {
+		h = 2
+	}
+	return w, h
+}
+
+// Native is the spec of a native-size capture of display d: the frame rate stays at 30 (the decoder's level, and a still
+// desktop gains nothing from more), and the bitrate grows with the frame's area, never below the tier's own and never above
+// NativeMaxBitrateKbps. The congestion estimate still pulls it down on a weak link.
+func (s TierSpec) Native(d DisplayInfo) TierSpec {
+	s.FPS = FPS30
+	nw, nh := NativeSize(d)
+	fw, fh := s.Size(d)
+	if nw <= 0 || fw <= 0 || fh <= 0 {
+		return s
+	}
+	kbps := int(float64(s.BitrateKbps) * float64(nw*nh) / float64(fw*fh))
+	if kbps > NativeMaxBitrateKbps {
+		kbps = NativeMaxBitrateKbps
+	}
+	if kbps > s.BitrateKbps {
+		s.BitrateKbps = kbps
+	}
+	return s
 }
 
 // RegionSize is the encoded frame size for block r of display d at this tier: the block's own pixels, scaled down

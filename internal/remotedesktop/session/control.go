@@ -57,7 +57,7 @@ func (s *Session) handle(data []byte) {
 	case *protocol.QualitySet:
 		go s.setQuality(m.Tier, m.FPS)
 	case *protocol.RegionSet:
-		go s.setRegion(m.Region)
+		go s.setRegion(m.Region, m.Native)
 	case *protocol.CursorSet:
 		go s.setCursor(m.Visible)
 	case *protocol.PrivacySet:

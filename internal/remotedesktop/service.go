@@ -204,6 +204,7 @@ func (s *Service) Info(ctx context.Context) protocol.Info {
 	}
 	if rs, ok := s.cfg.Backend.(platform.RegionSupport); ok && rs.RegionSupported() {
 		info.Capabilities.Region = true
+		info.Capabilities.Native = true
 	}
 	if ws, ok := s.cfg.Backend.(platform.WindowSupport); ok && ws.WindowsSupported() {
 		info.Capabilities.Windows = true

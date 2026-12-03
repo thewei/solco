@@ -219,3 +219,88 @@ func TestRegionMoveFallsBackToARestartWhenTheHelperCannotOrFails(t *testing.T) {
 		})
 	}
 }
+
+func nativeMsg() []byte { return mustJSON(map[string]any{"type": "view.region", "native": true}) }
+
+func TestNativeAsksForTheWholePictureAtTheDisplaysOwnPixels(t *testing.T) {
+	r := connectedRegionRig(t, protocol.ModeFullControl)
+	r.s.OnControl(mustJSON(map[string]any{"type": "quality.set", "tier": "standard", "fps": 60}))
+	waitFor(t, "fps restart", func() bool { return r.cap.startCount() == 2 })
+	full := r.s.State()
+
+	r.s.OnControl(nativeMsg())
+	waitFor(t, "native restart", func() bool { return r.cap.startCount() == 3 })
+	cfg := r.cap.lastStart()
+	nw, nh := protocol.NativeSize(r.cap.displays[0])
+	if cfg.Region != nil || cfg.Width != nw || cfg.Height != nh {
+		t.Fatalf("capture must be the whole picture at %dx%d: %+v", nw, nh, cfg)
+	}
+	if cfg.FPS != 30 || cfg.BitrateKbps <= protocol.Specs[protocol.TierStandard].BitrateKbps {
+		t.Fatalf("native runs at 30 fps with the bigger frame's bitrate, got %d fps %d kbps", cfg.FPS, cfg.BitrateKbps)
+	}
+	st := r.s.State()
+	if !st.Native || st.Region != nil || st.FrameWidth != nw || st.FrameHeight != nh || st.FPS != 30 {
+		t.Fatalf("state must say native at %dx%d: %+v", nw, nh, st)
+	}
+	if st.Width != full.Width || st.Height != full.Height {
+		t.Fatalf("the picture taps are laid out on must not move: %dx%d -> %dx%d", full.Width, full.Height, st.Width, st.Height)
+	}
+
+	// none returns to the tier's frame and the chosen 60 fps
+	r.s.OnControl(regionMsg(nil))
+	waitFor(t, "back to the tier", func() bool { return r.cap.startCount() == 4 })
+	cfg = r.cap.lastStart()
+	if cfg.Width != full.Width || cfg.Height != full.Height || cfg.FPS != 60 {
+		t.Fatalf("leaving native must restore the tier frame at 60 fps: %+v", cfg)
+	}
+	if st := r.s.State(); st.Native || st.FrameWidth != 0 {
+		t.Fatalf("state still native: %+v", st)
+	}
+}
+
+func TestNativeAndABlockReplaceEachOtherAndAGeometryChangeDropsNative(t *testing.T) {
+	r := connectedRegionRig(t, protocol.ModeFullControl)
+	r.s.OnControl(nativeMsg())
+	waitFor(t, "native", func() bool { return r.cap.startCount() == 2 })
+	b := protocol.Region{X: 0.1, Y: 0.1, W: 0.4, H: 0.4}
+	r.s.OnControl(regionMsg(&b))
+	waitFor(t, "block", func() bool { return r.cap.startCount() == 3 })
+	if cfg := r.cap.lastStart(); cfg.Region == nil || r.s.State().Native {
+		t.Fatalf("a block replaces native: %+v native=%v", cfg.Region, r.s.State().Native)
+	}
+	r.s.OnControl(nativeMsg())
+	waitFor(t, "native again", func() bool { return r.cap.startCount() == 4 })
+	if cfg := r.cap.lastStart(); cfg.Region != nil {
+		t.Fatalf("native replaces the block: %+v", cfg.Region)
+	}
+	r.s.OnControl(mustJSON(map[string]any{"type": "quality.set", "tier": "high"}))
+	waitFor(t, "tier restart", func() bool { return r.cap.startCount() == 5 })
+	if st := r.s.State(); st.Native || st.FrameWidth != 0 {
+		t.Fatalf("a tier change changes the picture's pixels: native must go, got %+v", st)
+	}
+}
+
+func TestNativeIsIgnoredWithoutHelperSupport(t *testing.T) {
+	old := newRig(t, protocol.ModeFullControl)
+	old.connect()
+	old.s.OnControl(nativeMsg())
+	old.s.OnControl(mustJSON(map[string]any{"type": "ping", "t": 4}))
+	waitFor(t, "pong", func() bool { return len(old.link.types()) > 1 })
+	time.Sleep(150 * time.Millisecond)
+	if old.cap.startCount() != 1 {
+		t.Fatal("a Mac that did not announce region support must not be asked for native")
+	}
+}
+
+func TestNativeIsNotAskedOfADisplayWhoseTierFrameAlreadyIsItsPixels(t *testing.T) {
+	r := connectedRegionRig(t, protocol.ModeFullControl)
+	r.s.OnControl(mustJSON(map[string]any{"type": "display.select", "displayId": "2"})) // 1920x1080 panel: the standard tier is its own pixels
+	waitFor(t, "display restart", func() bool { return r.cap.startCount() == 2 })
+	r.s.OnControl(nativeMsg())
+	r.s.OnControl(mustJSON(map[string]any{"type": "ping", "t": 5}))
+	waitFor(t, "pong", func() bool { return len(r.link.types()) > 1 })
+	time.Sleep(150 * time.Millisecond)
+	if r.cap.startCount() != 2 || r.s.State().Native {
+		t.Fatalf("native on a panel the tier already shows 1:1 only restarts the capture: %d starts", r.cap.startCount())
+	}
+}

@@ -36,8 +36,22 @@ func (s *Session) fullSizeLocked() (w, h int) {
 	return protocol.Specs[s.cfg.Tier].WithFPS(s.fps).Size(s.regionBaseLocked())
 }
 
-// captureSizeLocked is the encoded frame size of the capture about to start: the whole picture's, or the block's.
+// specLocked is the encoder target now: the tier at the chosen frame rate, or, while the phone asks for the native
+// whole picture, the tier's native spec (30 fps, the bitrate of its bigger frame).
+func (s *Session) specLocked() protocol.TierSpec {
+	if s.native {
+		return protocol.Specs[s.cfg.Tier].Native(s.regionBaseLocked())
+	}
+	return protocol.Specs[s.cfg.Tier].WithFPS(s.fps)
+}
+
+// captureSizeLocked is the encoded frame size of the capture about to start: the whole picture's, the native one, or the block's.
 func (s *Session) captureSizeLocked() (w, h int) {
+	if s.native {
+		if nw, nh := protocol.NativeSize(s.regionBaseLocked()); nw > 0 && nh > 0 {
+			return nw, nh
+		}
+	}
 	if s.region != nil {
 		spec := protocol.Specs[s.cfg.Tier].WithFPS(s.fps)
 		if rw, rh := spec.RegionSize(s.regionBaseLocked(), *s.region); rw > 0 && rh > 0 {
@@ -59,14 +73,15 @@ func (s *Session) regionCopyLocked() *protocol.Region {
 	return &r
 }
 
-// setRegion is `view.region`. A nil block, or one that covers everything, means the whole picture.
-func (s *Session) setRegion(want *protocol.Region) {
+// setRegion is `view.region`. A nil block, or one that covers everything, means the whole picture; native means the whole
+// picture at the display's own pixels (the block is then moot).
+func (s *Session) setRegion(want *protocol.Region, native bool) {
 	rc, ok := s.cap.(platform.RegionCapturer)
 	if !ok || !rc.RegionSupported() {
 		return // the phone only asks a Mac that advertised it; an older helper would stretch the picture instead of cropping
 	}
 	var next *protocol.Region
-	if want != nil {
+	if want != nil && !native {
 		if r, real := want.Normalize(); real {
 			next = &r
 		}
@@ -82,19 +97,28 @@ func (s *Session) setRegion(want *protocol.Region) {
 			return
 		}
 	}
-	same := (next == nil && s.region == nil) || (next != nil && s.region != nil && next.Equal(*s.region))
+	if native {
+		// Nothing to gain (and a capture restart to pay) when the tier's frame already is the display's own pixels.
+		nw, nh := protocol.NativeSize(s.regionBaseLocked())
+		fw, fh := s.fullSizeLocked()
+		if nw == 0 || nh == 0 || nw*nh <= fw*fh {
+			s.mu.Unlock()
+			return
+		}
+	}
+	same := native == s.native && ((next == nil && s.region == nil) || (next != nil && s.region != nil && next.Equal(*s.region)))
 	if same {
 		s.mu.Unlock()
 		return
 	}
 	// Same block size, only moved (a pan of a zoomed-in view): the helper re-aims the running capture, no restart.
 	_, moves := s.cap.(platform.RegionMover)
-	move := moves && s.sharing && next != nil && s.region != nil && sameBlockSize(*next, *s.region)
-	s.region = next
+	move := moves && s.sharing && !native && !s.native && next != nil && s.region != nil && sameBlockSize(*next, *s.region)
+	s.region, s.native = next, native
 	fw, fh := protocol.Specs[s.cfg.Tier].WithFPS(s.fps).Size(s.regionBaseLocked())
 	s.regionKey = regionKeyOf(s.display.ID, s.win.info.ID, fw, fh) // the key setDisplayLocked derives
 	if !move {
-		s.state.Region = s.regionCopyLocked()
+		s.state.Region, s.state.Native = s.regionCopyLocked(), native
 	} // a live move publishes the block once the new picture is on its way (moveRegionLive)
 	s.mu.Unlock()
 	if move && s.moveRegionLive(*next) {

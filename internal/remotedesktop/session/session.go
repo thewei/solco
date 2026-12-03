@@ -177,7 +177,8 @@ type Session struct {
 	restarts    []time.Time      // recent unplanned capture restarts (guarded by mu)
 	hideCursor  bool             // the phone asked for the Mac's pointer to stay out of the video
 	region      *protocol.Region // the block of the picture being captured; nil = all of it (guarded by mu)
-	regionKey   string           // the geometry the block was asked for (guarded by mu); another one drops it
+	regionKey   string           // the geometry the block (or native frame) was asked for (guarded by mu); another one drops it
+	native      bool             // the whole picture at the display's own pixels, asked by a zoomed-in phone (guarded by mu)
 	unlocking   atomic.Bool      // an unlock attempt is typing
 	fps         int              // 0 = the tier's own 30; 60 = the smooth mode the phone chose (guarded by mu)
 	tunedKbps   int              // the encoder's current target, as last set (guarded by mu)
@@ -308,17 +309,18 @@ func pickDisplay(displays []protocol.DisplayInfo, want string) (protocol.Display
 
 // setDisplayLocked records the display and derives the encoder size and the state message.
 func (s *Session) setDisplayLocked(d protocol.DisplayInfo, all []protocol.DisplayInfo) {
-	spec := protocol.Specs[s.cfg.Tier].WithFPS(s.fps)
+	spec := s.specLocked()
 	w, h := spec.Size(d)
 	if s.win.active() {
 		w, h = spec.Size(s.win.asDisplay())
 	}
 	s.display = d
-	if s.region != nil && s.regionKey != regionKeyOf(d.ID, s.win.info.ID, w, h) {
-		s.region = nil // another display, window, window size or tier: the block names pixels that are gone
+	if (s.region != nil || s.native) && s.regionKey != regionKeyOf(d.ID, s.win.info.ID, w, h) {
+		s.region, s.native = nil, false // another display, window, window size or tier: the block names pixels that are gone
+		spec = s.specLocked()
 	}
 	s.state = protocol.SessionState{
-		Mode: s.cfg.Mode, DisplayID: d.ID, Displays: all, Tier: s.cfg.Tier, Region: s.regionCopyLocked(),
+		Mode: s.cfg.Mode, DisplayID: d.ID, Displays: all, Tier: s.cfg.Tier, Region: s.regionCopyLocked(), Native: s.native,
 		Width: w, Height: h, FPS: spec.FPS, Hardware: s.state.Hardware, Cursor: !s.hideCursor,
 		Blackout: s.state.Blackout, Locked: s.state.Locked, CanUnlock: s.state.CanUnlock,
 		Target: s.state.Target, Window: s.state.Window, Fitted: s.state.Fitted, Clamped: s.state.Clamped,
@@ -334,7 +336,7 @@ func (s *Session) setDisplayLocked(d protocol.DisplayInfo, all []protocol.Displa
 }
 
 func (s *Session) captureConfigLocked() protocol.CaptureConfig {
-	spec := protocol.Specs[s.cfg.Tier].WithFPS(s.fps)
+	spec := s.specLocked()
 	w, h := s.captureSizeLocked()
 	cfg := protocol.CaptureConfig{
 		CaptureID: s.captureSeq.Add(1), DisplayID: s.display.ID,
@@ -358,6 +360,7 @@ func (s *Session) startCapture(ctx context.Context) error {
 		return protocol.Errf(protocol.CodeSessionEnded, "closed")
 	}
 	cfg := s.captureConfigLocked()
+	native := s.native
 	s.mu.Unlock()
 
 	s.activeCap.Store(0) // frames of the old generation stop flowing now
@@ -366,7 +369,8 @@ func (s *Session) startCapture(ctx context.Context) error {
 		return err
 	}
 	s.mu.Lock()
-	if cfg.Region == nil { // a block's frame is not the picture's size: the state keeps the whole picture's, which taps are laid out on
+	s.state.Native, s.state.FPS = native, cfg.FPS // native runs at 30 whatever the phone chose
+	if cfg.Region == nil && !native { // a block's (or a native) frame is not the picture's size: the state keeps the whole picture's, which taps are laid out on
 		// The geometry's size, not `started`'s: this start may have begun before a fit and be finishing after it.
 		if fw, fh := s.fullSizeLocked(); fw > 0 && fh > 0 {
 			s.state.Width, s.state.Height = fw, fh
@@ -495,7 +499,7 @@ func (s *Session) OnBandwidth(estimateKbps int) {
 		return
 	}
 	now := s.cfg.Now()
-	spec := protocol.Specs[s.cfg.Tier].WithFPS(s.fps)
+	spec := s.specLocked()
 	target := protocol.AdaptBitrateFor(spec, estimateKbps)
 	if s.directLinkLocked(now) {
 		target = protocol.AdaptBitrateDirect(spec, estimateKbps)

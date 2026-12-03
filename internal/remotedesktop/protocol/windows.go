@@ -203,6 +203,8 @@ type InfoCapabilities struct {
 	// Region: the Mac answers `view.region` (zoomed in, it captures just the block the phone shows; see region.go). A
 	// phone that does not see this never sends it.
 	Region bool `json:"region,omitempty"`
+	// Native: `view.region` with `native` is answered too (the whole picture at the display's own pixels). Announced with Region.
+	Native bool `json:"native,omitempty"`
 }
 
 // StageScale is the pixel density of the Stage: always 2× (Retina), whatever the Mac's own displays are.
