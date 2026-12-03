@@ -178,6 +178,10 @@ func TestExtractLongPasteAndDraftStash(t *testing.T) {
 	if !ok || rem != "Fix this: " || pasted != big {
 		t.Fatalf("extractLongPaste = (%q, len=%d, %v)", rem, len(pasted), ok)
 	}
+	// A paste at the very end of a CJK draft must not index past the prefix.
+	if _, _, ok := extractLongPaste("你好", "你好"+big); !ok {
+		t.Fatal("paste appended after multibyte text must fold")
+	}
 	if _, _, shortOk := extractLongPaste("hi", "hi there"); shortOk {
 		t.Fatal("short edit must not trigger long paste fold")
 	}

@@ -219,7 +219,8 @@ func extractLongPaste(prev, next string) (remaining, pasted string, ok bool) {
 	for p < len(prev) && p < len(next) && prev[p] == next[p] {
 		p++
 	}
-	for p > 0 && !utf8.RuneStart(prev[p]) {
+	// p == len(prev) when the paste lands at the end of the draft: nothing to clamp.
+	for p > 0 && p < len(prev) && !utf8.RuneStart(prev[p]) {
 		p--
 	}
 	sPrev := len(prev)
