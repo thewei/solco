@@ -68,6 +68,10 @@ type SessionState struct {
 	// Region is the block of the picture the video holds right now (absent = the whole picture), set once the capture
 	// that makes it is running. The frame is the block's pixels at its own aspect; Width/Height stay the full picture's.
 	Region *Region `json:"region,omitempty"`
+	// FrameWidth/FrameHeight are the encoded frame's pixel size while Region is set (the frame is the block's pixels, not the
+	// picture's); absent otherwise, when the frame is Width×Height. The phone lays its video surface out at this size.
+	FrameWidth  int `json:"frameWidth,omitempty"`
+	FrameHeight int `json:"frameHeight,omitempty"`
 	// Target is what the video shows: "display" (absent = display), "window" or "none" (idle, nothing
 	// chosen yet or the window left). Window names the window while Target is "window".
 	Target string        `json:"target,omitempty"`

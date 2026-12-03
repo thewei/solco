@@ -43,6 +43,9 @@ func TestRegionRestartsTheCaptureOnTheBlockAtItsOwnSize(t *testing.T) {
 	if st.Region == nil || *st.Region != want {
 		t.Fatalf("state must publish the block: %+v", st.Region)
 	}
+	if st.FrameWidth != wantW || st.FrameHeight != wantH {
+		t.Fatalf("state must tell the phone the frame's pixel size %dx%d, got %dx%d", wantW, wantH, st.FrameWidth, st.FrameHeight)
+	}
 	// the picture taps and the letterbox are laid out on does not change with the block
 	if st.Width != full.Width || st.Height != full.Height {
 		t.Fatalf("state size moved from %dx%d to %dx%d", full.Width, full.Height, st.Width, st.Height)
@@ -86,8 +89,8 @@ func TestRegionNoneGoesBackToTheWholePicture(t *testing.T) {
 	if cfg.Region != nil || cfg.Width != full.Width || cfg.Height != full.Height {
 		t.Fatalf("whole picture expected: %+v", cfg)
 	}
-	if st := r.s.State(); st.Region != nil {
-		t.Fatalf("state still names a block: %+v", st.Region)
+	if st := r.s.State(); st.Region != nil || st.FrameWidth != 0 || st.FrameHeight != 0 {
+		t.Fatalf("state still names a block: %+v %dx%d", st.Region, st.FrameWidth, st.FrameHeight)
 	}
 	// a block that covers everything is the whole picture, not a region
 	r.s.OnControl(regionMsg(&protocol.Region{X: 0, Y: 0, W: 1, H: 1}))

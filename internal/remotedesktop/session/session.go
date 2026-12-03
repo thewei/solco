@@ -368,6 +368,9 @@ func (s *Session) startCapture(ctx context.Context) error {
 	s.mu.Lock()
 	if cfg.Region == nil { // a block's frame is not the picture's size: the state keeps the whole picture's, which taps are laid out on
 		s.state.Width, s.state.Height = started.Width, started.Height
+		s.state.FrameWidth, s.state.FrameHeight = 0, 0
+	} else {
+		s.state.FrameWidth, s.state.FrameHeight = started.Width, started.Height
 	}
 	s.state.Hardware = started.HardwareEncoder
 	s.state.Region = cfg.Region // what is really being captured (another request may already be queued behind it)
