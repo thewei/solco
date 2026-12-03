@@ -42,6 +42,10 @@ func (s *Shell) nativeChatBody(c *ui.Context) {
 		nc.lastConvID = convID
 		nc.lastTurnCount = 0
 		nc.modelMenuOpen = false
+		nc.effortMenuOpen = false
+		nc.contextCardOpen = false
+		nc.contextUsage = nil
+		nc.contextUsageConv = ""
 		nc.composerError = ""
 	}
 	if len(state.Turns) > nc.lastTurnCount {
@@ -234,7 +238,7 @@ func (s *Shell) renderNativeChatTurn(
 				ui.Spacer(c)
 				ui.Column(c).MaxWidth(580).Padding(9, 16).Gap(6).
 					Radius(chatBubbleRadius).Background(st.Tint2).Children(func() {
-					ui.Text(c, display).FontSize(15).TextColor(st.Ink1)
+					ui.Text(c, display).FontSize(15).TextColor(st.Ink1).Selectable()
 					if foldable {
 						lbl := fmt.Sprintf("Show all %d lines", len(lines))
 						if expanded {
@@ -278,147 +282,145 @@ func (s *Shell) renderNativeChatTurn(
 			return
 		}
 
-		// Assistant turn: strictly separated Thinking and Tool calls folds (2026-12-01 decision).
-		parts := splitChatTurnParts(turn)
-
-		if parts.Thinking != "" {
-			open := s.chatTurnPartOpen(turnIdx, "thinking")
-			chatRunFold(c, st, fmt.Sprintf("think:%d", turnIdx), "Thinking", "", false, &open, func() {
-				ui.Text(c, parts.Thinking).FontSize(13).TextColor(st.Ink2)
-			})
-			s.setChatTurnPartOpen(turnIdx, "thinking", open)
-		}
-
-		if len(parts.Tools) > 0 {
-			summary := fmt.Sprintf("%d tool calls", len(parts.Tools))
-			if len(parts.Tools) == 1 {
-				summary = "1 tool call · " + parts.Tools[0].Name
-			}
-			errCount := 0
-			for _, tool := range parts.Tools {
-				if tool.IsError {
-					errCount++
-				}
-			}
-			meta := ""
-			if errCount > 0 {
-				meta = fmt.Sprintf("%d failed", errCount)
-			}
-			open := s.chatTurnPartOpen(turnIdx, "tools")
-			chatRunFold(c, st, fmt.Sprintf("tools:%d", turnIdx), summary, meta, errCount > 0, &open, func() {
-				for idx, tool := range parts.Tools {
-					tKey := fmt.Sprintf("%s:%d:%d", convID, turnIdx, idx)
-					hasDetail := strings.TrimSpace(tool.Input) != "" || strings.TrimSpace(tool.Output) != ""
-					detailOpen := nc.toolExpanded[tKey]
-
-					preview := strings.TrimSpace(tool.Input)
-					if nl := strings.IndexByte(preview, '\n'); nl >= 0 {
-						preview = preview[:nl]
-					}
-					if len(preview) > 90 {
-						preview = preview[:90] + "…"
-					}
-
-					trow := ui.Row(c.Key("trow:"+tKey)).FillWidth().MinHeight(25).
-						Padding(2, 6).Gap(8).AlignItems(ui.Center).Radius(6)
-					if hasDetail && trow.Hovered() {
-						trow.Background(st.Tint)
-					}
-					verbColor := st.Ink2
-					if tool.IsError {
-						verbColor = st.Danger
-					}
-					trow.Children(func() {
-						leadIcon := iconTerminal
-						if tool.IsError {
-							leadIcon = iconInfo
-						}
-						ui.Icon(c, leadIcon).Size(13, 13).TextColor(st.Ink3)
-						ui.Text(c, tool.Name).FontSize(13).FontWeight(WeightMedium).TextColor(verbColor).SingleLine()
-						if preview != "" {
-							ui.Text(c, preview).FontSize(12.5).TextColor(st.Ink3).SingleLine().Grow(1)
-						} else {
-							ui.Spacer(c)
-						}
-						if tool.IsError {
-							ui.Text(c, "failed").FontSize(12).TextColor(st.Danger).SingleLine()
-						}
+		// Assistant turn: chronological timeline segments with adjacent same-kind
+		// aggregation, strictly separating Thinking and Tool calls (2026-12-01).
+		segs := buildChatTurnSegments(turn, subMap)
+		for segIdx, seg := range segs {
+			switch seg.Kind {
+			case "thinking":
+				thinkText := strings.Join(seg.Thinking, "\n\n")
+				partKey := fmt.Sprintf("thinking:%d", seg.At)
+				open := s.chatTurnPartOpen(turnIdx, partKey)
+				chatRunFold(c, st, fmt.Sprintf("think:%d:%d", turnIdx, segIdx), "Thinking", "", false, &open, func() {
+					ui.Column(c).FillWidth().Gap(4).Selectable().Children(func() {
+						ui.Text(c, thinkText).FontSize(13).TextColor(st.Ink2)
 					})
-					if hasDetail && trow.Clicked() {
-						nc.toolExpanded[tKey] = !detailOpen
-						detailOpen = !detailOpen
-					}
+				})
+				s.setChatTurnPartOpen(turnIdx, partKey, open)
 
-					if hasDetail && detailOpen {
-						ui.Column(c.Key("tdet:"+tKey)).FillWidth().Padding(2, 0, 6, 22).Gap(6).Children(func() {
-							if strings.TrimSpace(tool.Input) != "" {
-								ui.Column(c).FillWidth().Padding(8, 10).Radius(8).
-									Background(st.Tint).Border(1, st.Hair).Children(func() {
-									ui.Text(c, strings.TrimSpace(tool.Input)).
-										FontSize(11.5).Font(gdCodeFont()).TextColor(st.Ink2)
-								})
+			case "tools":
+				summary := chatToolGroupSummary(seg.Tools)
+				errCount := 0
+				for _, tool := range seg.Tools {
+					if tool.IsError {
+						errCount++
+					}
+				}
+				meta := ""
+				if errCount > 0 {
+					meta = fmt.Sprintf("%d failed", errCount)
+				}
+				partKey := fmt.Sprintf("tools:%d", seg.At)
+				open := s.chatTurnPartOpen(turnIdx, partKey)
+				chatRunFold(c, st, fmt.Sprintf("tools:%d:%d", turnIdx, segIdx), summary, meta, errCount > 0, &open, func() {
+					for idx, tool := range seg.Tools {
+						tKey := fmt.Sprintf("%s:%d:%d:%d", convID, turnIdx, segIdx, idx)
+						hasDetail := strings.TrimSpace(tool.Input) != "" || strings.TrimSpace(tool.Output) != ""
+						detailOpen := nc.toolExpanded[tKey]
+
+						preview := strings.TrimSpace(tool.Input)
+						if nl := strings.IndexByte(preview, '\n'); nl >= 0 {
+							preview = preview[:nl]
+						}
+						if len(preview) > 90 {
+							preview = preview[:90] + "…"
+						}
+
+						trow := ui.Row(c.Key("trow:"+tKey)).FillWidth().MinHeight(25).
+							Padding(2, 6).Gap(8).AlignItems(ui.Center).Radius(6)
+						if hasDetail && trow.Hovered() {
+							trow.Background(st.Tint)
+						}
+						verbColor := st.Ink2
+						if tool.IsError {
+							verbColor = st.Danger
+						}
+						trow.Children(func() {
+							leadIcon := iconTerminal
+							if tool.IsError {
+								leadIcon = iconInfo
 							}
-							if strings.TrimSpace(tool.Output) != "" {
-								outColor := st.Ink2
-								if tool.IsError {
-									outColor = st.Danger
-								}
-								ui.Column(c).FillWidth().Padding(8, 10).Radius(8).
-									Background(st.Tint).Border(1, st.Hair).Children(func() {
-									ui.Text(c, strings.TrimSpace(tool.Output)).
-										FontSize(11.5).Font(gdCodeFont()).TextColor(outColor)
-								})
+							ui.Icon(c, leadIcon).Size(13, 13).TextColor(st.Ink3)
+							ui.Text(c, tool.Name).FontSize(13).FontWeight(WeightMedium).TextColor(verbColor).SingleLine()
+							if preview != "" {
+								ui.Text(c, preview).FontSize(12.5).TextColor(st.Ink3).SingleLine().Grow(1)
+							} else {
+								ui.Spacer(c)
+							}
+							if tool.IsError {
+								ui.Text(c, "failed").FontSize(12).TextColor(st.Danger).SingleLine()
 							}
 						})
-					}
-				}
-			})
-			s.setChatTurnPartOpen(turnIdx, "tools", open)
-		}
+						if hasDetail && trow.Clicked() {
+							nc.toolExpanded[tKey] = !detailOpen
+							detailOpen = !detailOpen
+						}
 
-		// Linked Sub-agent cards
-		if len(parts.SubagentIDs) > 0 {
-			ui.Column(c).FillWidth().Gap(6).Padding(0, 0, 6, 0).Children(func() {
-				for _, subID := range parts.SubagentIDs {
-					sub, ok := subMap[subID]
-					if !ok {
-						continue
+						if hasDetail && detailOpen {
+							ui.Column(c.Key("tdet:"+tKey)).FillWidth().Padding(2, 0, 6, 22).Gap(6).Children(func() {
+								if strings.TrimSpace(tool.Input) != "" {
+									ui.Column(c).FillWidth().Padding(8, 10).Radius(8).
+										Background(st.Tint).Border(1, st.Hair).Selectable().Children(func() {
+										ui.Text(c, strings.TrimSpace(tool.Input)).
+											FontSize(11.5).Font(gdCodeFont()).TextColor(st.Ink2)
+									})
+								}
+								if strings.TrimSpace(tool.Output) != "" {
+									outColor := st.Ink2
+									if tool.IsError {
+										outColor = st.Danger
+									}
+									ui.Column(c).FillWidth().Padding(8, 10).Radius(8).
+										Background(st.Tint).Border(1, st.Hair).Selectable().Children(func() {
+										ui.Text(c, strings.TrimSpace(tool.Output)).
+											FontSize(11.5).Font(gdCodeFont()).TextColor(outColor)
+									})
+								}
+							})
+						}
 					}
-					id := sub.ID
-					title := sub.Description
-					if title == "" {
-						title = sub.Type
-					}
-					if title == "" {
-						title = sub.Provider
-					}
-					row := ui.Row(c.Key("subcard:"+id)).FillWidth().Padding(8, 12).Gap(8).AlignItems(ui.Center).
-						Radius(chatChangesRadius).Background(st.Panel).Border(1, st.Hair)
-					if row.Hovered() {
-						row.Background(st.Tint)
-					}
-					row.Children(func() {
-						ui.Icon(c, iconAgent).Size(14, 14).TextColor(st.Ink3)
-						ui.Text(c, title).FontSize(13).FontWeight(WeightMedium).TextColor(st.Ink1).SingleLine().Grow(1)
-						ui.Text(c, fmt.Sprintf("%s · %d tools", sub.Status, sub.ToolCalls)).
-							FontSize(12).TextColor(st.Ink3).SingleLine()
-						ui.Icon(c, iconChevron).Size(13, 13).TextColor(st.Ink3)
-					})
-					if row.Clicked() {
-						s.openNativeSubagent(id)
-					}
-				}
-			})
-		}
+				})
+				s.setChatTurnPartOpen(turnIdx, partKey, open)
 
-		// Assistant Markdown prose (.prose: 15pt, 1.72 line height)
-		prose := strings.TrimSpace(turn.Narration)
-		if prose == "" {
-			prose = strings.TrimSpace(turn.Text)
-		}
-		if prose != "" {
-			opts := nc.markdownOptions(t, state.SerifProse)
-			markdown.View(c.Key(fmt.Sprintf("md:%s:%d", convID, turnIdx)), prose, opts)
+			case "agents":
+				ui.Column(c.Key(fmt.Sprintf("subgrp:%d:%d", turnIdx, segIdx))).FillWidth().Gap(6).Padding(0, 0, 6, 0).Children(func() {
+					for _, subID := range seg.SubagentIDs {
+						sub, ok := subMap[subID]
+						if !ok {
+							continue
+						}
+						id := sub.ID
+						title := sub.Description
+						if title == "" {
+							title = sub.Type
+						}
+						if title == "" {
+							title = sub.Provider
+						}
+						row := ui.Row(c.Key("subcard:"+id)).FillWidth().Padding(8, 12).Gap(8).AlignItems(ui.Center).
+							Radius(chatChangesRadius).Background(st.Panel).Border(1, st.Hair)
+						if row.Hovered() {
+							row.Background(st.Tint)
+						}
+						row.Children(func() {
+							ui.Icon(c, iconAgent).Size(14, 14).TextColor(st.Ink3)
+							ui.Text(c, title).FontSize(13).FontWeight(WeightMedium).TextColor(st.Ink1).SingleLine().Grow(1)
+							ui.Text(c, fmt.Sprintf("%s · %d tools", sub.Status, sub.ToolCalls)).
+								FontSize(12).TextColor(st.Ink3).SingleLine()
+							ui.Icon(c, iconChevron).Size(13, 13).TextColor(st.Ink3)
+						})
+						if row.Clicked() {
+							s.openNativeSubagent(id)
+						}
+					}
+				})
+
+			case "text":
+				if seg.Text != "" {
+					opts := nc.markdownOptions(t, state.SerifProse)
+					markdown.View(c.Key(fmt.Sprintf("md:%s:%d:%d", convID, turnIdx, segIdx)), seg.Text, opts)
+				}
+			}
 		}
 
 		if turn.Failed {
@@ -486,6 +488,10 @@ func (s *Shell) renderNativeChatTurn(
 		}
 
 		// Minimalist assistant footer (.foot)
+		prose := strings.TrimSpace(turn.Narration)
+		if prose == "" {
+			prose = strings.TrimSpace(turn.Text)
+		}
 		if prose != "" && (turnCol.Hovered() || isLast) {
 			copyKey := fmt.Sprintf("a:%s:%d", convID, turnIdx)
 			copied := nc.copiedKey == copyKey && timeNow().Before(nc.copiedUntil)

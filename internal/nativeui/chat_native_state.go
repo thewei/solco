@@ -8,6 +8,7 @@ package nativeui
  */
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 	"time"
@@ -36,13 +37,27 @@ type nativeChatState struct {
 	catalogRoot     string
 	catalogLoading  bool
 
+	contextUsage        *ChatContextUsage
+	contextUsageConv    string
+	contextUsageTokens  int64
+	contextUsageLoading bool
+	contextCardOpen     bool
+
 	fileHits         []string
 	fileQuery        string
 	fileQueryPending bool
 
-	modelMenuOpen bool
-	tasksOpen     bool
-	queueOpen     bool
+	modelMenuOpen     bool
+	effortMenuOpen    bool
+	selectedEffort    map[string]string
+	menuPickIdx       int
+	sugPickIdx        int
+	lastSugKey        string
+	sugDismissedDraft string
+	composerFocused   map[string]bool
+
+	tasksOpen bool
+	queueOpen bool
 
 	editingQueueID   string
 	editingQueueText string
@@ -80,6 +95,12 @@ func (nc *nativeChatState) ensureMaps() {
 	}
 	if nc.toolExpanded == nil {
 		nc.toolExpanded = map[string]bool{}
+	}
+	if nc.selectedEffort == nil {
+		nc.selectedEffort = map[string]string{}
+	}
+	if nc.composerFocused == nil {
+		nc.composerFocused = map[string]bool{}
 	}
 }
 
@@ -132,7 +153,7 @@ func (nc *nativeChatState) markdownOptions(t *ui.Theme, serif bool) *markdown.Op
 	if nc.mdOpts == nil {
 		nc.mdOpts = &markdown.Options{
 			Extensions:     markdownExtensions,
-			ShareSelection: true,
+			ShareSelection: false,
 			OnLink: func(dest string) {
 				if safeExternalURL(dest) {
 					go func() { _ = mygo.Shell.OpenExternal(dest) }()
@@ -281,4 +302,301 @@ func splitChatTurnParts(turn chatsession.ChatTurn) nativeTurnParts {
 	}
 	parts.Thinking = strings.Join(thinkBlocks, "\n\n")
 	return parts
+}
+
+// nativeTurnSegment represents one contiguous chronological segment in an
+// assistant turn (1:1 mirror of Web turn.tsx segments(): thinking, tools,
+// agents, and text never merge across kinds).
+type nativeTurnSegment struct {
+	Kind        string // "thinking" | "tools" | "agents" | "text"
+	At          int
+	Thinking    []string
+	Tools       []nativeToolStep
+	SubagentIDs []string
+	Text        string
+}
+
+// buildChatTurnSegments projects a ChatTurn's steps in chronological order,
+// aggregating ONLY consecutive same-kind steps while strictly keeping
+// Thinking and Tool calls in separate segments.
+func buildChatTurnSegments(turn chatsession.ChatTurn, subMap map[string]chatsession.SubagentCard) []nativeTurnSegment {
+	var out []nativeTurnSegment
+
+	if len(turn.Steps) == 0 {
+		if turn.Thinking != nil && strings.TrimSpace(*turn.Thinking) != "" {
+			out = append(out, nativeTurnSegment{
+				Kind:     "thinking",
+				At:       0,
+				Thinking: []string{strings.TrimSpace(*turn.Thinking)},
+			})
+		}
+		if len(turn.Tools) > 0 {
+			tools := make([]nativeToolStep, 0, len(turn.Tools))
+			for _, tool := range turn.Tools {
+				tools = append(tools, nativeToolStep{
+					Name:    tool.Name,
+					Input:   tool.Input,
+					Output:  tool.Output,
+					IsError: tool.IsError,
+				})
+			}
+			out = append(out, nativeTurnSegment{Kind: "tools", At: 1, Tools: tools})
+		}
+		prose := strings.TrimSpace(turn.Narration)
+		if prose == "" {
+			prose = strings.TrimSpace(turn.Text)
+		}
+		if prose != "" {
+			out = append(out, nativeTurnSegment{Kind: "text", At: 2, Text: prose})
+		}
+		return out
+	}
+
+	var curThink *nativeTurnSegment
+	var curTools *nativeTurnSegment
+	var curAgents *nativeTurnSegment
+	hasThink := false
+	hasText := false
+
+	for idx, step := range turn.Steps {
+		var spawned []string
+		if step.Kind == "tool" || step.ToolName != "" {
+			for _, id := range step.SubagentIDs {
+				if id == "" {
+					continue
+				}
+				if subMap == nil {
+					spawned = append(spawned, id)
+				} else if _, ok := subMap[id]; ok {
+					spawned = append(spawned, id)
+				}
+			}
+		}
+		if len(spawned) > 0 {
+			curThink = nil
+			curTools = nil
+			if curAgents == nil {
+				out = append(out, nativeTurnSegment{Kind: "agents", At: idx})
+				curAgents = &out[len(out)-1]
+			}
+			for _, id := range spawned {
+				dup := false
+				for _, ex := range curAgents.SubagentIDs {
+					if ex == id {
+						dup = true
+						break
+					}
+				}
+				if !dup {
+					curAgents.SubagentIDs = append(curAgents.SubagentIDs, id)
+				}
+			}
+			continue
+		}
+
+		if step.Kind == "thinking" {
+			curTools = nil
+			curAgents = nil
+			txt := strings.TrimSpace(step.Text)
+			if txt == "" {
+				continue
+			}
+			hasThink = true
+			if curThink == nil {
+				out = append(out, nativeTurnSegment{Kind: "thinking", At: idx})
+				curThink = &out[len(out)-1]
+			}
+			curThink.Thinking = append(curThink.Thinking, txt)
+			continue
+		}
+
+		if step.Kind == "tool" || step.ToolName != "" {
+			curThink = nil
+			curAgents = nil
+			name := step.ToolName
+			if name == "" {
+				name = step.Kind
+			}
+			if curTools == nil {
+				out = append(out, nativeTurnSegment{Kind: "tools", At: idx})
+				curTools = &out[len(out)-1]
+			}
+			curTools.Tools = append(curTools.Tools, nativeToolStep{
+				Name:    name,
+				Input:   step.ToolInput,
+				Output:  step.ToolOutput,
+				IsError: step.ToolError,
+			})
+			continue
+		}
+
+		curThink = nil
+		curTools = nil
+		curAgents = nil
+		txt := strings.TrimSpace(step.Text)
+		if txt != "" {
+			hasText = true
+			out = append(out, nativeTurnSegment{Kind: "text", At: idx, Text: txt})
+		}
+	}
+
+	if !hasThink && turn.Thinking != nil && strings.TrimSpace(*turn.Thinking) != "" {
+		out = append([]nativeTurnSegment{{
+			Kind:     "thinking",
+			At:       -1,
+			Thinking: []string{strings.TrimSpace(*turn.Thinking)},
+		}}, out...)
+	}
+	if !hasText {
+		prose := strings.TrimSpace(turn.Narration)
+		if prose == "" {
+			prose = strings.TrimSpace(turn.Text)
+		}
+		if prose != "" {
+			out = append(out, nativeTurnSegment{Kind: "text", At: len(turn.Steps), Text: prose})
+		}
+	}
+	return out
+}
+
+func chatToolCategory(name string) string {
+	lower := strings.ToLower(name)
+	switch {
+	case strings.Contains(lower, "todo") || strings.Contains(lower, "plan") || strings.Contains(lower, "update_steps"):
+		return "plan"
+	case lower == "wait_agent" || lower == "close_agent" || lower == "resume_agent" ||
+		lower == "manage_task" || lower == "define_subagent" || lower == "manage_subagents":
+		return "step"
+	case lower == "swarm" || lower == "run_workflow" ||
+		strings.Contains(lower, "task") || strings.Contains(lower, "agent") ||
+		strings.Contains(lower, "dispatch") || strings.Contains(lower, "spawn"):
+		return "agent"
+	case strings.Contains(lower, "web") || strings.Contains(lower, "fetch") ||
+		strings.Contains(lower, "http") || strings.Contains(lower, "browse"):
+		return "web"
+	case strings.Contains(lower, "edit") || strings.Contains(lower, "write") ||
+		strings.Contains(lower, "patch") || strings.Contains(lower, "apply") ||
+		strings.Contains(lower, "replace") || strings.Contains(lower, "delete"):
+		return "edit"
+	case strings.Contains(lower, "read") || strings.Contains(lower, "view") || strings.Contains(lower, "open"):
+		return "read"
+	case strings.Contains(lower, "grep") || strings.Contains(lower, "glob") ||
+		strings.Contains(lower, "search") || strings.Contains(lower, "find") || strings.Contains(lower, "list"):
+		return "search"
+	case strings.Contains(lower, "bash") || strings.Contains(lower, "command") ||
+		strings.Contains(lower, "exec") || strings.Contains(lower, "shell") ||
+		strings.Contains(lower, "terminal") || strings.Contains(lower, "run") || strings.Contains(lower, "cmd"):
+		return "command"
+	default:
+		return "step"
+	}
+}
+
+func chatToolVerb(cat string) string {
+	switch cat {
+	case "read":
+		return "Read"
+	case "search":
+		return "Searched"
+	case "edit":
+		return "Edited"
+	case "command":
+		return "Ran"
+	case "web":
+		return "Fetched"
+	case "agent":
+		return "Delegated"
+	case "plan":
+		return "Updated"
+	default:
+		return "Used"
+	}
+}
+
+// chatToolGroupSummary builds a compact summary for a contiguous tools segment,
+// aggregating repeated operations (e.g. "3 tool calls · Read ×2, Ran").
+func chatToolGroupSummary(tools []nativeToolStep) string {
+	if len(tools) == 0 {
+		return ""
+	}
+	if len(tools) == 1 {
+		return "1 tool call · " + tools[0].Name
+	}
+	type verbCount struct {
+		verb  string
+		count int
+	}
+	var order []verbCount
+	index := map[string]int{}
+	for _, tool := range tools {
+		v := chatToolVerb(chatToolCategory(tool.Name))
+		if i, ok := index[v]; ok {
+			order[i].count++
+		} else {
+			index[v] = len(order)
+			order = append(order, verbCount{verb: v, count: 1})
+		}
+	}
+	parts := make([]string, 0, min(3, len(order)))
+	for i, vc := range order {
+		if i >= 3 {
+			break
+		}
+		if vc.count > 1 {
+			parts = append(parts, fmt.Sprintf("%s ×%d", vc.verb, vc.count))
+		} else {
+			parts = append(parts, vc.verb)
+		}
+	}
+	return fmt.Sprintf("%d tool calls · %s", len(tools), strings.Join(parts, ", "))
+}
+
+// activeCatalogEfforts returns the thinking-effort options for the active
+// model (model-specific efforts win over catalog-level defaults).
+func activeCatalogEfforts(cat ChatCatalog, currentModel string) []ChatCatalogEffort {
+	if currentModel != "" {
+		for _, m := range cat.Models {
+			if m.ID == currentModel || strings.HasSuffix(m.ID, "/"+currentModel) || strings.HasPrefix(currentModel, m.ID+" (") {
+				if len(m.Efforts) > 0 {
+					return m.Efforts
+				}
+				break
+			}
+		}
+	}
+	return cat.Efforts
+}
+
+// currentEffortLabel derives the display label for the standalone Thinking
+// Effort button from the current model string or last selected effort.
+func currentEffortLabel(efforts []ChatCatalogEffort, currentModel, remembered string) string {
+	if currentModel != "" {
+		for _, eff := range efforts {
+			if eff.Send == "/model "+currentModel || strings.Contains(currentModel, "("+eff.Label+")") {
+				return eff.Label
+			}
+		}
+	}
+	if remembered != "" {
+		for _, eff := range efforts {
+			if eff.Label == remembered {
+				return remembered
+			}
+		}
+	}
+	if len(efforts) > 0 {
+		return "Effort"
+	}
+	return ""
+}
+
+// catalogHasCompact reports whether the bound agent exposes a /compact command.
+func catalogHasCompact(cat ChatCatalog) bool {
+	for _, cmd := range cat.Commands {
+		if strings.EqualFold(strings.TrimSpace(cmd.Name), "/compact") ||
+			strings.EqualFold(strings.TrimSpace(cmd.Insert), "/compact") {
+			return true
+		}
+	}
+	return false
 }

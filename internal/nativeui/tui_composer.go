@@ -366,6 +366,8 @@ func (s *Shell) tuiComposerOverlayHeight(surface *terminalSurface, bodyH float32
 
 // renderTUIComposerOverlay mounts the native MyGo composer overlay at the
 // bottom of the focused Agent pane card when toggled open (no transparent WebView).
+// The full-width opaque backdrop matches the terminal card surface so the
+// underlying Agent TUI's own bottom composer never peeks through on either side.
 func (s *Shell) renderTUIComposerOverlay(c *ui.Context, surface *terminalSurface, bodyH float32) {
 	if !surface.focused || surface.takenOver || surface.heldElsewhere || surface.disconnected {
 		return
@@ -377,11 +379,19 @@ func (s *Shell) renderTUIComposerOverlay(c *ui.Context, surface *terminalSurface
 		s.syncTUIComposerBinding(surface.paneID)
 	}
 	state := s.chatBridgeState()
-	ui.Box(c.Key("tui-composer-host:" + surface.paneID)).
+	minMaskH := s.tuiComposerMinHeight(surface, bodyH)
+	maskBg := paneCardFaceOf(c.Theme().Dark, surface.focused, false).paper
+	host := ui.Column(c.Key("tui-composer-host:" + surface.paneID)).
 		Absolute().Left(0).Right(0).Bottom(0).
-		Children(func() {
-			s.renderNativeChatComposer(c, state, true)
-		})
+		MinHeight(minMaskH).
+		Background(maskBg)
+	host.Children(func() {
+		ui.Spacer(c)
+		s.renderNativeChatComposer(c, state, true)
+	})
+	if h := host.Bounds().H; h > 0 {
+		s.tuiComposer.reportedHeight = h
+	}
 }
 
 // renderTUIComposerToggle draws the vertically draggable rounded-rectangle

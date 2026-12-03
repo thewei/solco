@@ -75,3 +75,95 @@ func TestNativeChatBodyRendersHeadless(t *testing.T) {
 		t.Fatalf("expected nativeChatBody to never instantiate chatWebview")
 	}
 }
+
+func TestBuildChatTurnSegmentsChronologicalAndAdjacentAggregation(t *testing.T) {
+	turn := chatsession.ChatTurn{
+		Steps: []chatsession.ChatStep{
+			{Kind: "thinking", Text: "plan step 1"},
+			{Kind: "thinking", Text: "plan step 2"},
+			{Kind: "tool", ToolName: "Read", ToolInput: "a.go"},
+			{Kind: "tool", ToolName: "Read", ToolInput: "b.go"},
+			{Kind: "narration", Text: "Intermediate explanation"},
+			{Kind: "thinking", Text: "verify edit"},
+			{Kind: "tool", ToolName: "Bash", ToolInput: "go test ./..."},
+			{Kind: "narration", Text: "All green."},
+		},
+	}
+	segs := buildChatTurnSegments(turn, nil)
+	wantKinds := []string{"thinking", "tools", "text", "thinking", "tools", "text"}
+	if len(segs) != len(wantKinds) {
+		t.Fatalf("len(segs) = %d, want %d (%+v)", len(segs), len(wantKinds), segs)
+	}
+	for i, want := range wantKinds {
+		if segs[i].Kind != want {
+			t.Fatalf("segs[%d].Kind = %q, want %q", i, segs[i].Kind, want)
+		}
+	}
+	if len(segs[0].Thinking) != 2 {
+		t.Fatalf("adjacent thinking not aggregated: %+v", segs[0].Thinking)
+	}
+	if len(segs[1].Tools) != 2 {
+		t.Fatalf("adjacent tools not aggregated: %+v", segs[1].Tools)
+	}
+	if got := chatToolGroupSummary(segs[1].Tools); got != "2 tool calls · Read ×2" {
+		t.Fatalf("chatToolGroupSummary = %q, want %q", got, "2 tool calls · Read ×2")
+	}
+}
+
+func TestComposerInputHeightFocusAware(t *testing.T) {
+	if got := composerInputHeight("", false); got != composerHeightUnfocused {
+		t.Fatalf("unfocused empty = %v, want %v", got, composerHeightUnfocused)
+	}
+	if got := composerInputHeight("single line", false); got != composerHeightUnfocused {
+		t.Fatalf("unfocused single line = %v, want %v", got, composerHeightUnfocused)
+	}
+	if got := composerInputHeight("", true); got != composerHeightFocused {
+		t.Fatalf("focused empty = %v, want %v", got, composerHeightFocused)
+	}
+	if got := composerInputHeight("a\nb\nc\nd", true); got <= composerHeightFocused || got >= composerHeightMax {
+		t.Fatalf("4-line height = %v, want between %v and %v", got, composerHeightFocused, composerHeightMax)
+	}
+	long := ""
+	for i := 0; i < 30; i++ {
+		long += "line\n"
+	}
+	if got := composerInputHeight(long, true); got != composerHeightMax {
+		t.Fatalf("very long height = %v, want cap %v", got, composerHeightMax)
+	}
+}
+
+func TestContextAndEffortHelpers(t *testing.T) {
+	if got := formatContextTokens(850); got != "850" {
+		t.Fatalf("formatContextTokens(850) = %q", got)
+	}
+	if got := formatContextTokens(132400); got != "132k" {
+		t.Fatalf("formatContextTokens(132400) = %q", got)
+	}
+	if got := formatContextTokens(1_200_000); got != "1.2M" {
+		t.Fatalf("formatContextTokens(1.2M) = %q", got)
+	}
+	if got := contextLevel(0.5); got != "" {
+		t.Fatalf("contextLevel(0.5) = %q", got)
+	}
+	if got := contextLevel(0.75); got != "warn" {
+		t.Fatalf("contextLevel(0.75) = %q", got)
+	}
+	if got := contextLevel(0.92); got != "full" {
+		t.Fatalf("contextLevel(0.92) = %q", got)
+	}
+
+	cat := ChatCatalog{
+		Commands: []ChatCatalogEntry{{Name: "/compact", Insert: "/compact"}},
+		Efforts:  []ChatCatalogEffort{{Label: "Low", Send: "/effort low"}, {Label: "High", Send: "/effort high"}},
+	}
+	if !catalogHasCompact(cat) {
+		t.Fatal("expected catalogHasCompact to detect /compact")
+	}
+	effs := activeCatalogEfforts(cat, "claude-opus")
+	if len(effs) != 2 {
+		t.Fatalf("activeCatalogEfforts = %+v, want 2", effs)
+	}
+	if got := currentEffortLabel(effs, "claude-opus", "High"); got != "High" {
+		t.Fatalf("currentEffortLabel = %q, want High", got)
+	}
+}

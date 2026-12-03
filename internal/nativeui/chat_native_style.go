@@ -8,6 +8,9 @@ package nativeui
  */
 
 import (
+	"fmt"
+	"math"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 )
@@ -227,5 +230,80 @@ func chatRunFold(c *ui.Context, st chatStyle, key, label, meta string, isErr boo
 				ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(body)
 			})
 		}
+	})
+}
+
+// formatContextTokens formats token counts compactly (e.g. 850, 132k, 1.2M),
+// matching Web context.tsx's tokens().
+func formatContextTokens(n int64) string {
+	if n >= 1_000_000 {
+		if n%1_000_000 == 0 {
+			return fmt.Sprintf("%dM", n/1_000_000)
+		}
+		return fmt.Sprintf("%.1fM", float64(n)/1e6)
+	}
+	if n >= 1_000 {
+		return fmt.Sprintf("%dk", int64(math.Round(float64(n)/1e3)))
+	}
+	return fmt.Sprintf("%d", n)
+}
+
+// contextLevel returns "" (<70%), "warn" (70%-89%), or "full" (>=90%).
+func contextLevel(fraction float32) string {
+	if fraction >= 0.9 {
+		return "full"
+	}
+	if fraction >= 0.7 {
+		return "warn"
+	}
+	return ""
+}
+
+// topCirclePath builds a clockwise circle starting at 12 o'clock (cx, cy-r)
+// so Path.Trim(0, fraction) sweeps clockwise from the top like SVG rotate(-90).
+func topCirclePath(cx, cy, r float32) ui.Path {
+	const k = 0.5522847498
+	var p ui.Path
+	p.MoveTo(cx, cy-r)
+	p.CubeTo(cx+r*k, cy-r, cx+r, cy-r*k, cx+r, cy)
+	p.CubeTo(cx+r, cy+r*k, cx+r*k, cy+r, cx, cy+r)
+	p.CubeTo(cx-r*k, cy+r, cx-r, cy+r*k, cx-r, cy)
+	p.CubeTo(cx-r, cy-r*k, cx-r*k, cy-r, cx, cy-r)
+	p.Close()
+	return p
+}
+
+// chatContextRing renders the 18x18 circular context usage indicator (.ringbtn
+// SVG in context.tsx). fraction < 0 indicates an unknown context window.
+func chatContextRing(c *ui.Context, st chatStyle, fraction float32, level string) {
+	stroke := st.Ink3
+	if level == "full" {
+		stroke = st.Danger
+	} else if level == "warn" {
+		stroke = st.Warn
+	} else if fraction < 0 {
+		stroke = st.Ink4
+	}
+	ui.Box(c).Size(18, 18).Draw(func(p *ui.Painter, r ui.Rect) {
+		cx := r.X + r.W/2
+		cy := r.Y + r.H/2
+		rad := float32(6.5)
+		track := topCirclePath(cx, cy, rad)
+		p.StrokePath(&track, 2.2, st.Hair2)
+		if fraction < 0 {
+			ring := topCirclePath(cx, cy, rad)
+			p.StrokePath(&ring, 2.2, stroke)
+			return
+		}
+		clamped := fraction
+		if clamped < 0.02 {
+			clamped = 0.02
+		}
+		if clamped > 1 {
+			clamped = 1
+		}
+		arc := topCirclePath(cx, cy, rad)
+		arc.Cap(ui.RoundCap).Trim(0, clamped)
+		p.StrokePath(&arc, 2.2, stroke)
 	})
 }
