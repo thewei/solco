@@ -353,7 +353,8 @@ func (s *Service) Open(ctx context.Context, device protocol.DeviceInfo, offer pr
 	s.mu.Unlock()
 	sess.Attach(peer)
 	s.log.Info("remote desktop session admitted", "session", id, "device", device.ID, "mode", string(mode), "tier", string(tier),
-		"offer", candidateKinds(offer.SDP), "answer", candidateKinds(sdp), "took_ms", time.Since(began).Milliseconds())
+		"offer", candidateKinds(offer.SDP), "answer", candidateKinds(sdp),
+		"offer_h264", h264Profiles(offer.SDP), "answer_h264", h264Profiles(sdp), "took_ms", time.Since(began).Milliseconds())
 	return protocol.Answer{SessionID: id, SDP: sdp, State: sess.State()}, nil
 }
 
@@ -498,4 +499,26 @@ func (s *Service) stageEnabled() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.settings.IsolatedStage
+}
+
+// h264Profiles lists the H.264 profile-level-id values an SDP names ("42e01f,640c1f"), in order and without
+// repeats: profile codes only, no address. It is how a log says whether a phone could take High.
+func h264Profiles(sdp string) string {
+	var ids []string
+	seen := map[string]bool{}
+	for _, line := range strings.Split(sdp, "\n") {
+		if !strings.HasPrefix(line, "a=fmtp:") || !strings.Contains(line, "packetization-mode") {
+			continue
+		}
+		_, after, ok := strings.Cut(line, "profile-level-id=")
+		if !ok {
+			continue
+		}
+		id := strings.TrimSpace(strings.SplitN(after, ";", 2)[0])
+		if id != "" && !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
+	return strings.Join(ids, ",")
 }
