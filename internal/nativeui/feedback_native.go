@@ -21,13 +21,13 @@ import (
 const nativeFeedbackPollGap = 3 * time.Second
 
 type nativeFeedbackState struct {
-	view      *FeedbackView
-	selected  string
-	query     string
-	lastQuery string
-	loading   bool
-	lastPoll  time.Time
-	errMsg    string
+	view       *FeedbackView
+	selected   string
+	query      string
+	lastQuery  string
+	loading    bool
+	lastPoll   time.Time
+	errMsg     string
 	submitting bool
 	// detailOpen is the compact (single-column) layout's "showing a thread"
 	// flag: the list and the thread are separate screens there, like a phone.
@@ -129,8 +129,12 @@ func (s *Shell) nativeFeedbackPage(c *ui.Context) {
 			s.feedbackThreadList(c, cst, view, feedbackListWidth(pageW, compact))
 		}
 		if showDetail {
-			// Right thread detail timeline
-			ui.Column(c).Grow(1).FillHeight().MinWidth(0).MinHeight(0).Children(func() {
+			// Right thread detail timeline; in a compact page it pushes in from the right.
+			detailCol := ui.Column(c.Key("fb-detail")).Grow(1).FillHeight().MinWidth(0).MinHeight(0)
+			if compact {
+				detailCol.Transition(paneEnterFrom(24))
+			}
+			detailCol.Children(func() {
 				if nf.errMsg != "" {
 					chatCenteredCol(c, chatColPadX, func() {
 						ui.Row(c).FillWidth().Padding(8, 12).Radius(8).Background(cst.DangerBg).Children(func() {
@@ -139,6 +143,10 @@ func (s *Shell) nativeFeedbackPage(c *ui.Context) {
 					})
 				}
 				if view.Detail == nil {
+					if nf.selected != "" && nf.errMsg == "" {
+						loadingState(c, "Loading thread…") // chosen, not here yet: never say "select one"
+						return
+					}
 					emptyState(c, "Select a thread", "Choose a Feedback thread on the left to inspect or reply.")
 					return
 				}
@@ -204,6 +212,10 @@ func (s *Shell) feedbackThreadList(c *ui.Context, cst chatStyle, view *FeedbackV
 			})
 
 			if len(view.Threads) == 0 {
+				if strings.TrimSpace(nf.query) != "" {
+					emptyState(c, "No matching threads", "Try a different search.")
+					return
+				}
 				emptyState(c, "No threads", "Questions from external Agents appear here.")
 				return
 			}
@@ -219,7 +231,7 @@ func (s *Shell) feedbackThreadList(c *ui.Context, cst chatStyle, view *FeedbackV
 						} else if row.Hovered() {
 							row.Background(cst.Tint)
 						}
-						row.Transition(ui.ElementTransition{Colors: true, Duration: motionColor})
+						row.Transition(listRowMotion)
 						row.Children(func() {
 							ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 								if thread.Waiting > 0 {
@@ -364,7 +376,7 @@ func (s *Shell) renderNativeFeedbackAsk(c *ui.Context, ask *feedback.Ask, mdOpts
 
 	// Answered / Ended asks read like the Chat timeline: Agent prose + right-aligned user tint2 bubbles
 	if !canAnswer {
-		ui.Column(c.Key("fb-ask:"+ask.ID)).FillWidth().Gap(10).Children(func() {
+		ui.Column(c.Key("fb-ask:" + ask.ID)).FillWidth().Gap(10).Children(func() {
 			if strings.TrimSpace(ask.Description) != "" {
 				markdown.View(c.Key("fb-desc:"+ask.ID), ask.Description, mdOpts)
 			}
@@ -378,7 +390,7 @@ func (s *Shell) renderNativeFeedbackAsk(c *ui.Context, ask *feedback.Ask, mdOpts
 				if val == "" {
 					val = "—"
 				}
-				ui.Column(c.Key("fb-ans:"+ask.ID+":"+q.ID)).FillWidth().Gap(6).Children(func() {
+				ui.Column(c.Key("fb-ans:" + ask.ID + ":" + q.ID)).FillWidth().Gap(6).Children(func() {
 					ui.Text(c, q.Text).FontSize(13).TextColor(cst.Ink3)
 					ui.Row(c).FillWidth().Children(func() {
 						ui.Spacer(c)
@@ -412,7 +424,7 @@ func (s *Shell) renderNativeFeedbackAsk(c *ui.Context, ask *feedback.Ask, mdOpts
 		for _, question := range ask.Questions {
 			q := question
 			cur := nf.answerFor(ask.ID, q.ID)
-			ui.Column(c.Key("fb-q:"+ask.ID+":"+q.ID)).FillWidth().Gap(6).Children(func() {
+			ui.Column(c.Key("fb-q:" + ask.ID + ":" + q.ID)).FillWidth().Gap(6).Children(func() {
 				label := q.Text
 				if q.Required {
 					label += " *"

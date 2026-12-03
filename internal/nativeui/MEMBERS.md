@@ -42,7 +42,7 @@ router.go: 单一 Router 的页面归属、精确 History 路径分类与窗口�
 navigation_semantics_test.go: UI-009 顶栏/侧栏同级返回、重复点击、深链接与浏览历史回归，含侧栏顶带右缘 Router Back/Forward 按钮（2026-10-29 左右分布：左组侧栏钮+搜索钮居左、右组历史钮居右贴缘、收起后并入左组右侧；titlebar_test.go TestChromeHistoryPairHoldsTheSidebarBandEdge 钉几何）的回退/前进/端点灭活（灭活 = 字形半强度且无悬停脸，TestChromeHistoryButtonAtItsEndIsHalfStrength），及面板选择入历史（一击一 entry、Back/Forward 恢复窗格、驻留帧不漂移）
 responsive.go: 响应式单一来源：窗口/内容宽度三档（viewportClassOf）、带回差的 autoFold（窗口窄了自动收侧栏、用户手动后不替他还原）、fitChips（一排胶囊按最宽先降级 Full→Short→Icon）；各页的窄屏分支只从这里取断点与算法。
 chat_native_chips.go: 桌面 Chat Composer 的模型/思考强度胶囊：量真实文字宽（c.MeasureText）交给 fitChips 选 Full/Short/Icon，思考强度按档位着色，图标档仍读得出。
-motion.go: 动效时长四档 motionColor/Row/Panel/HandOver 与刘海岛弹簧；pressFeedback 是按压反馈（按下微缩 3%，AnimatePose 纯变换通道，Reduce Motion 下立即到位）的唯一所有者，控件脸（controls.go、gorexIconFace）统一调用，页面不得自写按压动效（press_feedback_test.go 守卫）。
+motion.go: 动效时长四档 motionColor/Row/Panel/HandOver 与刘海岛弹簧；pressFeedback 是按压反馈（按下微缩 3%，AnimatePose 纯变换通道，Reduce Motion 下立即到位）的唯一所有者，控件脸（controls.go、gorexIconFace）统一调用，页面不得自写按压动效（press_feedback_test.go 守卫）；另有 listRowMotion（增删行：淡入、折叠、邻行让位）与 paneEnterFrom（同位替换的窗格推入）两个进出场预设，Feedback 线程列表与窄屏窗格切换在用。
 panel_motion.go: 整高侧栏（macOS vibrancy 材质、无 vibrancy 时不透明回退）的收起/展开动画与尾缘拖拽调宽（sidebarLimits 钳制，宽度会话持久化）；无右栏布局宿主
 panel_motion_test.go: Reduce Motion 下左导航收起/恢复，以及各窗口宽度无右栏回归
 right_panel.go: Files 缓存、根目录 identity fence、URL Preview 管理（右侧面板的 Files 页使用；/files 整页于 2026-11-08 G5 退役）；本文件不绘制面板，旧 0.10 面板的类型与 right_panel_* 会话字段已删除（面板本身见 side_panel.go）

@@ -8,7 +8,7 @@ import (
 
 /**
  * [INPUT]: 无（纯常量）
- * [OUTPUT]: 提供动效时长四档 motionColor / motionRow / motionPanel / motionHandOver，外加刘海岛形状弹簧 motionIsland；按压反馈 pressFeedback（按下时控件微缩，走 AnimatePose 的纯变换通道，随系统“减少动态效果”立即到位）
+ * [OUTPUT]: 提供动效时长四档 motionColor / motionRow / motionPanel / motionHandOver，外加刘海岛形状弹簧 motionIsland；按压反馈 pressFeedback（按下时控件微缩，走 AnimatePose 的纯变换通道，随系统“减少动态效果”立即到位）与两个进出场预设 listRowMotion（增删行：淡入、折叠、邻行让位）/paneEnterFrom（同位替换的窗格推入）
  * [POS]: nativeui 里所有 ui.ElementTransition / Animate 的时长唯一来源（2026-11-01 收口，此前散落 120/140/150/160/170/180/190ms 七种）；侧栏滑动 panelSlideDuration 与工作区进入 260ms 是整页级长动效，不在这四档里；刘海岛的形状从刘海长大/收回是一个弹簧（520ms），自成一档 motionIsland
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -29,6 +29,23 @@ const (
 // motionIsland is the notch island's shape growing out of the housing and back:
 // a spring, not a transition, so it is not one of the four above.
 const motionIsland = 520 * time.Millisecond
+
+// listRowMotion is for a row of a list that gains and loses rows while it is
+// on screen (feedback threads, search results): a new row fades in, a removed
+// one collapses to nothing, and the rows around them slide into the gap
+// instead of jumping. Rows need a Key; the colors still ease on hover/select.
+var listRowMotion = ui.ElementTransition{
+	Colors: true, Position: true, Duration: motionRow,
+	Enter: &ui.Motion{},
+	Exit:  &ui.Motion{Collapse: true},
+}
+
+// paneEnterFrom is a pane that replaces another in the same parent (the list
+// and the thread of a compact master/detail page): it slides dx DIPs while it
+// fades in, so going forward and back read as one push, in motionPanel.
+func paneEnterFrom(dx float32) ui.ElementTransition {
+	return ui.ElementTransition{Duration: motionPanel, Enter: &ui.Motion{X: dx}}
+}
 
 // pressScale is how far a pressed control sinks. 3% reads as a physical press
 // on a 28-36pt button and is invisible on a large card, which is why it is a
