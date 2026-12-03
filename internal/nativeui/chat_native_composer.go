@@ -226,6 +226,26 @@ func (s *Shell) submitNativeChat(convID string, interrupt bool) {
 		s.tuiComposer.focused = false
 	}
 
+	// /btw side questions go straight to the pane even while the agent is working
+	// (Claude Code handles /btw without interrupting tool execution or queuing).
+	if composerInputMode(body) == "btw" && s.runtime != nil && s.chatPaneID != "" {
+		paneID := s.chatPaneID
+		instance := s.activeInstance
+		s.dispatch(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			err := s.runtime.SendPaneInput(ctx, instance, paneID, payload, []string{"enter"})
+			s.applyOnWindow(func() {
+				nc.sending = false
+				if err != nil {
+					nc.composerError = err.Error()
+					nc.setDraft(convID, body)
+				}
+			})
+		})
+		return
+	}
+
 	bridge := NewChatBridge(s)
 	s.dispatch(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), chatPromptTimeout)
@@ -980,11 +1000,9 @@ func (s *Shell) renderNativeChatComposerWithOverlay(c *ui.Context, state ChatBri
 						}
 						// Reverse fuzzy prompt history search (Ctrl+R)
 						if c.Shortcut(ui.Ctrl, ui.KeyR) {
-							nc.historySearchOpen = !nc.historySearchOpen
-							nc.historySearchQuery = ""
-							nc.modelMenuOpen = false
-							nc.effortMenuOpen = false
-							nc.contextCardOpen = false
+							nextOpen := !nc.historySearchOpen
+							nc.closeComposerPopovers()
+							nc.historySearchOpen = nextOpen
 							nc.menuPickIdx = 0
 						}
 					}
@@ -1060,11 +1078,8 @@ func (s *Shell) renderNativeChatComposerWithOverlay(c *ui.Context, state ChatBri
 					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
 						if chatIconBtn(c.Key("chat-attach"), st, iconPlus, 15, "Add context, attach, or commands", false) {
 							nextOpen := !nc.plusMenuOpen
+							nc.closeComposerPopovers()
 							nc.plusMenuOpen = nextOpen
-							nc.modelMenuOpen = false
-							nc.effortMenuOpen = false
-							nc.historySearchOpen = false
-							nc.contextCardOpen = false
 							nc.menuPickIdx = 0
 						}
 
@@ -1188,9 +1203,8 @@ func (s *Shell) renderNativeChatComposerWithOverlay(c *ui.Context, state ChatBri
 							})
 							if mBtn.Clicked() {
 								nextOpen := !nc.modelMenuOpen
+								nc.closeComposerPopovers()
 								nc.modelMenuOpen = nextOpen
-								nc.effortMenuOpen = false
-								nc.contextCardOpen = false
 								nc.menuPickIdx = 0
 								if nextOpen {
 									for i, m := range nc.catalog.Models {
@@ -1220,9 +1234,8 @@ func (s *Shell) renderNativeChatComposerWithOverlay(c *ui.Context, state ChatBri
 							})
 							if eBtn.Clicked() {
 								nextOpen := !nc.effortMenuOpen
+								nc.closeComposerPopovers()
 								nc.effortMenuOpen = nextOpen
-								nc.modelMenuOpen = false
-								nc.contextCardOpen = false
 								nc.menuPickIdx = 0
 								if nextOpen {
 									for i, eff := range efforts {
@@ -1317,9 +1330,8 @@ func (s *Shell) renderNativeChatComposerWithOverlay(c *ui.Context, state ChatBri
 							})
 							if ringBtn.Clicked() {
 								nextOpen := !nc.contextCardOpen
+								nc.closeComposerPopovers()
 								nc.contextCardOpen = nextOpen
-								nc.modelMenuOpen = false
-								nc.effortMenuOpen = false
 							}
 						}
 
@@ -1478,6 +1490,16 @@ func (s *Shell) renderNativeChatComposerPopovers(c *ui.Context, state ChatBridge
 		}
 	}
 
+	// Transparent click-outside backdrop below ZIndex(30) popovers so clicking
+	// anywhere on the timeline/terminal dismisses modal composer popovers cleanly.
+	if hasPlus || hasModel || hasEffort || hasHistory || hasCtx {
+		backdrop := ui.Box(c.Key("composer-popover-dismiss:" + convID)).
+			Absolute().Fill().ZIndex(25)
+		if backdrop.Clicked() {
+			nc.closeComposerPopovers()
+		}
+	}
+
 	ui.Column(c.Key("composer-popover-layer:" + convID)).
 		Absolute().Left(0).Right(0).Bottom(bottomOffset).ZIndex(30).
 		Children(func() {
@@ -1551,7 +1573,7 @@ func (s *Shell) renderNativeHistorySearchPanel(c *ui.Context, convID string, sta
 			}
 		})
 		q := nc.historySearchQuery
-		textField(c.Key("hist-search-input"), &q).FillWidth().Placeholder("Search previous prompts…").Label("Search prompt history")
+		textField(c.Key("hist-search-input"), &q).FillWidth().AutoFocus().Placeholder("Search previous prompts…").Label("Search prompt history")
 		if q != nc.historySearchQuery {
 			nc.historySearchQuery = q
 			nc.menuPickIdx = 0

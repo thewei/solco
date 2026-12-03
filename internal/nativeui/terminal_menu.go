@@ -1,6 +1,8 @@
 package nativeui
 
 import (
+	"time"
+
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
@@ -37,6 +39,22 @@ func (s *Shell) terminalPaneMenu(c *ui.Context, m *ui.Menu, surface *terminalSur
 	}
 	if m.Item("Clear Terminal").Disabled(altScreen).Chosen() && surface != nil && surface.term != nil {
 		surface.term.ClearScreen()
+	}
+	if surface != nil && s.paneAgent(surface.paneID) != nil && s.tuiComposerOpenFor(surface.paneID) {
+		m.Separator()
+		provider := agentProvider(s.paneAgent(surface.paneID))
+		m.Submenu("TUI Composer Height", func(sub *ui.Menu) {
+			if sub.Item("Cover +1 Row").Chosen() {
+				s.adjustTUIComposerRows(provider, 1)
+			}
+			if sub.Item("Cover −1 Row").Chosen() {
+				s.adjustTUIComposerRows(provider, -1)
+			}
+			if sub.Item("Reset Auto Height").Disabled(s.tuiComposer.rowOffsets[provider] == 0).Chosen() {
+				delete(s.tuiComposer.rowOffsets, provider)
+				s.tuiComposer.cachedMeasured = time.Time{}
+			}
+		})
 	}
 	m.Separator()
 	s.paneOverflowItems(m, surface.paneID, surface.label)

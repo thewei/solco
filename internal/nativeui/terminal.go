@@ -742,8 +742,12 @@ func (s *Shell) paneCard(c *ui.Context, k *gorexColors, surface *terminalSurface
 				// scrollback bottom) stays flush above our docked Composer.
 				var view ui.Element
 				if tuiOpen && slotH > 0 && tuiNativeH > 0 {
+					s.tuiComposer.cachedTermH = slotH + tuiNativeH
 					view = terminal.View(c, surface.term).Absolute().Left(0).Right(0).Top(0).Height(slotH + tuiNativeH)
 				} else {
+					if slotH > 0 {
+						s.tuiComposer.cachedTermH = slotH
+					}
 					view = terminal.View(c, surface.term).Fill()
 				}
 				if s.settings.Terminal.EffectiveRightClickAction() == "menu" && (surface.dragSelect || herdr.ParseRef(s.activeInstance).Core) {

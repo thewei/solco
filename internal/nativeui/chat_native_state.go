@@ -138,6 +138,18 @@ func (nc *nativeChatState) ensureMaps() {
 	}
 }
 
+// closeComposerPopovers enforces the one-open-surface rule across all floating
+// composer popovers (Model, Effort, Plus, History search, Context card).
+func (nc *nativeChatState) closeComposerPopovers() {
+	nc.modelMenuOpen = false
+	nc.modelSearchQuery = ""
+	nc.effortMenuOpen = false
+	nc.plusMenuOpen = false
+	nc.historySearchOpen = false
+	nc.historySearchQuery = ""
+	nc.contextCardOpen = false
+}
+
 func (nc *nativeChatState) addPastedSnippet(convID, text string) {
 	nc.ensureMaps()
 	nc.nextPasteSeq++

@@ -62,6 +62,7 @@ type tuiComposerState struct {
 	cachedPaneID    string
 	cachedRows      int
 	cachedBodyH     float32
+	cachedTermH     float32
 	cachedMinH      float32
 	cachedMeasured  time.Time
 	detectedMode    string
@@ -334,7 +335,13 @@ func (s *Shell) tuiComposerMinHeight(surface *terminalSurface, bodyH float32) fl
 
 	var cellH float32
 	if rows > 0 && bodyH > 12 {
-		cellH = (bodyH - 6) / float32(rows)
+		// Use the actual rendered terminal.View height (slotH + last tuiNativeH)
+		// when available so cellH is never inflated by the docked composer height.
+		termH := bodyH - 6
+		if s.tuiComposer.cachedTermH > 20 {
+			termH = s.tuiComposer.cachedTermH
+		}
+		cellH = termH / float32(rows)
 	}
 	if cellH <= 0 {
 		fontSize := s.settings.Terminal.FontSize

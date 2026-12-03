@@ -41,13 +41,7 @@ func (s *Shell) nativeChatBody(c *ui.Context) {
 	if nc.lastConvID != convID {
 		nc.lastConvID = convID
 		nc.lastTurnCount = 0
-		nc.modelMenuOpen = false
-		nc.modelSearchQuery = ""
-		nc.effortMenuOpen = false
-		nc.plusMenuOpen = false
-		nc.historySearchOpen = false
-		nc.historySearchQuery = ""
-		nc.contextCardOpen = false
+		nc.closeComposerPopovers()
 		nc.contextUsage = nil
 		nc.contextUsageConv = ""
 		nc.composerError = ""
