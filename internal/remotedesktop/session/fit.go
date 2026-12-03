@@ -23,6 +23,15 @@ func (s *Session) fitAPI() (platform.WindowFitter, bool) {
 // new size. The same viewport again does nothing (a rotation is a new viewport) — except with `again`, for a window the
 // app itself resized behind the phone's back (its own ⌘+ grows a terminal's frame, 2026-11-16).
 func (s *Session) fitWindow(vp protocol.Viewport, stageWidth float64, again ...bool) {
+	// One fit at a time, and only the newest asks run (2026-12-03): a phone turned back and forth sends a fit per turn, each
+	// message on its own goroutine, and two resizes of the same window in flight finish in any order — the window ended up in
+	// the older orientation and the state said the newer one. A fit that finds a newer one behind it steps aside.
+	seq := s.fitSeq.Add(1)
+	s.fitMu.Lock()
+	defer s.fitMu.Unlock()
+	if s.fitSeq.Load() != seq {
+		return
+	}
 	api, ok := s.fitAPI()
 	if !ok {
 		s.sendError(protocol.CodeFitUnavailable, "")

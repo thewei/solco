@@ -25,6 +25,8 @@ type fitCap struct {
 	orig     map[string]protocol.Rect
 	moveX    float64 // when set, the fit also moves the window to this x (another display)
 
+	hold, entered chan struct{} // when set, a fit announces itself on entered and waits for hold to close before it resizes
+
 	fitOpts      []platform.FitOptions // every fit request, in order
 	stageRefuses bool                  // a request for the Stage answers stage_unavailable
 }
@@ -33,7 +35,12 @@ func (c *fitCap) FitWindow(_ context.Context, id string, w, h float64, opt platf
 	c.mu3.Lock()
 	c.fitOpts = append(c.fitOpts, opt)
 	refuse := opt.Stage && c.stageRefuses
+	hold, entered := c.hold, c.entered
 	c.mu3.Unlock()
+	if hold != nil {
+		entered <- struct{}{}
+		<-hold
+	}
 	if refuse {
 		return platform.FitResult{}, protocol.Errf(protocol.CodeStageUnavailable, "")
 	}
@@ -529,5 +536,33 @@ func TestAFitFinishingWhileAnOlderCaptureStartsDoesNotLoseTheFittedShape(t *test
 	}
 	if st := f.s.State(); !portrait(st.Width, st.Height) {
 		t.Fatalf("the state tells the phone %dx%d, want the fitted shape", st.Width, st.Height)
+	}
+}
+
+func TestAPhoneTurnedBackAndForthEndsOnItsLastOrientationWithoutFittingTheOnesInBetween(t *testing.T) {
+	f := newFitRig(t, protocol.ModeFullControl)
+	f.openFitted(t) // the first fit, portrait
+	landscape := map[string]any{"w": 844, "h": 390, "scale": 3, "insets": map[string]any{"top": 0, "bottom": 21, "left": 47, "right": 47}}
+	otherPortrait := map[string]any{"w": 360, "h": 800, "scale": 3, "insets": map[string]any{"top": 0, "bottom": 0, "left": 0, "right": 0}}
+
+	f.fc.mu3.Lock()
+	f.fc.hold, f.fc.entered = make(chan struct{}), make(chan struct{}, 8)
+	f.fc.mu3.Unlock()
+	f.s.OnControl(ctl("window.fit", "viewport", landscape)) // the Mac starts resizing...
+	<-f.fc.entered
+	f.s.OnControl(ctl("window.fit", "viewport", otherPortrait)) // ...while the phone is turned back...
+	waitFor(t, "second ask counted", func() bool { return f.s.fitSeq.Load() == 3 })
+	f.s.OnControl(ctl("window.fit", "viewport", landscape)) // ...and forth again
+	waitFor(t, "third ask counted", func() bool { return f.s.fitSeq.Load() == 4 })
+	close(f.fc.hold)
+
+	waitFor(t, "the first landscape fit finished", func() bool { return len(f.fc.fitted()) == 2 })
+	time.Sleep(150 * time.Millisecond) // anything wrongly queued behind it has run by now
+	got := f.fc.fitted()
+	if len(got) != 2 || got[1].Width != 750 || got[1].Height != 369 {
+		t.Fatalf("the window must end landscape after exactly one more fit, got %+v", got)
+	}
+	if st := f.s.State(); !st.Fitted {
+		t.Fatalf("state = %+v", st)
 	}
 }

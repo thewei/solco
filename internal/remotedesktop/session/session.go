@@ -178,6 +178,8 @@ type Session struct {
 	hideCursor  bool             // the phone asked for the Mac's pointer to stay out of the video
 	region      *protocol.Region // the block of the picture being captured; nil = all of it (guarded by mu)
 	regionKey   string           // the geometry the block (or native frame) was asked for (guarded by mu); another one drops it
+	fitSeq      atomic.Uint64    // the newest window.fit asked for; an older one waiting its turn steps aside
+	fitMu       sync.Mutex       // one fit's resize at a time
 	native      bool             // the whole picture at the display's own pixels, asked by a zoomed-in phone (guarded by mu)
 	unlocking   atomic.Bool      // an unlock attempt is typing
 	fps         int              // 0 = the tier's own 30; 60 = the smooth mode the phone chose (guarded by mu)
@@ -370,7 +372,7 @@ func (s *Session) startCapture(ctx context.Context) error {
 	}
 	s.mu.Lock()
 	s.state.Native, s.state.FPS = native, cfg.FPS // native runs at 30 whatever the phone chose
-	if cfg.Region == nil && !native { // a block's (or a native) frame is not the picture's size: the state keeps the whole picture's, which taps are laid out on
+	if cfg.Region == nil && !native {             // a block's (or a native) frame is not the picture's size: the state keeps the whole picture's, which taps are laid out on
 		// The geometry's size, not `started`'s: this start may have begun before a fit and be finishing after it.
 		if fw, fh := s.fullSizeLocked(); fw > 0 && fh > 0 {
 			s.state.Width, s.state.Height = fw, fh
