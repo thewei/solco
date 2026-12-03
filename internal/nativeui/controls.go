@@ -38,6 +38,17 @@ func textArea(c *ui.Context, value *string) ui.Element {
 	return ui.TextArea(c, value)
 }
 
+// composerTextArea is the borderless, transparent 15pt multi-line input used
+// inside the Chat and TUI pill composer (.cmp textarea in chat.css).
+func composerTextArea(c *ui.Context, value *string) ui.Element {
+	return ui.TextArea(c, value).
+		FontSize(15).
+		Padding(0).
+		Radius(0).
+		Border(0, ui.Transparent).
+		Background(ui.Transparent)
+}
+
 // searchField is the field for searching and filtering: a magnifier, the text
 // and a clear button around a text input.
 func searchField(c *ui.Context, query *string) ui.Element {

@@ -1,9 +1,9 @@
 package nativeui
 
 /**
- * [INPUT]: 依赖 ChatBridgeState、nativeChatState、ChatBridge（Catalog/ListFiles/PickAttachment/Send/InterruptAndSend/Stop/SwitchModel）、controls.go（textArea/compactButton/compactPrimaryButton）
- * [OUTPUT]: Shell.renderNativeChatComposer（共享原生 Composer：Chat 页底部与 TUI 悬浮输入框共用）、Shell.ensureNativeChatCatalog、Shell.ensureNativeChatFiles
- * [POS]: 桌面端 MyGo 原生 Composer 实现，替代 frontend/src/composer.tsx 与 /tui-composer 透明 WebView
+ * [INPUT]: 依赖 ChatBridgeState、nativeChatState、chat_native_style.go、ChatBridge（Catalog/ListFiles/PickAttachment/Send/InterruptAndSend/Stop/SwitchModel）、controls.go（composerTextArea）
+ * [OUTPUT]: Shell.renderNativeChatComposer（1:1 复刻 Web 胶囊 Composer：Chat 页底部与 TUI 悬浮输入框共用）、Shell.ensureNativeChatCatalog、Shell.ensureNativeChatFiles
+ * [POS]: 桌面端 MyGo 原生 Composer 实现，1:1 对齐原 frontend/src/chat.css (.composer/.cmp/.cbar/.send/.completions)
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 
@@ -165,10 +165,27 @@ func (s *Shell) submitNativeChat(convID string, interrupt bool) {
 	})
 }
 
+func composerInputHeight(draft string) float32 {
+	lines := strings.Count(draft, "\n") + 1
+	if len(draft) > 85 {
+		est := len(draft)/70 + 1
+		if est > lines {
+			lines = est
+		}
+	}
+	h := float32(lines) * 24
+	if h < 28 {
+		h = 28
+	}
+	if h > 180 {
+		h = 180
+	}
+	return h
+}
+
 func (s *Shell) renderNativeChatComposer(c *ui.Context, state ChatBridgeState, compactOverlay bool) {
 	t := c.Theme()
-	tk := designTokens(t.Dark)
-	sp := Spacing()
+	st := chatStyleFor(t.Dark)
 	nc := &s.nativeChat
 	nc.ensureMaps()
 
@@ -198,160 +215,218 @@ func (s *Shell) renderNativeChatComposer(c *ui.Context, state ChatBridgeState, c
 	attachments := nc.attachmentsFor(convID)
 	canSend := !nc.sending && (strings.TrimSpace(draft) != "" || len(attachments) > 0)
 
-	padH := sp.L
+	padX := chatColPadX
+	padBottom := float32(14)
 	if compactOverlay {
-		padH = sp.M
+		padX = 12
+		padBottom = 10
 	}
 
-	ui.Column(c).FillWidth().Padding(sp.S, padH, sp.M, padH).Gap(sp.XS).Children(func() {
-		if nc.composerError != "" {
-			ui.Text(c, nc.composerError).FontSize(Typography().Micro).TextColor(tk.Danger)
-		}
+	ui.Column(c).FillWidth().Padding(6, 0, padBottom, 0).Children(func() {
+		chatCenteredCol(c, padX, func() {
+			ui.Column(c).FillWidth().Gap(6).Children(func() {
+				if nc.composerError != "" {
+					ui.Row(c).FillWidth().Padding(6, 10).Radius(8).Background(st.DangerBg).Children(func() {
+						ui.Text(c, nc.composerError).FontSize(12).TextColor(st.Danger)
+					})
+				}
 
-		// Autocomplete popover tray above the composer
-		if len(suggestions) > 0 && trigger != nil {
-			ui.Column(c).FillWidth().Padding(sp.XS).Gap(2).
-				Radius(Radius().Row).Background(t.Surface).Border(1, t.Border).Children(func() {
-				for idx, sug := range suggestions {
-					item := sug
-					row := ui.Row(c.Key(fmt.Sprintf("sug:%d:%s", idx, item.Label))).
-						FillWidth().Padding(sp.XS, sp.S).Gap(sp.S).AlignItems(ui.Center).
-						Radius(Radius().Control).Children(func() {
-						ui.Text(c, item.Label).FontSize(Typography().BodySmall).FontWeight(WeightMedium).SingleLine()
-						if item.Detail != "" {
-							ui.Text(c, item.Detail).FontSize(Typography().Micro).TextColor(t.TextMuted).SingleLine().Grow(1)
+				// Autocomplete popover (.completions) above composer
+				if len(suggestions) > 0 && trigger != nil {
+					ui.Column(c).FillWidth().Padding(4).Gap(1).
+						Radius(chatCardRadius).Background(st.Panel).Border(1, st.Hair2).Children(func() {
+						for idx, sug := range suggestions {
+							item := sug
+							row := ui.Row(c.Key(fmt.Sprintf("sug:%d:%s", idx, item.Label))).
+								FillWidth().Padding(5, 10).Gap(8).AlignItems(ui.Center).
+								Radius(8).Children(func() {
+								ui.Text(c, item.Label).FontSize(12.5).FontWeight(WeightMedium).TextColor(st.Ink1).SingleLine()
+								if item.Detail != "" {
+									ui.Text(c, item.Detail).FontSize(12).TextColor(st.Ink3).SingleLine().Grow(1)
+								}
+							})
+							if row.Hovered() {
+								row.Background(st.Tint2)
+							}
+							if row.Clicked() {
+								next := draft[:trigger.Start] + item.Insert
+								nc.setDraft(convID, next)
+								draft = next
+							}
 						}
 					})
-					if row.Hovered() {
-						row.Background(tk.PanelHover)
-					}
-					if row.Clicked() {
-						next := draft[:trigger.Start] + item.Insert
-						nc.setDraft(convID, next)
-						draft = next
-					}
 				}
-			})
-		}
 
-		// Model & thinking effort panel above the composer
-		if nc.modelMenuOpen {
-			s.renderNativeModelPanel(c, state)
-		}
+				// Model & thinking effort popover above composer
+				if nc.modelMenuOpen {
+					s.renderNativeModelPanel(c, state)
+				}
 
-		// Main composer container
-		ui.Column(c).FillWidth().Padding(sp.S, sp.M).Gap(sp.XS).
-			Radius(Radius().Card).Background(t.Surface).Border(1, t.Border).Children(func() {
-			// Attachment chips
-			if len(attachments) > 0 {
-				ui.Row(c).FillWidth().Gap(sp.XS).Wrap().Children(func() {
-					for _, path := range attachments {
-						p := path
-						base := filepath.Base(p)
-						ui.Row(c.Key("att:"+p)).Padding(2, sp.S).Gap(sp.XS).AlignItems(ui.Center).
-							Radius(Radius().Control).Background(tk.Panel).Border(1, tk.BorderSubtle).Children(func() {
-							ui.Text(c, base).FontSize(Typography().Micro).SingleLine()
-							if compactButton(c.Key("att-rm:"+p), "×").Clicked() {
-								nc.removeAttachment(convID, p)
+				// Pill composer (.cmp): 24px radius, 1px --hair2 border, 14 12 10 18 padding
+				cmp := ui.Column(c.Key("cmp-box:"+convID)).FillWidth().
+					Padding(14, 12, 10, 18).Gap(8).
+					Radius(chatComposerRadius).Background(st.Panel).Border(1, st.Hair2)
+
+				cmp.Children(func() {
+					// Attachment chips
+					if len(attachments) > 0 {
+						ui.Row(c).FillWidth().Gap(6).Wrap().Children(func() {
+							for _, path := range attachments {
+								p := path
+								base := filepath.Base(p)
+								ui.Row(c.Key("att:"+p)).Padding(3, 6, 3, 10).Gap(6).AlignItems(ui.Center).
+									Radius(chatPillRadius).Background(st.Tint2).Children(func() {
+									ui.Icon(c, iconFile).Size(12, 12).TextColor(st.Ink3)
+									ui.Text(c, base).FontSize(12).TextColor(st.Ink1).SingleLine()
+									rm := ui.Row(c.Key("att-rm:"+p)).Width(18).Height(18).Radius(9).Center()
+									if rm.Hovered() {
+										rm.Background(st.Tint2)
+									}
+									rm.Children(func() {
+										ui.Icon(c, iconClose).Size(11, 11).TextColor(st.Ink3)
+									})
+									if rm.Clicked() {
+										nc.removeAttachment(convID, p)
+									}
+								})
 							}
 						})
 					}
-				})
-			}
 
-			// Multi-line input (via controls.go textArea)
-			inputVal := draft
-			field := textArea(c.Key("chat-composer-input:"+convID), &inputVal).
-				FillWidth().Height(64).Placeholder(placeholder).Label("Chat composer")
-			if inputVal != draft {
-				nc.setDraft(convID, inputVal)
-				draft = inputVal
-				canSend = !nc.sending && (strings.TrimSpace(draft) != "" || len(attachments) > 0)
-			}
-			if compactOverlay {
-				s.tuiComposer.focused = field.Focused()
-			}
-			if field.Focused() {
-				if c.Shortcut(ui.Cmd, ui.KeyEnter) || c.Shortcut(ui.Ctrl, ui.KeyEnter) {
-					s.submitNativeChat(convID, true)
-				} else if c.Shortcut(0, ui.KeyEnter) {
-					s.submitNativeChat(convID, false)
-				} else if c.Shortcut(0, ui.KeyEscape) {
-					if nc.modelMenuOpen {
-						nc.modelMenuOpen = false
-					} else if compactOverlay {
-						s.closeTUIComposer(state.PaneID)
+					// Borderless transparent 15pt textarea (.cmp textarea)
+					inputVal := draft
+					field := composerTextArea(c.Key("chat-composer-input:"+convID), &inputVal).
+						FillWidth().Height(composerInputHeight(draft)).Placeholder(placeholder).Label("Chat composer")
+					if inputVal != draft {
+						nc.setDraft(convID, inputVal)
+						draft = inputVal
+						canSend = !nc.sending && (strings.TrimSpace(draft) != "" || len(attachments) > 0)
 					}
-				}
-			}
+					if field.Focused() {
+						cmp.Border(1, st.Hair3)
+					}
+					if compactOverlay {
+						s.tuiComposer.focused = field.Focused()
+					}
+					if field.Focused() {
+						if c.Shortcut(ui.Cmd, ui.KeyEnter) || c.Shortcut(ui.Ctrl, ui.KeyEnter) {
+							s.submitNativeChat(convID, true)
+						} else if c.Shortcut(0, ui.KeyEnter) {
+							s.submitNativeChat(convID, false)
+						} else if c.Shortcut(0, ui.KeyEscape) {
+							if nc.modelMenuOpen {
+								nc.modelMenuOpen = false
+							} else if compactOverlay {
+								s.closeTUIComposer(state.PaneID)
+							}
+						}
+					}
 
-			// Bottom toolbar
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(sp.S).Children(func() {
-				if state.Features.Attach {
-					if compactButton(c.Key("chat-attach"), "+ Attach").Clicked() {
-						bridge := NewChatBridge(s)
-						s.dispatch(func() {
-							ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-							defer cancel()
-							path, err := bridge.PickAttachment(ctx)
-							s.applyOnWindow(func() {
-								if err != nil {
-									nc.composerError = err.Error()
-									return
-								}
-								if path != "" {
-									nc.addAttachment(convID, path)
-								}
+					// Bottom toolbar (.cbar)
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(4).Children(func() {
+						if state.Features.Attach {
+							if chatIconBtn(c.Key("chat-attach"), st, iconPlus, 15, "Attach file", false) {
+								bridge := NewChatBridge(s)
+								s.dispatch(func() {
+									ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+									defer cancel()
+									path, err := bridge.PickAttachment(ctx)
+									s.applyOnWindow(func() {
+										if err != nil {
+											nc.composerError = err.Error()
+											return
+										}
+										if path != "" {
+											nc.addAttachment(convID, path)
+										}
+									})
+								})
+							}
+						}
+
+						modelLabel := shortNativeModelName(state.Model)
+						if modelLabel == "" {
+							modelLabel = shortNativeModelName(nc.catalog.DefaultModel)
+						}
+						if nc.catalog.CanSwitchModel || nc.catalog.ModelPicker != "" {
+							btnLabel := "Model"
+							if modelLabel != "" {
+								btnLabel = modelLabel
+							}
+							mBtn := ui.Row(c.Key("chat-model")).Padding(3, 8).Gap(4).AlignItems(ui.Center).Radius(chatPillRadius)
+							fg := st.Ink2
+							if mBtn.Hovered() || nc.modelMenuOpen {
+								mBtn.Background(st.Tint)
+								fg = st.Ink1
+							}
+							mBtn.Children(func() {
+								ui.Text(c, btnLabel).FontSize(12).TextColor(fg).SingleLine()
+								ui.Icon(c, iconChevronDown).Size(12, 12).TextColor(st.Ink3)
 							})
-						})
-					}
-				}
+							if mBtn.Clicked() {
+								nc.modelMenuOpen = !nc.modelMenuOpen
+							}
+						}
 
-				modelLabel := shortNativeModelName(state.Model)
-				if modelLabel == "" {
-					modelLabel = shortNativeModelName(nc.catalog.DefaultModel)
-				}
-				if nc.catalog.CanSwitchModel || nc.catalog.ModelPicker != "" {
-					btnLabel := "Model"
-					if modelLabel != "" {
-						btnLabel = modelLabel
-					}
-					if compactButton(c.Key("chat-model"), btnLabel+" ▾").Clicked() {
-						nc.modelMenuOpen = !nc.modelMenuOpen
-					}
-				}
+						ui.Spacer(c)
 
-				if state.ContextTokens != nil && *state.ContextTokens > 0 {
-					ui.Text(c, fmt.Sprintf("%dk tok", *state.ContextTokens/1000)).
-						FontSize(Typography().Micro).TextColor(t.TextMuted).SingleLine()
-				}
+						if state.ContextTokens != nil && *state.ContextTokens > 0 {
+							tokText := fmt.Sprintf("%dk", *state.ContextTokens/1000)
+							if *state.ContextTokens < 1000 {
+								tokText = fmt.Sprintf("%d", *state.ContextTokens)
+							}
+							ui.Row(c).Height(26).Padding(0, 7).AlignItems(ui.Center).Radius(chatPillRadius).Children(func() {
+								ui.Text(c, tokText+" tok").FontSize(11.5).TextColor(st.Ink3).SingleLine()
+							})
+						}
 
-				ui.Spacer(c)
+						if compactOverlay {
+							hideBtn := ui.Row(c.Key("tui-composer-close")).Padding(4, 10).AlignItems(ui.Center).
+								Radius(chatPillRadius).Border(1, st.Hair2)
+							fg := st.Ink2
+							if hideBtn.Hovered() {
+								hideBtn.Background(st.Tint)
+								fg = st.Ink1
+							}
+							hideBtn.Children(func() {
+								ui.Text(c, "Hide").FontSize(12).TextColor(fg).SingleLine()
+							})
+							if hideBtn.Clicked() {
+								s.closeTUIComposer(state.PaneID)
+							}
+						}
 
-				if compactOverlay {
-					if compactButton(c.Key("tui-composer-close"), "Hide").Clicked() {
-						s.closeTUIComposer(state.PaneID)
-					}
-				}
+						if isWorking {
+							stopBtn := ui.Row(c.Key("chat-stop")).Padding(4, 10).Gap(5).AlignItems(ui.Center).
+								Radius(chatPillRadius).Border(1, st.Hair2)
+							fg := st.Ink2
+							if stopBtn.Hovered() {
+								stopBtn.Border(1, st.Danger)
+								fg = st.Danger
+							}
+							stopBtn.Children(func() {
+								ui.Icon(c, iconSquare).Size(11, 11).TextColor(fg)
+								ui.Text(c, "Stop").FontSize(12).TextColor(fg).SingleLine()
+							})
+							if stopBtn.Clicked() {
+								bridge := NewChatBridge(s)
+								s.dispatch(func() {
+									ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+									defer cancel()
+									_, _ = bridge.Stop(ctx)
+								})
+							}
+						}
 
-				if isWorking {
-					if compactButton(c.Key("chat-stop"), "Stop").Clicked() {
-						bridge := NewChatBridge(s)
-						s.dispatch(func() {
-							ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-							defer cancel()
-							_, _ = bridge.Stop(ctx)
-						})
-					}
-				}
-
-				sendLabel := "Send"
-				if isWorking && state.Features.Queue {
-					sendLabel = "Queue"
-				}
-				if compactPrimaryButton(c.Key("chat-send"), sendLabel).Disabled(!canSend).Clicked() {
-					s.submitNativeChat(convID, false)
-				}
+						sendTip := "Send"
+						if isWorking && state.Features.Queue {
+							sendTip = "Queue message"
+						}
+						if chatSendBtn(c.Key("chat-send"), st, sendTip, !canSend) {
+							s.submitNativeChat(convID, false)
+						}
+					})
+				})
 			})
 		})
 	})
@@ -359,42 +434,52 @@ func (s *Shell) renderNativeChatComposer(c *ui.Context, state ChatBridgeState, c
 
 func (s *Shell) renderNativeModelPanel(c *ui.Context, state ChatBridgeState) {
 	t := c.Theme()
-	tk := designTokens(t.Dark)
-	sp := Spacing()
+	st := chatStyleFor(t.Dark)
 	nc := &s.nativeChat
 	cat := nc.catalog
 
-	ui.Column(c).FillWidth().Padding(sp.S, sp.M).Gap(sp.XS).
-		Radius(Radius().Row).Background(t.Surface).Border(1, t.Border).Children(func() {
+	ui.Column(c).FillWidth().Padding(10, 12).Gap(6).
+		Radius(chatCardRadius).Background(st.Panel).Border(1, st.Hair2).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-			ui.Text(c, "Model & thinking").FontSize(Typography().BodySmall).FontWeight(WeightSemibold)
+			ui.Text(c, "Model & thinking").FontSize(13).FontWeight(WeightMedium).TextColor(st.Ink1)
 			ui.Spacer(c)
-			if compactButton(c.Key("model-panel-close"), "×").Clicked() {
+			if chatIconBtn(c.Key("model-panel-close"), st, iconClose, 13, "Close", false) {
 				nc.modelMenuOpen = false
 			}
 		})
 		if cat.ModelNote != "" {
-			ui.Text(c, cat.ModelNote).FontSize(Typography().Micro).TextColor(t.TextMuted)
+			ui.Text(c, cat.ModelNote).FontSize(12).TextColor(st.Ink3)
 		}
 		if cat.ModelPicker != "" && len(cat.Models) == 0 {
-			if compactButton(c.Key("model-picker-open"), "Open "+cat.ModelPicker+" picker").Clicked() {
+			pickBtn := ui.Row(c.Key("model-picker-open")).Padding(5, 10).Radius(8).Border(1, st.Hair2)
+			if pickBtn.Hovered() {
+				pickBtn.Background(st.Tint)
+			}
+			pickBtn.Children(func() {
+				ui.Text(c, "Open "+cat.ModelPicker+" picker").FontSize(12.5).TextColor(st.Ink1)
+			})
+			if pickBtn.Clicked() {
 				nc.modelMenuOpen = false
 				s.sendChatText(cat.ModelPicker)
 			}
 		}
 		for _, m := range cat.Models {
 			model := m
+			selected := model.ID == state.Model
 			label := shortNativeModelName(model.ID)
-			if model.ID == state.Model {
-				label = "✓ " + label
+			row := ui.Row(c.Key("model:"+model.ID)).FillWidth().Padding(6, 10).Gap(8).AlignItems(ui.Center).
+				Radius(8)
+			if selected {
+				row.Background(st.Tint)
+			} else if row.Hovered() {
+				row.Background(st.Tint2)
 			}
-			row := ui.Row(c.Key("model:"+model.ID)).FillWidth().Padding(sp.XS, sp.S).
-				Radius(Radius().Control).Children(func() {
-				ui.Text(c, label).FontSize(Typography().BodySmall).SingleLine()
+			row.Children(func() {
+				ui.Text(c, label).FontSize(13).TextColor(st.Ink1).SingleLine().Grow(1)
+				if selected {
+					ui.Icon(c, iconCheck).Size(14, 14).TextColor(st.Accent)
+				}
 			})
-			if row.Hovered() {
-				row.Background(tk.PanelHover)
-			}
 			if row.Clicked() {
 				nc.modelMenuOpen = false
 				if model.Pick != "" {
@@ -421,13 +506,21 @@ func (s *Shell) renderNativeModelPanel(c *ui.Context, state ChatBridgeState) {
 			}
 		}
 		if len(efforts) > 0 {
+			ui.Box(c).FillWidth().Height(1).Background(st.Hair)
 			if cat.EffortNote != "" {
-				ui.Text(c, cat.EffortNote).FontSize(Typography().Micro).TextColor(t.TextMuted)
+				ui.Text(c, cat.EffortNote).FontSize(11.5).TextColor(st.Ink3)
 			}
-			ui.Row(c).FillWidth().Gap(sp.XS).Wrap().Children(func() {
+			ui.Row(c).FillWidth().Gap(6).Wrap().Children(func() {
 				for _, eff := range efforts {
 					e := eff
-					if compactButton(c.Key("effort:"+e.Label), e.Label).Clicked() {
+					eb := ui.Row(c.Key("effort:"+e.Label)).Padding(4, 10).Radius(chatPillRadius).Border(1, st.Hair2)
+					if eb.Hovered() {
+						eb.Background(st.Tint2)
+					}
+					eb.Children(func() {
+						ui.Text(c, e.Label).FontSize(12).TextColor(st.Ink1).SingleLine()
+					})
+					if eb.Clicked() {
 						nc.modelMenuOpen = false
 						s.sendChatText(e.Send)
 					}

@@ -98,7 +98,6 @@ func (s *Shell) nativeAssistantsPage(c *ui.Context) {
 	s.refreshNativeAssistants(false)
 	st := &s.assistants.native
 	t := c.Theme()
-	tk := designTokens(t.Dark)
 	sp := Spacing()
 
 	if st.view == nil {
@@ -127,122 +126,179 @@ func (s *Shell) nativeAssistantsPage(c *ui.Context) {
 	asst := detail.Assistant
 	coord := detail.Coordinator
 	stateLabel := "Sleeping"
+	dotColor := chatStyleFor(t.Dark).Ink4
 	if coord.State == "running" {
 		stateLabel = "Ready"
+		dotColor = chatStyleFor(t.Dark).Ok
 	} else if coord.State == "starting" {
 		stateLabel = "Starting…"
+		dotColor = chatStyleFor(t.Dark).Warn
 	}
+	cst := chatStyleFor(t.Dark)
 
-	ui.Row(c).Grow(1).FillWidth().MinWidth(0).MinHeight(0).Background(tk.Content).Children(func() {
+	ui.Row(c).Grow(1).FillWidth().MinWidth(0).MinHeight(0).Background(cst.Content).Children(func() {
 		// Main column: header + approvals/results + embedded native Chat
 		ui.Column(c).Grow(1).FillHeight().MinWidth(0).MinHeight(0).Children(func() {
-			// Header bar
-			ui.Row(c).FillWidth().Shrink(0).Padding(sp.S, sp.L).AlignItems(ui.Center).Gap(sp.S).
-				Border(1, tk.BorderSubtle).Background(t.Surface).Children(func() {
-				ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-					ui.Text(c, asst.Name).FontSize(Typography().Section).FontWeight(WeightSemibold).SingleLine()
-					sub := stateLabel
-					if detail.IdleSleepMin > 0 {
-						sub += fmt.Sprintf(" · sleeps after %d min idle", detail.IdleSleepMin)
-					}
-					ui.Text(c, sub).FontSize(Typography().Micro).TextColor(t.TextMuted).SingleLine()
-				})
+			// Quiet header bar with bottom hairline
+			ui.Column(c).FillWidth().Shrink(0).Background(cst.Content).Children(func() {
+				ui.Row(c).FillWidth().Padding(10, 20).AlignItems(ui.Center).Gap(10).Children(func() {
+					ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+						ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+							ui.Text(c, asst.Name).FontSize(14).FontWeight(WeightMedium).TextColor(cst.Ink1).SingleLine()
+							ui.Box(c).Width(7).Height(7).Radius(4).Background(dotColor)
+							ui.Text(c, stateLabel).FontSize(12).TextColor(cst.Ink3).SingleLine()
+						})
+						if detail.IdleSleepMin > 0 {
+							ui.Text(c, fmt.Sprintf("Sleeps after %d min idle", detail.IdleSleepMin)).
+								FontSize(11.5).TextColor(cst.Ink3).SingleLine()
+						}
+					})
 
-				if coord.State != "running" && !st.starting {
-					agentKind := detail.ProfileAgent
-					if agentKind == "" {
-						agentKind = view.DefaultAgent
-					}
-					if compactPrimaryButton(c.Key("asst-start:"+asst.ID), "Start Coordinator").Clicked() {
-						st.starting = true
-						bridge := NewAssistantsBridge(s)
-						reqID := fmt.Sprintf("native-start-%d", time.Now().UnixNano())
-						s.dispatch(func() {
-							ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-							defer cancel()
-							_, err := bridge.EnsureChat(ctx, reqID, asst.ID, agentKind)
-							s.applyOnWindow(func() {
-								st.starting = false
-								if err != nil {
-									st.errMsg = err.Error()
-								}
-								s.refreshNativeAssistants(true)
+					if coord.State != "running" && !st.starting {
+						agentKind := detail.ProfileAgent
+						if agentKind == "" {
+							agentKind = view.DefaultAgent
+						}
+						startBtn := ui.Row(c.Key("asst-start:"+asst.ID)).Padding(5, 12).Radius(8).Background(cst.Ink1)
+						startBtn.Children(func() {
+							ui.Text(c, "Start Coordinator").FontSize(12.5).FontWeight(WeightMedium).TextColor(cst.Panel).SingleLine()
+						})
+						if startBtn.Clicked() {
+							st.starting = true
+							bridge := NewAssistantsBridge(s)
+							reqID := fmt.Sprintf("native-start-%d", time.Now().UnixNano())
+							s.dispatch(func() {
+								ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+								defer cancel()
+								_, err := bridge.EnsureChat(ctx, reqID, asst.ID, agentKind)
+								s.applyOnWindow(func() {
+									st.starting = false
+									if err != nil {
+										st.errMsg = err.Error()
+									}
+									s.refreshNativeAssistants(true)
+								})
 							})
+						}
+					} else if coord.State == "running" {
+						stopBtn := ui.Row(c.Key("asst-stop:"+asst.ID)).Padding(5, 12).Radius(8).Border(1, cst.Hair2)
+						if stopBtn.Hovered() {
+							stopBtn.Background(cst.Tint)
+						}
+						stopBtn.Children(func() {
+							ui.Text(c, "Stop").FontSize(12.5).TextColor(cst.Ink1).SingleLine()
 						})
+						if stopBtn.Clicked() {
+							bridge := NewAssistantsBridge(s)
+							reqID := fmt.Sprintf("native-stop-%d", time.Now().UnixNano())
+							s.dispatch(func() {
+								ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+								defer cancel()
+								_ = bridge.StopCoordinator(ctx, reqID, asst.ID)
+								s.applyOnWindow(func() { s.refreshNativeAssistants(true) })
+							})
+						}
 					}
-				} else if coord.State == "running" {
-					if compactButton(c.Key("asst-stop:"+asst.ID), "Stop").Clicked() {
-						bridge := NewAssistantsBridge(s)
-						reqID := fmt.Sprintf("native-stop-%d", time.Now().UnixNano())
-						s.dispatch(func() {
-							ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-							defer cancel()
-							_ = bridge.StopCoordinator(ctx, reqID, asst.ID)
-							s.applyOnWindow(func() { s.refreshNativeAssistants(true) })
-						})
-					}
-				}
 
-				if compactButton(c.Key("asst-refresh"), "Refresh").Clicked() {
-					s.refreshNativeAssistants(true)
-				}
-				moreLabel := "More"
-				if st.drawerOpen {
-					moreLabel = "Hide More"
-				}
-				if compactButton(c.Key("asst-drawer-toggle"), moreLabel).Clicked() {
-					st.drawerOpen = !st.drawerOpen
-					if st.drawerOpen {
-						s.refreshNativeAssistantsDrawer(asst.ID)
+					if chatIconBtn(c.Key("asst-refresh"), cst, iconRefresh, 14, "Refresh", false) {
+						s.refreshNativeAssistants(true)
 					}
-				}
+					moreLabel := "More"
+					if st.drawerOpen {
+						moreLabel = "Hide More"
+					}
+					moreBtn := ui.Row(c.Key("asst-drawer-toggle")).Padding(5, 12).Radius(8).Border(1, cst.Hair2)
+					if st.drawerOpen || moreBtn.Hovered() {
+						moreBtn.Background(cst.Tint)
+					}
+					moreBtn.Children(func() {
+						ui.Text(c, moreLabel).FontSize(12.5).TextColor(cst.Ink1).SingleLine()
+					})
+					if moreBtn.Clicked() {
+						st.drawerOpen = !st.drawerOpen
+						if st.drawerOpen {
+							s.refreshNativeAssistantsDrawer(asst.ID)
+						}
+					}
+				})
+				ui.Box(c).FillWidth().Height(1).Background(cst.Hair)
 			})
 
 			if st.errMsg != "" {
-				ui.Row(c).FillWidth().Shrink(0).Padding(sp.XS, sp.L).Background(tk.Panel).Children(func() {
-					ui.Text(c, st.errMsg).FontSize(Typography().Micro).TextColor(tk.Danger)
+				chatCenteredCol(c, chatColPadX, func() {
+					ui.Row(c).FillWidth().Padding(8, 12).Radius(8).Background(cst.DangerBg).Children(func() {
+						ui.Text(c, st.errMsg).FontSize(12).TextColor(cst.Danger)
+					})
 				})
 			}
 
 			// Needs-you approval strip
 			if len(detail.Approvals) > 0 {
-				ui.Column(c).FillWidth().Shrink(0).Padding(sp.S, sp.L, 0, sp.L).Gap(sp.XS).Children(func() {
-					for _, ap := range detail.Approvals {
-						approval := ap
-						ui.Row(c.Key("ap:"+approval.ID)).FillWidth().Padding(sp.S, sp.M).AlignItems(ui.Center).Gap(sp.S).
-							Radius(Radius().Row).Background(t.Surface).Border(1, t.Warning).Children(func() {
-							ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-								ui.Text(c, "Approval required · "+approval.SubjectKind).
-									FontSize(Typography().Micro).FontWeight(WeightSemibold).TextColor(t.TextMuted)
-								ui.Text(c, approval.Action).FontSize(Typography().BodySmall)
-							})
-							if compactButton(c.Key("ap-deny:"+approval.ID), "Deny").Clicked() {
-								s.decideNativeApproval(approval.ID, approval.ActionHash, false)
-							}
-							if compactPrimaryButton(c.Key("ap-ok:"+approval.ID), "Approve").Clicked() {
-								s.decideNativeApproval(approval.ID, approval.ActionHash, true)
+				ui.Column(c).FillWidth().Shrink(0).Padding(10, 0, 0, 0).Children(func() {
+					chatCenteredCol(c, chatColPadX, func() {
+						ui.Column(c).FillWidth().Gap(8).Children(func() {
+							for _, ap := range detail.Approvals {
+								approval := ap
+								ui.Row(c.Key("ap:"+approval.ID)).FillWidth().Padding(10, 14).AlignItems(ui.Center).Gap(10).
+									Radius(12).Background(cst.Panel).Border(1, cst.Warn).Children(func() {
+									ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+										ui.Text(c, "Approval required · "+approval.SubjectKind).
+											FontSize(11.5).FontWeight(WeightMedium).TextColor(cst.Ink3)
+										ui.Text(c, approval.Action).FontSize(13).TextColor(cst.Ink1)
+									})
+									denyBtn := ui.Row(c.Key("ap-deny:"+approval.ID)).Padding(5, 12).Radius(8).Border(1, cst.Hair2)
+									if denyBtn.Hovered() {
+										denyBtn.Background(cst.Tint)
+									}
+									denyBtn.Children(func() {
+										ui.Text(c, "Deny").FontSize(12.5).TextColor(cst.Ink1).SingleLine()
+									})
+									if denyBtn.Clicked() {
+										s.decideNativeApproval(approval.ID, approval.ActionHash, false)
+									}
+									okBtn := ui.Row(c.Key("ap-ok:"+approval.ID)).Padding(5, 12).Radius(8).Background(cst.Ink1)
+									okBtn.Children(func() {
+										ui.Text(c, "Approve").FontSize(12.5).FontWeight(WeightMedium).TextColor(cst.Panel).SingleLine()
+									})
+									if okBtn.Clicked() {
+										s.decideNativeApproval(approval.ID, approval.ActionHash, true)
+									}
+								})
 							}
 						})
-					}
+					})
 				})
 			}
 
 			// Task result cards
 			if len(detail.Results) > 0 {
-				ui.Column(c).FillWidth().Shrink(0).Padding(sp.XS, sp.L, 0, sp.L).Gap(sp.XS).Children(func() {
-					for _, res := range detail.Results {
-						r := res
-						ui.Row(c.Key("res:"+r.TaskID)).FillWidth().Padding(sp.XS, sp.M).AlignItems(ui.Center).Gap(sp.S).
-							Radius(Radius().Row).Background(t.Surface).Border(1, tk.BorderSubtle).Children(func() {
-							ui.Text(c, strings.ToUpper(r.State)).FontSize(Typography().Micro).TextColor(t.TextMuted)
-							ui.Text(c, r.Title).FontSize(Typography().BodySmall).SingleLine().Grow(1)
-							if r.PaneID != "" {
-								if compactButton(c.Key("res-open:"+r.TaskID), "Open Pane").Clicked() {
-									NewAssistantsBridge(s).OpenPane(r.PaneID)
-								}
+				ui.Column(c).FillWidth().Shrink(0).Padding(8, 0, 0, 0).Children(func() {
+					chatCenteredCol(c, chatColPadX, func() {
+						ui.Column(c).FillWidth().Gap(6).Children(func() {
+							for _, res := range detail.Results {
+								r := res
+								ui.Row(c.Key("res:"+r.TaskID)).FillWidth().Padding(8, 12).AlignItems(ui.Center).Gap(8).
+									Radius(12).Background(cst.Panel).Border(1, cst.Hair).Children(func() {
+									ui.Row(c).Padding(1, 7).Radius(chatPillRadius).Background(cst.Tint2).Children(func() {
+										ui.Text(c, strings.ToUpper(r.State)).FontSize(10.5).TextColor(cst.Ink2).SingleLine()
+									})
+									ui.Text(c, r.Title).FontSize(13).TextColor(cst.Ink1).SingleLine().Grow(1)
+									if r.PaneID != "" {
+										openBtn := ui.Row(c.Key("res-open:"+r.TaskID)).Padding(4, 10).Radius(8).Border(1, cst.Hair2)
+										if openBtn.Hovered() {
+											openBtn.Background(cst.Tint)
+										}
+										openBtn.Children(func() {
+											ui.Text(c, "Open Pane").FontSize(12).TextColor(cst.Ink1).SingleLine()
+										})
+										if openBtn.Clicked() {
+											NewAssistantsBridge(s).OpenPane(r.PaneID)
+										}
+									}
+								})
 							}
 						})
-					}
+					})
 				})
 			}
 
@@ -276,58 +332,61 @@ func (s *Shell) decideNativeApproval(id, hash string, approve bool) {
 func (s *Shell) renderNativeAssistantsDrawer(c *ui.Context, assistantID string) {
 	st := &s.assistants.native
 	t := c.Theme()
-	tk := designTokens(t.Dark)
-	sp := Spacing()
+	cst := chatStyleFor(t.Dark)
 
 	if st.drawerFor != assistantID && !st.drawerLoading {
 		s.refreshNativeAssistantsDrawer(assistantID)
 	}
 
-	ui.Column(c).Width(340).FillHeight().Background(t.Surface).Border(1, tk.BorderSubtle).Children(func() {
-		ui.Row(c).FillWidth().Padding(sp.S, sp.M).AlignItems(ui.Center).Gap(sp.S).Children(func() {
-			segmentedControl(c.Key("asst-drawer-tabs"), &st.drawerTab, "Tasks", "Routines", "Facts")
-		})
-		if st.drawerLoading || st.drawer == nil {
-			loadingState(c, "Loading details…")
-			return
-		}
-		ui.Scroll(c).Grow(1).FillWidth().Children(func() {
-			ui.Column(c).FillWidth().Padding(sp.S, sp.M).Gap(sp.S).Children(func() {
-				switch st.drawerTab {
-				case 0:
-					if len(st.drawer.Tasks) == 0 {
-						ui.Text(c, "No tasks yet.").FontSize(Typography().BodySmall).TextColor(t.TextMuted)
-						return
+	ui.Row(c).Width(340).FillHeight().Children(func() {
+		ui.Box(c).Width(1).FillHeight().Background(cst.Hair)
+		ui.Column(c).Grow(1).FillHeight().Background(cst.Content).Children(func() {
+			ui.Row(c).FillWidth().Padding(10, 14).AlignItems(ui.Center).Gap(8).Children(func() {
+				segmentedControl(c.Key("asst-drawer-tabs"), &st.drawerTab, "Tasks", "Routines", "Facts")
+			})
+			ui.Box(c).FillWidth().Height(1).Background(cst.Hair)
+			if st.drawerLoading || st.drawer == nil {
+				loadingState(c, "Loading details…")
+				return
+			}
+			ui.Scroll(c).Grow(1).FillWidth().Children(func() {
+				ui.Column(c).FillWidth().Padding(12, 14).Gap(8).Children(func() {
+					switch st.drawerTab {
+					case 0:
+						if len(st.drawer.Tasks) == 0 {
+							ui.Text(c, "No tasks yet.").FontSize(13).TextColor(cst.Ink3)
+							return
+						}
+						for _, task := range st.drawer.Tasks {
+							tkRow := task
+							ui.Column(c.Key("dtask:"+tkRow.Task.ID)).FillWidth().Padding(10, 12).Gap(3).
+								Radius(12).Background(cst.Panel).Border(1, cst.Hair).Children(func() {
+								ui.Text(c, tkRow.Task.Title).FontSize(13).FontWeight(WeightMedium).TextColor(cst.Ink1)
+								ui.Text(c, tkRow.Task.State).FontSize(11.5).TextColor(cst.Ink3)
+							})
+						}
+					case 1:
+						if len(st.drawer.Routines) == 0 {
+							ui.Text(c, "No routines.").FontSize(13).TextColor(cst.Ink3)
+							return
+						}
+						for _, r := range st.drawer.Routines {
+							ui.Column(c.Key("drout:"+r.Name)).FillWidth().Padding(10, 12).Gap(3).
+								Radius(12).Background(cst.Panel).Border(1, cst.Hair).Children(func() {
+								ui.Text(c, r.Name).FontSize(13).FontWeight(WeightMedium).TextColor(cst.Ink1)
+								ui.Text(c, r.Cron+" · "+r.State).FontSize(11.5).TextColor(cst.Ink3)
+							})
+						}
+					default:
+						if len(st.drawer.Facts) == 0 {
+							ui.Text(c, "No records yet.").FontSize(13).TextColor(cst.Ink3)
+							return
+						}
+						for _, f := range st.drawer.Facts {
+							ui.Text(c, "• "+f.Text).FontSize(13).TextColor(cst.Ink2)
+						}
 					}
-					for _, task := range st.drawer.Tasks {
-						tkRow := task
-						ui.Column(c.Key("dtask:"+tkRow.Task.ID)).FillWidth().Padding(sp.S).Gap(2).
-							Radius(Radius().Row).Background(tk.Panel).Children(func() {
-							ui.Text(c, tkRow.Task.Title).FontSize(Typography().BodySmall).FontWeight(WeightMedium)
-							ui.Text(c, tkRow.Task.State).FontSize(Typography().Micro).TextColor(t.TextMuted)
-						})
-					}
-				case 1:
-					if len(st.drawer.Routines) == 0 {
-						ui.Text(c, "No routines.").FontSize(Typography().BodySmall).TextColor(t.TextMuted)
-						return
-					}
-					for _, r := range st.drawer.Routines {
-						ui.Column(c.Key("drout:"+r.Name)).FillWidth().Padding(sp.S).Gap(2).
-							Radius(Radius().Row).Background(tk.Panel).Children(func() {
-							ui.Text(c, r.Name).FontSize(Typography().BodySmall).FontWeight(WeightMedium)
-							ui.Text(c, r.Cron+" · "+r.State).FontSize(Typography().Micro).TextColor(t.TextMuted)
-						})
-					}
-				default:
-					if len(st.drawer.Facts) == 0 {
-						ui.Text(c, "No records yet.").FontSize(Typography().BodySmall).TextColor(t.TextMuted)
-						return
-					}
-					for _, f := range st.drawer.Facts {
-						ui.Text(c, "• "+f.Text).FontSize(Typography().BodySmall).TextColor(t.TextMuted)
-					}
-				}
+				})
 			})
 		})
 	})

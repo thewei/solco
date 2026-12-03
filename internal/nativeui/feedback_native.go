@@ -98,8 +98,6 @@ func (s *Shell) nativeFeedbackPage(c *ui.Context) {
 	s.refreshNativeFeedback(false)
 	nf := &s.feedback.native
 	t := c.Theme()
-	tk := designTokens(t.Dark)
-	sp := Spacing()
 
 	if nf.view == nil {
 		if nf.errMsg != "" {
@@ -116,71 +114,77 @@ func (s *Shell) nativeFeedbackPage(c *ui.Context) {
 		return
 	}
 
-	ui.Row(c).Grow(1).FillWidth().MinWidth(0).MinHeight(0).Background(tk.Content).Children(func() {
-		// Left thread list column
-		ui.Column(c).Width(300).FillHeight().Background(t.Surface).Border(1, tk.BorderSubtle).Children(func() {
-			ui.Column(c).FillWidth().Shrink(0).Padding(sp.S, sp.M).Gap(sp.XS).Children(func() {
-				q := nf.query
-				searchField(c.Key("fb-search"), &q).FillWidth().Placeholder("Search threads…")
-				if q != nf.query {
-					nf.query = q
-					s.refreshNativeFeedback(true)
-				}
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-					ui.Text(c, fmt.Sprintf("%d threads · %d waiting", len(view.Threads), view.Waiting)).
-						FontSize(Typography().Micro).TextColor(t.TextMuted).Grow(1)
-					if compactButton(c.Key("fb-refresh"), "Refresh").Clicked() {
+	cst := chatStyleFor(t.Dark)
+
+	ui.Row(c).Grow(1).FillWidth().MinWidth(0).MinHeight(0).Background(cst.Content).Children(func() {
+		// Left thread list column (320px, right hairline)
+		ui.Row(c).Width(320).FillHeight().Children(func() {
+			ui.Column(c).Grow(1).FillHeight().Background(cst.Content).Children(func() {
+				ui.Column(c).FillWidth().Shrink(0).Padding(12, 12, 8, 12).Gap(8).Children(func() {
+					q := nf.query
+					searchField(c.Key("fb-search"), &q).FillWidth().Placeholder("Search threads…")
+					if q != nf.query {
+						nf.query = q
 						s.refreshNativeFeedback(true)
 					}
-				})
-			})
-
-			if len(view.Threads) == 0 {
-				emptyState(c, "No threads", "Questions from external Agents appear here.")
-				return
-			}
-
-			ui.Scroll(c).Grow(1).FillWidth().Children(func() {
-				ui.Column(c).FillWidth().Padding(sp.XS, sp.S).Gap(sp.XS).Children(func() {
-					for _, th := range view.Threads {
-						thread := th
-						active := nf.selected == thread.ID
-						bg := tk.Panel
-						if active {
-							bg = tk.SidebarSelect
-						}
-						border := tk.BorderSubtle
-						if thread.Waiting > 0 {
-							border = t.Accent
-						}
-						row := ui.Column(c.Key("fb-th:"+thread.ID)).FillWidth().Padding(sp.S, sp.M).Gap(2).
-							Radius(Radius().Row).Background(bg).Border(1, border).Children(func() {
-							ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(sp.XS).Children(func() {
-								ui.Text(c, thread.Title).FontSize(Typography().BodySmall).FontWeight(WeightSemibold).SingleLine().Grow(1)
-								if thread.Waiting > 0 {
-									statusPill(c, fmt.Sprintf("%d", thread.Waiting), ToneInfo)
-								}
-							})
-							meta := strings.TrimSpace(strings.Join(nonEmptyStrings([]string{thread.Project, thread.Client}), " · "))
-							if meta != "" {
-								ui.Text(c, meta).FontSize(Typography().Micro).TextColor(t.TextMuted).SingleLine()
-							}
-						})
-						if row.Clicked() && nf.selected != thread.ID {
-							nf.selected = thread.ID
-							s.feedback.current = thread.ID
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+						ui.Text(c, fmt.Sprintf("%d threads · %d waiting", len(view.Threads), view.Waiting)).
+							FontSize(11.5).TextColor(cst.Ink3).Grow(1)
+						if chatIconBtn(c.Key("fb-refresh"), cst, iconRefresh, 13, "Refresh", false) {
 							s.refreshNativeFeedback(true)
 						}
-					}
+					})
+				})
+
+				if len(view.Threads) == 0 {
+					emptyState(c, "No threads", "Questions from external Agents appear here.")
+					return
+				}
+
+				ui.Scroll(c).Grow(1).FillWidth().Children(func() {
+					ui.Column(c).FillWidth().Padding(2, 8, 12, 8).Gap(2).Children(func() {
+						for _, th := range view.Threads {
+							thread := th
+							active := nf.selected == thread.ID
+							row := ui.Column(c.Key("fb-th:"+thread.ID)).FillWidth().Padding(8, 10).Gap(3).Radius(8)
+							if active {
+								row.Background(cst.Tint2)
+							} else if row.Hovered() {
+								row.Background(cst.Tint)
+							}
+							row.Children(func() {
+								ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+									ui.Text(c, thread.Title).FontSize(13).FontWeight(WeightMedium).TextColor(cst.Ink1).SingleLine().Grow(1)
+									if thread.Waiting > 0 {
+										ui.Row(c).Padding(1, 6).Radius(chatPillRadius).Background(cst.AccentSoft).Children(func() {
+											ui.Text(c, fmt.Sprintf("%d", thread.Waiting)).FontSize(11).FontWeight(WeightMedium).TextColor(cst.Accent).SingleLine()
+										})
+									}
+								})
+								meta := strings.TrimSpace(strings.Join(nonEmptyStrings([]string{thread.Project, thread.Client}), " · "))
+								if meta != "" {
+									ui.Text(c, meta).FontSize(11.5).TextColor(cst.Ink3).SingleLine()
+								}
+							})
+							if row.Clicked() && nf.selected != thread.ID {
+								nf.selected = thread.ID
+								s.feedback.current = thread.ID
+								s.refreshNativeFeedback(true)
+							}
+						}
+					})
 				})
 			})
+			ui.Box(c).Width(1).FillHeight().Background(cst.Hair)
 		})
 
 		// Right thread detail timeline
 		ui.Column(c).Grow(1).FillHeight().MinWidth(0).MinHeight(0).Children(func() {
 			if nf.errMsg != "" {
-				ui.Row(c).FillWidth().Shrink(0).Padding(sp.XS, sp.L).Background(tk.Panel).Children(func() {
-					ui.Text(c, nf.errMsg).FontSize(Typography().Micro).TextColor(tk.Danger)
+				chatCenteredCol(c, chatColPadX, func() {
+					ui.Row(c).FillWidth().Padding(8, 12).Radius(8).Background(cst.DangerBg).Children(func() {
+						ui.Text(c, nf.errMsg).FontSize(12).TextColor(cst.Danger)
+					})
 				})
 			}
 			if view.Detail == nil {
@@ -194,95 +198,100 @@ func (s *Shell) nativeFeedbackPage(c *ui.Context) {
 
 func (s *Shell) renderNativeFeedbackThread(c *ui.Context, view *FeedbackView, detail *feedback.Thread) {
 	t := c.Theme()
-	tk := designTokens(t.Dark)
-	sp := Spacing()
+	cst := chatStyleFor(t.Dark)
 	nf := &s.feedback.native
 	mdOpts := s.nativeChat.markdownOptions(t, false)
 
-	// Header
-	ui.Row(c).FillWidth().Shrink(0).Padding(sp.S, sp.L).AlignItems(ui.Center).Gap(sp.S).
-		Background(t.Surface).Border(1, tk.BorderSubtle).Children(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-			ui.Text(c, detail.Title).FontSize(Typography().Section).FontWeight(WeightSemibold).SingleLine()
-			meta := strings.Join(nonEmptyStrings([]string{detail.Project, detail.Branch, detail.Client}), " · ")
-			if meta != "" {
-				ui.Text(c, meta).FontSize(Typography().Micro).TextColor(t.TextMuted).SingleLine()
+	// Header with bottom hairline
+	ui.Column(c).FillWidth().Shrink(0).Background(cst.Content).Children(func() {
+		ui.Row(c).FillWidth().Padding(10, 20).AlignItems(ui.Center).Gap(10).Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+				ui.Text(c, detail.Title).FontSize(14).FontWeight(WeightMedium).TextColor(cst.Ink1).SingleLine()
+				meta := strings.Join(nonEmptyStrings([]string{detail.Project, detail.Branch, detail.Client}), " · ")
+				if meta != "" {
+					ui.Text(c, meta).FontSize(11.5).TextColor(cst.Ink3).SingleLine()
+				}
+			})
+			if view.CanOpenGit && detail.ProjectRoot != "" {
+				gitBtn := ui.Row(c.Key("fb-open-git:"+detail.ID)).Padding(5, 11).Radius(8).Border(1, cst.Hair2)
+				if gitBtn.Hovered() {
+					gitBtn.Background(cst.Tint)
+				}
+				gitBtn.Children(func() {
+					ui.Text(c, "Open in Solco Git").FontSize(12).TextColor(cst.Ink1).SingleLine()
+				})
+				if gitBtn.Clicked() {
+					bridge := NewFeedbackBridge(s)
+					id := detail.ID
+					s.dispatch(func() { _ = bridge.OpenProject(context.Background(), id, "git") })
+				}
+			}
+			if view.CanManage && detail.Waiting == 0 {
+				delBtn := ui.Row(c.Key("fb-del:"+detail.ID)).Padding(5, 11).Radius(8).Border(1, cst.Hair2)
+				if delBtn.Hovered() {
+					delBtn.Background(cst.DangerBg)
+				}
+				delBtn.Children(func() {
+					ui.Text(c, "Delete").FontSize(12).TextColor(cst.Danger).SingleLine()
+				})
+				if delBtn.Clicked() {
+					bridge := NewFeedbackBridge(s)
+					id := detail.ID
+					s.dispatch(func() {
+						_, err := bridge.DeleteThreads(context.Background(), []string{id})
+						s.applyOnWindow(func() {
+							if err != nil {
+								nf.errMsg = err.Error()
+								return
+							}
+							if nf.selected == id {
+								nf.selected = ""
+							}
+							s.refreshNativeFeedback(true)
+						})
+					})
+				}
 			}
 		})
-		if view.CanOpenGit && detail.ProjectRoot != "" {
-			if compactButton(c.Key("fb-open-git:"+detail.ID), "Open in Solco Git").Clicked() {
-				bridge := NewFeedbackBridge(s)
-				id := detail.ID
-				s.dispatch(func() { _ = bridge.OpenProject(context.Background(), id, "git") })
-			}
-		}
-		if view.CanManage && detail.Waiting == 0 {
-			if compactButton(c.Key("fb-del:"+detail.ID), "Delete").Clicked() {
-				bridge := NewFeedbackBridge(s)
-				id := detail.ID
-				s.dispatch(func() {
-					_, err := bridge.DeleteThreads(context.Background(), []string{id})
-					s.applyOnWindow(func() {
-						if err != nil {
-							nf.errMsg = err.Error()
-							return
-						}
-						if nf.selected == id {
-							nf.selected = ""
-						}
-						s.refreshNativeFeedback(true)
-					})
-				})
-			}
-		}
+		ui.Box(c).FillWidth().Height(1).Background(cst.Hair)
 	})
 
 	ui.Scroll(c).Grow(1).FillWidth().Children(func() {
-		ui.Column(c).FillWidth().Padding(sp.M, sp.L).Gap(sp.M).Children(func() {
-			if strings.TrimSpace(detail.Task) != "" {
-				ui.Column(c).FillWidth().Padding(sp.S, sp.M).Gap(sp.XS).
-					Radius(Radius().Row).Background(t.Surface).Border(1, tk.BorderSubtle).Children(func() {
-					ui.Text(c, "Task").FontSize(Typography().Micro).FontWeight(WeightSemibold).TextColor(t.TextMuted)
-					markdown.View(c.Key("fb-task:"+detail.ID), detail.Task, mdOpts)
-				})
-			}
+		ui.Column(c).FillWidth().Padding(20, 0, 24, 0).Children(func() {
+			chatCenteredCol(c, chatColPadX, func() {
+				ui.Column(c).FillWidth().Gap(16).Children(func() {
+					if strings.TrimSpace(detail.Task) != "" {
+						ui.Column(c).FillWidth().Padding(12, 14).Gap(6).
+							Radius(12).Background(cst.Tint).Border(1, cst.Hair).Children(func() {
+							ui.Text(c, "Task").FontSize(11.5).FontWeight(WeightMedium).TextColor(cst.Ink3)
+							markdown.View(c.Key("fb-task:"+detail.ID), detail.Task, mdOpts)
+						})
+					}
 
-			for _, askPtr := range detail.Asks {
-				if askPtr == nil {
-					continue
-				}
-				s.renderNativeFeedbackAsk(c, askPtr, mdOpts)
-			}
+					for _, askPtr := range detail.Asks {
+						if askPtr == nil {
+							continue
+						}
+						s.renderNativeFeedbackAsk(c, askPtr, mdOpts)
+					}
+				})
+			})
 		})
 	})
 }
 
 func (s *Shell) renderNativeFeedbackAsk(c *ui.Context, ask *feedback.Ask, mdOpts *markdown.Options) {
 	t := c.Theme()
-	tk := designTokens(t.Dark)
-	sp := Spacing()
+	cst := chatStyleFor(t.Dark)
 	nf := &s.feedback.native
 	canAnswer := ask.State == feedback.StatePending || ask.State == feedback.StateExpired
 
-	border := tk.BorderSubtle
-	if ask.State == feedback.StatePending {
-		border = t.Accent
-	}
-
-	ui.Column(c.Key("fb-ask:"+ask.ID)).FillWidth().Padding(sp.M).Gap(sp.S).
-		Radius(Radius().Row).Background(t.Surface).Border(1, border).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(sp.S).Children(func() {
-			ui.Text(c, strings.ToUpper(string(ask.State))).FontSize(Typography().Micro).FontWeight(WeightSemibold).TextColor(t.TextMuted)
-			if ask.Disconnected {
-				ui.Text(c, "agent disconnected").FontSize(Typography().Micro).TextColor(t.Warning)
+	// Answered / Ended asks read like the Chat timeline: Agent prose + right-aligned user tint2 bubbles
+	if !canAnswer {
+		ui.Column(c.Key("fb-ask:"+ask.ID)).FillWidth().Gap(10).Children(func() {
+			if strings.TrimSpace(ask.Description) != "" {
+				markdown.View(c.Key("fb-desc:"+ask.ID), ask.Description, mdOpts)
 			}
-		})
-
-		if strings.TrimSpace(ask.Description) != "" {
-			markdown.View(c.Key("fb-desc:"+ask.ID), ask.Description, mdOpts)
-		}
-
-		if !canAnswer {
 			for _, q := range ask.Questions {
 				ans := ask.Answers[q.ID]
 				parts := append([]string{}, ans.Selected...)
@@ -293,40 +302,79 @@ func (s *Shell) renderNativeFeedbackAsk(c *ui.Context, ask *feedback.Ask, mdOpts
 				if val == "" {
 					val = "—"
 				}
-				ui.Column(c.Key("fb-ans:"+ask.ID+":"+q.ID)).FillWidth().Gap(2).Children(func() {
-					ui.Text(c, q.Text).FontSize(Typography().Micro).TextColor(t.TextMuted)
-					ui.Text(c, val).FontSize(Typography().BodySmall)
+				ui.Column(c.Key("fb-ans:"+ask.ID+":"+q.ID)).FillWidth().Gap(6).Children(func() {
+					ui.Text(c, q.Text).FontSize(13).TextColor(cst.Ink3)
+					ui.Row(c).FillWidth().Children(func() {
+						ui.Spacer(c)
+						ui.Column(c).MaxWidth(580).Padding(9, 16).Radius(chatBubbleRadius).Background(cst.Tint2).Children(func() {
+							ui.Text(c, val).FontSize(15).TextColor(cst.Ink1)
+						})
+					})
 				})
 			}
-			return
+		})
+		return
+	}
+
+	// Waiting / Expired ask: .ask card (14px radius, 1px --hair2 border, clean .opt rows)
+	ui.Column(c.Key("fb-ask:"+ask.ID)).FillWidth().Padding(14, 16).Gap(10).
+		Radius(chatCardRadius).Background(cst.Panel).Border(1, cst.Hair2).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Row(c).Padding(1, 8).Radius(chatPillRadius).Background(cst.Tint2).Children(func() {
+				ui.Text(c, strings.ToUpper(string(ask.State))).FontSize(11).FontWeight(WeightMedium).TextColor(cst.Ink2).SingleLine()
+			})
+			if ask.Disconnected {
+				ui.Text(c, "agent disconnected").FontSize(11.5).TextColor(cst.Warn)
+			}
+		})
+
+		if strings.TrimSpace(ask.Description) != "" {
+			markdown.View(c.Key("fb-desc:"+ask.ID), ask.Description, mdOpts)
 		}
 
 		// Interactive answer form
 		for _, question := range ask.Questions {
 			q := question
 			cur := nf.answerFor(ask.ID, q.ID)
-			ui.Column(c.Key("fb-q:"+ask.ID+":"+q.ID)).FillWidth().Gap(sp.XS).Children(func() {
+			ui.Column(c.Key("fb-q:"+ask.ID+":"+q.ID)).FillWidth().Gap(6).Children(func() {
 				label := q.Text
 				if q.Required {
 					label += " *"
 				}
-				ui.Text(c, label).FontSize(Typography().BodySmall).FontWeight(WeightSemibold)
+				ui.Text(c, label).FontSize(14.5).FontWeight(WeightMedium).TextColor(cst.Ink1)
 
 				if len(q.Options) > 0 {
-					ui.Column(c).FillWidth().Gap(sp.XS).Children(func() {
+					ui.Column(c).FillWidth().Gap(2).Children(func() {
 						for idx, opt := range q.Options {
 							option := opt
 							chosen := sliceContains(cur.Selected, option)
-							prefix := "○ "
-							if q.Type == "multiple" {
-								prefix = "☐ "
-								if chosen {
-									prefix = "☑ "
-								}
-							} else if chosen {
-								prefix = "● "
+							optRow := ui.Row(c.Key(fmt.Sprintf("fb-opt:%s:%s:%d", ask.ID, q.ID, idx))).
+								FillWidth().Padding(8, 10).Gap(10).AlignItems(ui.Center).Radius(10)
+							if chosen {
+								optRow.Background(cst.Tint)
+							} else if optRow.Hovered() {
+								optRow.Background(cst.Tint)
 							}
-							if compactButton(c.Key(fmt.Sprintf("fb-opt:%s:%s:%d", ask.ID, q.ID, idx)), prefix+option).FillWidth().Clicked() {
+							optRow.Children(func() {
+								boxRadius := float32(8)
+								if q.Type == "multiple" {
+									boxRadius = 5
+								}
+								boxBg := ui.Transparent
+								boxBorder := cst.Hair2
+								if chosen {
+									boxBg = cst.Ink1
+									boxBorder = cst.Ink1
+								}
+								ui.Row(c).Width(16).Height(16).Radius(boxRadius).Center().
+									Background(boxBg).Border(1, boxBorder).Children(func() {
+									if chosen {
+										ui.Icon(c, iconCheck).Size(11, 11).TextColor(cst.Panel)
+									}
+								})
+								ui.Text(c, option).FontSize(13.5).FontWeight(WeightMedium).TextColor(cst.Ink1).Grow(1)
+							})
+							if optRow.Clicked() {
 								if q.Type == "multiple" {
 									cur.Selected = toggleString(cur.Selected, option)
 								} else {
@@ -353,10 +401,17 @@ func (s *Shell) renderNativeFeedbackAsk(c *ui.Context, ask *feedback.Ask, mdOpts
 			})
 		}
 
-		ui.Row(c).FillWidth().Gap(sp.S).Children(func() {
+		ui.Row(c).FillWidth().Padding(4, 0, 0, 0).Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Spacer(c)
 			if ask.State == feedback.StatePending {
-				if compactButton(c.Key("fb-end:"+ask.ID), "End").Disabled(nf.submitting).Clicked() {
+				endBtn := ui.Row(c.Key("fb-end:"+ask.ID)).Padding(5, 12).Radius(8).Border(1, cst.Hair2)
+				if endBtn.Hovered() {
+					endBtn.Background(cst.Tint)
+				}
+				endBtn.Children(func() {
+					ui.Text(c, "End").FontSize(12.5).TextColor(cst.Ink1).SingleLine()
+				})
+				if !nf.submitting && endBtn.Clicked() {
 					nf.submitting = true
 					bridge := NewFeedbackBridge(s)
 					id := ask.ID
@@ -376,7 +431,15 @@ func (s *Shell) renderNativeFeedbackAsk(c *ui.Context, ask *feedback.Ask, mdOpts
 			if ask.State == feedback.StateExpired {
 				submitLabel = "Send late answer"
 			}
-			if compactPrimaryButton(c.Key("fb-submit:"+ask.ID), submitLabel).Disabled(nf.submitting).Clicked() {
+			subBg := cst.Ink1
+			if nf.submitting {
+				subBg = cst.SendDisabledBg
+			}
+			subBtn := ui.Row(c.Key("fb-submit:"+ask.ID)).Padding(5, 14).Radius(8).Background(subBg)
+			subBtn.Children(func() {
+				ui.Text(c, submitLabel).FontSize(12.5).FontWeight(WeightMedium).TextColor(cst.Panel).SingleLine()
+			})
+			if !nf.submitting && subBtn.Clicked() {
 				payload := map[string]feedback.Answer{}
 				for _, q := range ask.Questions {
 					a := nf.answerFor(ask.ID, q.ID)

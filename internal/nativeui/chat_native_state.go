@@ -10,6 +10,7 @@ package nativeui
 import (
 	"regexp"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo"
@@ -57,6 +58,9 @@ type nativeChatState struct {
 	subagentErr     string
 
 	userExpanded  map[string]bool
+	toolExpanded  map[string]bool
+	copiedKey     string
+	copiedUntil   time.Time
 	composerError string
 	sending       bool
 }
@@ -73,6 +77,9 @@ func (nc *nativeChatState) ensureMaps() {
 	}
 	if nc.userExpanded == nil {
 		nc.userExpanded = map[string]bool{}
+	}
+	if nc.toolExpanded == nil {
+		nc.toolExpanded = map[string]bool{}
 	}
 }
 
@@ -134,15 +141,7 @@ func (nc *nativeChatState) markdownOptions(t *ui.Theme, serif bool) *markdown.Op
 		}
 	}
 	if nc.mdOpts.Theme == nil || nc.mdDark != t.Dark || nc.mdSerif != serif {
-		th := &markdown.Theme{
-			FontSize:   Typography().Body,
-			CodeFont:   gdCodeFont(),
-			CodeColors: codeEditorTheme(t),
-		}
-		if serif {
-			th.Font = "Georgia"
-		}
-		nc.mdOpts.Theme = th
+		nc.mdOpts.Theme = chatMarkdownTheme(t, serif)
 		nc.mdDark = t.Dark
 		nc.mdSerif = serif
 	}

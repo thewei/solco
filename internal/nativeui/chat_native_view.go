@@ -1,9 +1,9 @@
 package nativeui
 
 /**
- * [INPUT]: 依赖 ChatBridgeState、nativeChatState、ui.List、ui/markdown、chat_native_composer.go、ChatBridge（Older/AnswerInteraction/Queue/ReviewChanges/OpenSubagent/LinkSession）
- * [OUTPUT]: Shell.nativeChatBody（原生 MyGo Chat View + Dock + Composer + Sub-agent 只读抽屉）
- * [POS]: 桌面端 /workspace Chat 与 /history/{id} 详情页的原生 MyGo 表现层，彻底替代 chatWebviewBody
+ * [INPUT]: 依赖 ChatBridgeState、nativeChatState、chat_native_style.go、ui.List、ui/markdown、chat_native_composer.go、ChatBridge（Older/AnswerInteraction/Queue/ReviewChanges/OpenSubagent/LinkSession）
+ * [OUTPUT]: Shell.nativeChatBody（1:1 复刻原 Web 样式的原生 MyGo Chat View + Dock + Composer + Sub-agent 只读抽屉）
+ * [POS]: 桌面端 /workspace Chat 与 /history/{id} 详情页的原生 MyGo 表现层，1:1 对齐原 frontend/src/chat.css 与 markdown.css
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 
@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/thewei/solco/internal/chatsession"
@@ -23,9 +24,11 @@ const (
 	nativeUserPreviewLines = 8
 )
 
-// nativeChatBody renders the complete native MyGo Chat surface (virtualized
-// turns, Thinking/Tools separate folds, Markdown prose, Changes cards,
-// Dock stack, Composer, and optional Sub-agent read-only drawer).
+// nativeChatBody renders the complete native MyGo Chat surface styled 1:1 to
+// the original Web chat.css / markdown.css (centered 748px reading column,
+// tint2 borderless user bubbles, quiet inline Thinking/Tool disclosure folds,
+// 15pt reading prose, tinted Changes cards, 14px Dock cards, and 24px pill
+// Composer).
 func (s *Shell) nativeChatBody(c *ui.Context) {
 	state := s.chatBridgeState()
 	nc := &s.nativeChat
@@ -46,9 +49,9 @@ func (s *Shell) nativeChatBody(c *ui.Context) {
 	}
 
 	t := c.Theme()
-	tk := designTokens(t.Dark)
+	st := chatStyleFor(t.Dark)
 
-	ui.Row(c).Grow(1).FillWidth().MinWidth(0).MinHeight(0).Background(tk.Content).Children(func() {
+	ui.Row(c).Grow(1).FillWidth().MinWidth(0).MinHeight(0).Background(st.Content).Children(func() {
 		// Main chat column
 		ui.Column(c).Grow(1).FillHeight().MinWidth(0).MinHeight(0).Children(func() {
 			s.renderNativeChatTimeline(c, state, convID)
@@ -67,7 +70,7 @@ func (s *Shell) nativeChatBody(c *ui.Context) {
 
 func (s *Shell) renderNativeChatTimeline(c *ui.Context, state ChatBridgeState, convID string) {
 	t := c.Theme()
-	sp := Spacing()
+	st := chatStyleFor(t.Dark)
 	nc := &s.nativeChat
 
 	if state.Loading && len(state.Turns) == 0 {
@@ -75,23 +78,31 @@ func (s *Shell) renderNativeChatTimeline(c *ui.Context, state ChatBridgeState, c
 		return
 	}
 	if len(state.Turns) == 0 {
-		ui.Column(c).Grow(1).Center().Padding(sp.XL).Gap(sp.M).Children(func() {
+		ui.Column(c).Grow(1).Center().Padding(24).Gap(12).Children(func() {
 			msg := "Start the conversation below."
 			if state.Waiting || state.ConversationID == "" {
 				msg = "Waiting for agent session…"
 			}
-			ui.Text(c, msg).FontSize(Typography().Body).TextColor(t.TextMuted)
+			ui.Text(c, msg).FontSize(14).TextColor(st.Ink3)
 
 			if len(state.LinkCandidates) > 0 {
-				ui.Column(c).Gap(sp.XS).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, "Or link a recent session:").FontSize(Typography().BodySmall).TextColor(t.TextMuted)
+				ui.Column(c).Gap(6).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, "Or link a recent session:").FontSize(12.5).TextColor(st.Ink3)
 					for _, cand := range state.LinkCandidates {
 						candKey := cand.Key
 						label := cand.Title
 						if label == "" {
 							label = cand.Key
 						}
-						if compactButton(c.Key("link-cand:"+candKey), label).Clicked() {
+						btn := ui.Row(c.Key("link-cand:"+candKey)).Padding(5, 12).Radius(chatPillRadius).
+							Background(st.Panel).Border(1, st.Hair2)
+						if btn.Hovered() {
+							btn.Background(st.Tint)
+						}
+						btn.Children(func() {
+							ui.Text(c, label).FontSize(12.5).TextColor(st.Ink1).SingleLine()
+						})
+						if btn.Clicked() {
 							bridge := NewChatBridge(s)
 							s.dispatch(func() {
 								ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -104,7 +115,15 @@ func (s *Shell) renderNativeChatTimeline(c *ui.Context, state ChatBridgeState, c
 			}
 
 			if !state.Draft && state.Disposition == "terminal" {
-				if compactPrimaryButton(c.Key("empty-open-term"), "Open Terminal").Clicked() {
+				btn := ui.Row(c.Key("empty-open-term")).Padding(6, 14).Radius(8).
+					Background(st.Panel).Border(1, st.Hair2)
+				if btn.Hovered() {
+					btn.Background(st.Tint)
+				}
+				btn.Children(func() {
+					ui.Text(c, "Open Terminal").FontSize(13).TextColor(st.Ink1)
+				})
+				if btn.Clicked() {
 					s.showSurface(WorkspaceSurfaceTerminal)
 				}
 			}
@@ -119,27 +138,54 @@ func (s *Shell) renderNativeChatTimeline(c *ui.Context, state ChatBridgeState, c
 
 	ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
 		if state.HasOlder {
-			ui.Row(c).FillWidth().Shrink(0).Padding(sp.S, sp.L, 0, sp.L).Children(func() {
-				if regularButton(c.Key("chat-older"), "Earlier Messages").Clicked() {
+			ui.Row(c).FillWidth().Shrink(0).Padding(12, 0, 4, 0).AlignItems(ui.Center).Children(func() {
+				ui.Spacer(c)
+				olderBtn := ui.Row(c.Key("chat-older")).Padding(4, 14).Radius(chatPillRadius).
+					Background(st.Panel).Border(1, st.Hair)
+				fg := st.Ink3
+				if olderBtn.Hovered() {
+					olderBtn.Background(st.Tint)
+					fg = st.Ink1
+				}
+				olderBtn.Children(func() {
+					ui.Text(c, "Earlier Messages").FontSize(12).TextColor(fg).SingleLine()
+				})
+				if olderBtn.Clicked() {
 					s.chatLoadOlder()
 				}
+				ui.Spacer(c)
 			})
 		}
 
 		if len(state.Turns) <= 80 {
 			ui.Scroll(c).Grow(1).FillWidth().Children(func() {
-				ui.Column(c).FillWidth().Padding(sp.M, sp.L).Gap(sp.XS).Children(func() {
-					for i := range state.Turns {
-						s.renderNativeChatTurn(c, state, convID, state.Turns[i], i, subMap)
-					}
+				ui.Column(c).FillWidth().Padding(22, 0, 14, 0).Children(func() {
+					chatCenteredCol(c, chatColPadX, func() {
+						ui.Column(c).FillWidth().Children(func() {
+							for i := range state.Turns {
+								s.renderNativeChatTurn(c, state, convID, state.Turns[i], i, subMap)
+							}
+						})
+					})
 				})
 			})
 		} else {
 			ui.List(c, &nc.list, len(state.Turns), func(i int) {
-				s.renderNativeChatTurn(c, state, convID, state.Turns[i], i, subMap)
-			}).Grow(1).FillWidth().Padding(sp.M, sp.L)
+				chatCenteredCol(c, chatColPadX, func() {
+					s.renderNativeChatTurn(c, state, convID, state.Turns[i], i, subMap)
+				})
+			}).Grow(1).FillWidth().Padding(18, 0, 14, 0)
 		}
 	})
+}
+
+func (s *Shell) copyNativeChatText(key, text string) {
+	if text == "" {
+		return
+	}
+	mygo.Clipboard.WriteText(text)
+	s.nativeChat.copiedKey = key
+	s.nativeChat.copiedUntil = timeNow().Add(1500 * time.Millisecond)
 }
 
 func (s *Shell) renderNativeChatTurn(
@@ -151,17 +197,24 @@ func (s *Shell) renderNativeChatTurn(
 	subMap map[string]chatsession.SubagentCard,
 ) {
 	t := c.Theme()
-	tk := designTokens(t.Dark)
-	sp := Spacing()
+	st := chatStyleFor(t.Dark)
 	nc := &s.nativeChat
+	isLast := turnIdx == len(state.Turns)-1
 
-	ui.Column(c.Key(fmt.Sprintf("turn:%s:%d", convID, turnIdx))).
-		FillWidth().Padding(sp.XS, 0).Gap(sp.S).Children(func() {
+	bottomMargin := float32(14)
+	if turn.User {
+		bottomMargin = 10
+	}
+
+	turnCol := ui.Column(c.Key(fmt.Sprintf("turn:%s:%d", convID, turnIdx))).
+		FillWidth().Padding(0, 0, bottomMargin, 0).Gap(4)
+
+	turnCol.Children(func() {
 		if turn.CompactedBefore {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(sp.S).Padding(sp.XS, 0).Children(func() {
-				ui.Box(c).Grow(1).Height(1).Background(tk.BorderSubtle)
-				ui.Text(c, "Context compacted").FontSize(Typography().Micro).TextColor(t.TextMuted)
-				ui.Box(c).Grow(1).Height(1).Background(tk.BorderSubtle)
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Padding(12, 0, 6, 0).Children(func() {
+				ui.Box(c).Grow(1).Height(1).Background(st.Hair2)
+				ui.Text(c, "Context compacted").FontSize(12).TextColor(st.Ink4)
+				ui.Box(c).Grow(1).Height(1).Background(st.Hair2)
 			})
 		}
 
@@ -176,29 +229,52 @@ func (s *Shell) renderNativeChatTurn(
 				display = strings.Join(lines[:nativeUserPreviewLines], "\n")
 			}
 
+			// Right-aligned tint2 borderless bubble (.turn.user .bubble)
 			ui.Row(c).FillWidth().Children(func() {
 				ui.Spacer(c)
-				ui.Column(c).Padding(sp.S, sp.M).Gap(sp.XS).
-					Radius(Radius().Card).Background(tk.Panel).Border(1, tk.BorderSubtle).Children(func() {
-					ui.Text(c, display).FontSize(Typography().Body)
-					ui.Row(c).Gap(sp.S).AlignItems(ui.Center).Children(func() {
-						if foldable {
-							lbl := fmt.Sprintf("Show all %d lines", len(lines))
-							if expanded {
-								lbl = "Show less"
-							}
-							if compactButton(c.Key("user-fold:"+expandKey), lbl).Clicked() {
-								nc.userExpanded[expandKey] = !expanded
-							}
+				ui.Column(c).MaxWidth(580).Padding(9, 16).Gap(6).
+					Radius(chatBubbleRadius).Background(st.Tint2).Children(func() {
+					ui.Text(c, display).FontSize(15).TextColor(st.Ink1)
+					if foldable {
+						lbl := fmt.Sprintf("Show all %d lines", len(lines))
+						if expanded {
+							lbl = "Show less"
 						}
-						if !state.ReadOnly {
-							if compactButton(c.Key("user-reuse:"+expandKey), "Reuse").Clicked() {
-								nc.setDraft(convID, raw)
-							}
+						foldBtn := ui.Row(c.Key("user-fold:"+expandKey)).Padding(2, 0).AlignItems(ui.Center)
+						fg := st.Ink3
+						if foldBtn.Hovered() {
+							fg = st.Ink1
 						}
-					})
+						foldBtn.Children(func() {
+							ui.Text(c, lbl).FontSize(12).TextColor(fg).SingleLine()
+						})
+						if foldBtn.Clicked() {
+							nc.userExpanded[expandKey] = !expanded
+						}
+					}
 				})
 			})
+
+			// Minimalist footer outside below the bubble (.turn.user .foot)
+			if turnCol.Hovered() || isLast {
+				copyKey := "u:" + expandKey
+				copied := nc.copiedKey == copyKey && timeNow().Before(nc.copiedUntil)
+				ui.Row(c).FillWidth().Height(26).AlignItems(ui.Center).Gap(2).Children(func() {
+					ui.Spacer(c)
+					ic := iconCopy
+					if copied {
+						ic = iconCheck
+					}
+					if chatIconBtn(c.Key("user-copy:"+expandKey), st, ic, 14, "Copy", false) {
+						s.copyNativeChatText(copyKey, raw)
+					}
+					if !state.ReadOnly {
+						if chatIconBtn(c.Key("user-reuse:"+expandKey), st, iconEdit, 14, "Reuse in composer", false) {
+							nc.setDraft(convID, raw)
+						}
+					}
+				})
+			}
 			return
 		}
 
@@ -207,10 +283,9 @@ func (s *Shell) renderNativeChatTurn(
 
 		if parts.Thinking != "" {
 			open := s.chatTurnPartOpen(turnIdx, "thinking")
-			col := ui.Collapsible(c.Key(fmt.Sprintf("think:%d", turnIdx)), "Thinking", &open, func() {
-				ui.Text(c, parts.Thinking).FontSize(Typography().BodySmall).TextColor(t.TextMuted)
+			chatRunFold(c, st, fmt.Sprintf("think:%d", turnIdx), "Thinking", "", false, &open, func() {
+				ui.Text(c, parts.Thinking).FontSize(13).TextColor(st.Ink2)
 			})
-			col.Changed()
 			s.setChatTurnPartOpen(turnIdx, "thinking", open)
 		}
 
@@ -219,26 +294,91 @@ func (s *Shell) renderNativeChatTurn(
 			if len(parts.Tools) == 1 {
 				summary = "1 tool call · " + parts.Tools[0].Name
 			}
+			errCount := 0
+			for _, tool := range parts.Tools {
+				if tool.IsError {
+					errCount++
+				}
+			}
+			meta := ""
+			if errCount > 0 {
+				meta = fmt.Sprintf("%d failed", errCount)
+			}
 			open := s.chatTurnPartOpen(turnIdx, "tools")
-			col := ui.Collapsible(c.Key(fmt.Sprintf("tools:%d", turnIdx)), summary, &open, func() {
-				ui.Column(c).FillWidth().Gap(sp.XS).Children(func() {
-					for _, tool := range parts.Tools {
-						var outPtr *string
-						if tool.Output != "" {
-							o := tool.Output
-							outPtr = &o
-						}
-						toolCard(c, tool.Name, tool.Input, outPtr, tool.IsError)
+			chatRunFold(c, st, fmt.Sprintf("tools:%d", turnIdx), summary, meta, errCount > 0, &open, func() {
+				for idx, tool := range parts.Tools {
+					tKey := fmt.Sprintf("%s:%d:%d", convID, turnIdx, idx)
+					hasDetail := strings.TrimSpace(tool.Input) != "" || strings.TrimSpace(tool.Output) != ""
+					detailOpen := nc.toolExpanded[tKey]
+
+					preview := strings.TrimSpace(tool.Input)
+					if nl := strings.IndexByte(preview, '\n'); nl >= 0 {
+						preview = preview[:nl]
 					}
-				})
+					if len(preview) > 90 {
+						preview = preview[:90] + "…"
+					}
+
+					trow := ui.Row(c.Key("trow:"+tKey)).FillWidth().MinHeight(25).
+						Padding(2, 6).Gap(8).AlignItems(ui.Center).Radius(6)
+					if hasDetail && trow.Hovered() {
+						trow.Background(st.Tint)
+					}
+					verbColor := st.Ink2
+					if tool.IsError {
+						verbColor = st.Danger
+					}
+					trow.Children(func() {
+						leadIcon := iconTerminal
+						if tool.IsError {
+							leadIcon = iconInfo
+						}
+						ui.Icon(c, leadIcon).Size(13, 13).TextColor(st.Ink3)
+						ui.Text(c, tool.Name).FontSize(13).FontWeight(WeightMedium).TextColor(verbColor).SingleLine()
+						if preview != "" {
+							ui.Text(c, preview).FontSize(12.5).TextColor(st.Ink3).SingleLine().Grow(1)
+						} else {
+							ui.Spacer(c)
+						}
+						if tool.IsError {
+							ui.Text(c, "failed").FontSize(12).TextColor(st.Danger).SingleLine()
+						}
+					})
+					if hasDetail && trow.Clicked() {
+						nc.toolExpanded[tKey] = !detailOpen
+						detailOpen = !detailOpen
+					}
+
+					if hasDetail && detailOpen {
+						ui.Column(c.Key("tdet:"+tKey)).FillWidth().Padding(2, 0, 6, 22).Gap(6).Children(func() {
+							if strings.TrimSpace(tool.Input) != "" {
+								ui.Column(c).FillWidth().Padding(8, 10).Radius(8).
+									Background(st.Tint).Border(1, st.Hair).Children(func() {
+									ui.Text(c, strings.TrimSpace(tool.Input)).
+										FontSize(11.5).Font(gdCodeFont()).TextColor(st.Ink2)
+								})
+							}
+							if strings.TrimSpace(tool.Output) != "" {
+								outColor := st.Ink2
+								if tool.IsError {
+									outColor = st.Danger
+								}
+								ui.Column(c).FillWidth().Padding(8, 10).Radius(8).
+									Background(st.Tint).Border(1, st.Hair).Children(func() {
+									ui.Text(c, strings.TrimSpace(tool.Output)).
+										FontSize(11.5).Font(gdCodeFont()).TextColor(outColor)
+								})
+							}
+						})
+					}
+				}
 			})
-			col.Changed()
 			s.setChatTurnPartOpen(turnIdx, "tools", open)
 		}
 
 		// Linked Sub-agent cards
 		if len(parts.SubagentIDs) > 0 {
-			ui.Column(c).FillWidth().Gap(sp.XS).Children(func() {
+			ui.Column(c).FillWidth().Gap(6).Padding(0, 0, 6, 0).Children(func() {
 				for _, subID := range parts.SubagentIDs {
 					sub, ok := subMap[subID]
 					if !ok {
@@ -252,15 +392,18 @@ func (s *Shell) renderNativeChatTurn(
 					if title == "" {
 						title = sub.Provider
 					}
-					row := ui.Row(c.Key("subcard:"+id)).FillWidth().Padding(sp.S, sp.M).Gap(sp.S).AlignItems(ui.Center).
-						Radius(Radius().Row).Background(t.Surface).Border(1, tk.BorderSubtle).Children(func() {
-						ui.Text(c, title).FontSize(Typography().BodySmall).FontWeight(WeightMedium).SingleLine().Grow(1)
-						ui.Text(c, fmt.Sprintf("%s · %d tools", sub.Status, sub.ToolCalls)).
-							FontSize(Typography().Micro).TextColor(t.TextMuted).SingleLine()
-					})
+					row := ui.Row(c.Key("subcard:"+id)).FillWidth().Padding(8, 12).Gap(8).AlignItems(ui.Center).
+						Radius(chatChangesRadius).Background(st.Panel).Border(1, st.Hair)
 					if row.Hovered() {
-						row.Background(tk.PanelHover)
+						row.Background(st.Tint)
 					}
+					row.Children(func() {
+						ui.Icon(c, iconAgent).Size(14, 14).TextColor(st.Ink3)
+						ui.Text(c, title).FontSize(13).FontWeight(WeightMedium).TextColor(st.Ink1).SingleLine().Grow(1)
+						ui.Text(c, fmt.Sprintf("%s · %d tools", sub.Status, sub.ToolCalls)).
+							FontSize(12).TextColor(st.Ink3).SingleLine()
+						ui.Icon(c, iconChevron).Size(13, 13).TextColor(st.Ink3)
+					})
 					if row.Clicked() {
 						s.openNativeSubagent(id)
 					}
@@ -268,7 +411,7 @@ func (s *Shell) renderNativeChatTurn(
 			})
 		}
 
-		// Assistant Markdown prose
+		// Assistant Markdown prose (.prose: 15pt, 1.72 line height)
 		prose := strings.TrimSpace(turn.Narration)
 		if prose == "" {
 			prose = strings.TrimSpace(turn.Text)
@@ -279,39 +422,80 @@ func (s *Shell) renderNativeChatTurn(
 		}
 
 		if turn.Failed {
-			statusPill(c, "Stopped", ToneError)
+			ui.Row(c).Padding(6, 0, 0, 0).Gap(6).AlignItems(ui.Center).Children(func() {
+				ui.Icon(c, iconInfo).Size(14, 14).TextColor(st.Danger)
+				ui.Text(c, "Stopped").FontSize(13).TextColor(st.Danger)
+			})
 		}
 
-		// Turn Changes card
+		// Turn Changes card (.changes)
 		if len(turn.Changes) > 0 {
-			ui.Column(c).FillWidth().Padding(sp.S, sp.M).Gap(sp.XS).
-				Radius(Radius().Row).Background(t.Surface).Border(1, tk.BorderSubtle).Children(func() {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-					ui.Text(c, fmt.Sprintf("Changes (%d)", len(turn.Changes))).
-						FontSize(Typography().BodySmall).FontWeight(WeightSemibold)
-					ui.Spacer(c)
-					if state.CanReview {
-						if compactButton(c.Key(fmt.Sprintf("review-all:%d", turnIdx)), "Review changes").Clicked() {
-							bridge := NewChatBridge(s)
-							s.dispatch(func() { _ = bridge.ReviewChanges(context.Background(), "") })
+			ui.Column(c).FillWidth().Padding(10, 0, 0, 0).Children(func() {
+				ui.Column(c).FillWidth().Radius(chatChangesRadius).Background(st.Panel).Border(1, st.Hair).Children(func() {
+					// Tinted header (.chead)
+					ui.Row(c).FillWidth().Padding(8, 8, 8, 12).Gap(8).AlignItems(ui.Center).Background(st.Tint).Children(func() {
+						ui.Icon(c, iconFileDiff).Size(14, 14).TextColor(st.Ink3)
+						ui.Text(c, "Changes").FontSize(13).FontWeight(WeightMedium).TextColor(st.Ink1).SingleLine()
+						ui.Text(c, fmt.Sprintf("%d", len(turn.Changes))).FontSize(12.5).TextColor(st.Ink3).SingleLine()
+						ui.Spacer(c)
+						if state.CanReview {
+							revBtn := ui.Row(c.Key(fmt.Sprintf("review-all:%d", turnIdx))).
+								Height(26).Padding(0, 10).AlignItems(ui.Center).Radius(8).Border(1, st.Hair2)
+							if revBtn.Hovered() {
+								revBtn.Background(st.Tint2)
+							}
+							revBtn.Children(func() {
+								ui.Text(c, "Review changes").FontSize(12.5).TextColor(st.Ink1).SingleLine()
+							})
+							if revBtn.Clicked() {
+								bridge := NewChatBridge(s)
+								s.dispatch(func() { _ = bridge.ReviewChanges(context.Background(), "") })
+							}
 						}
-					}
-				})
-				for _, ch := range turn.Changes {
-					path := ch.Path
-					ui.Row(c.Key(fmt.Sprintf("chg:%d:%s", turnIdx, path))).FillWidth().AlignItems(ui.Center).Gap(sp.S).Children(func() {
-						row := ui.Row(c).Grow(1).MinWidth(0).Children(func() {
-							ui.Text(c, path).FontSize(Typography().BodySmall).TextColor(t.TextMuted).SingleLine()
+					})
+
+					// File rows (.crow)
+					for _, ch := range turn.Changes {
+						path := ch.Path
+						ui.Box(c).FillWidth().Height(1).Background(st.Hair)
+						crow := ui.Row(c.Key(fmt.Sprintf("chg:%d:%s", turnIdx, path))).
+							FillWidth().Padding(6, 12).AlignItems(ui.Center).Gap(10)
+						if state.CanReview && crow.Hovered() {
+							crow.Background(st.Tint)
+						}
+						crow.Children(func() {
+							ui.Text(c, path).FontSize(13).TextColor(st.Ink2).SingleLine().Grow(1)
+							if ch.Counted {
+								ui.Row(c).Gap(7).AlignItems(ui.Center).Children(func() {
+									if ch.Additions > 0 {
+										ui.Text(c, fmt.Sprintf("+%d", ch.Additions)).FontSize(12).TextColor(st.Ok).SingleLine()
+									}
+									if ch.Deletions > 0 {
+										ui.Text(c, fmt.Sprintf("−%d", ch.Deletions)).FontSize(12).TextColor(st.Danger).SingleLine()
+									}
+								})
+							}
 						})
-						if state.CanReview && row.Clicked() {
+						if state.CanReview && crow.Clicked() {
 							bridge := NewChatBridge(s)
 							s.dispatch(func() { _ = bridge.ReviewChanges(context.Background(), path) })
 						}
-						if ch.Counted {
-							ui.Text(c, fmt.Sprintf("+%d -%d", ch.Additions, ch.Deletions)).
-								FontSize(Typography().Micro).TextColor(t.TextMuted).SingleLine()
-						}
-					})
+					}
+				})
+			})
+		}
+
+		// Minimalist assistant footer (.foot)
+		if prose != "" && (turnCol.Hovered() || isLast) {
+			copyKey := fmt.Sprintf("a:%s:%d", convID, turnIdx)
+			copied := nc.copiedKey == copyKey && timeNow().Before(nc.copiedUntil)
+			ui.Row(c).FillWidth().Height(26).AlignItems(ui.Center).Gap(2).Children(func() {
+				ic := iconCopy
+				if copied {
+					ic = iconCheck
+				}
+				if chatIconBtn(c.Key("asst-copy:"+copyKey), st, ic, 14, "Copy", false) {
+					s.copyNativeChatText(copyKey, prose)
 				}
 			})
 		}
@@ -320,8 +504,7 @@ func (s *Shell) renderNativeChatTurn(
 
 func (s *Shell) renderNativeChatDock(c *ui.Context, state ChatBridgeState) {
 	t := c.Theme()
-	tk := designTokens(t.Dark)
-	sp := Spacing()
+	st := chatStyleFor(t.Dark)
 	nc := &s.nativeChat
 
 	hasTasks := state.Plan != nil && len(state.Plan.Items) > 0
@@ -334,76 +517,123 @@ func (s *Shell) renderNativeChatDock(c *ui.Context, state ChatBridgeState) {
 		return
 	}
 
-	ui.Column(c).FillWidth().Padding(0, sp.L, sp.XS, sp.L).Gap(sp.XS).Children(func() {
-		if state.Outcome != "" {
-			ui.Row(c).FillWidth().Padding(sp.XS, sp.S).Radius(Radius().Control).Background(tk.Panel).Children(func() {
-				ui.Text(c, state.Outcome).FontSize(Typography().Micro).TextColor(tk.Danger)
-			})
-		}
-
-		// Tasks tray
-		if hasTasks && state.Plan != nil {
-			done := 0
-			for _, item := range state.Plan.Items {
-				if item.Status == "completed" || item.Status == "done" {
-					done++
-				}
+	chatCenteredCol(c, chatColPadX, func() {
+		ui.Column(c).FillWidth().Padding(0, 0, 2, 0).Gap(8).Children(func() {
+			if state.Outcome != "" {
+				ui.Row(c).FillWidth().Padding(6, 10).Radius(8).Background(st.DangerBg).Children(func() {
+					ui.Text(c, state.Outcome).FontSize(12).TextColor(st.Danger)
+				})
 			}
-			label := fmt.Sprintf("Tasks (%d/%d)", done, len(state.Plan.Items))
-			col := ui.Collapsible(c.Key("dock-tasks"), label, &nc.tasksOpen, func() {
-				ui.Column(c).FillWidth().Gap(2).Children(func() {
-					for _, item := range state.Plan.Items {
-						mark := "○ "
-						if item.Status == "completed" || item.Status == "done" {
-							mark = "✓ "
+
+			// Tasks tray (.tasks)
+			if hasTasks && state.Plan != nil {
+				done := 0
+				curText := ""
+				for _, item := range state.Plan.Items {
+					if item.Status == "completed" || item.Status == "done" {
+						done++
+					} else if curText == "" {
+						curText = item.Text
+					}
+				}
+				ui.Column(c.Key("dock-tasks")).FillWidth().
+					Radius(chatCardRadius).Background(st.Panel).Border(1, st.Hair2).Children(func() {
+					head := ui.Row(c.Key("dock-tasks-head")).FillWidth().
+						Padding(9, 12).Gap(8).AlignItems(ui.Center)
+					if head.Hovered() {
+						head.Background(st.Tint)
+					}
+					chev := iconChevron
+					if nc.tasksOpen {
+						chev = iconChevronDown
+					}
+					head.Children(func() {
+						ui.Icon(c, iconTask).Size(14, 14).TextColor(st.Ink3)
+						ui.Text(c, "Tasks").FontSize(13).FontWeight(WeightMedium).TextColor(st.Ink1).SingleLine()
+						ui.Text(c, fmt.Sprintf("%d/%d", done, len(state.Plan.Items))).
+							FontSize(12).TextColor(st.Ink3).SingleLine()
+						if !nc.tasksOpen && curText != "" {
+							ui.Text(c, curText).FontSize(12.5).TextColor(st.Ink2).SingleLine().Grow(1)
+						} else {
+							ui.Spacer(c)
 						}
-						ui.Text(c, mark+item.Text).FontSize(Typography().BodySmall).TextColor(t.TextMuted)
+						ui.Icon(c, chev).Size(13, 13).TextColor(st.Ink3)
+					})
+					if head.Clicked() {
+						nc.tasksOpen = !nc.tasksOpen
+					}
+					if nc.tasksOpen {
+						ui.Column(c).FillWidth().Padding(2, 12, 10, 12).Gap(5).Children(func() {
+							for _, item := range state.Plan.Items {
+								isDone := item.Status == "completed" || item.Status == "done"
+								mark := "○"
+								fg := st.Ink2
+								if isDone {
+									mark = "✓"
+									fg = st.Ink3
+								}
+								ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+									ui.Text(c, mark).FontSize(12).TextColor(fg).SingleLine()
+									ui.Text(c, item.Text).FontSize(12.5).TextColor(fg)
+								})
+							}
+						})
 					}
 				})
-			})
-			col.Changed()
-		}
-
-		// Interaction card (Question / Permission / Picker)
-		if hasInteraction {
-			s.renderNativeInteractionCard(c, state.Interactions[0])
-		}
-
-		// Blocked card
-		if showBlocked {
-			reason := state.TerminalReason
-			if reason == "" {
-				reason = "Agent needs attention in Terminal"
 			}
-			ui.Row(c).FillWidth().Padding(sp.S, sp.M).AlignItems(ui.Center).Gap(sp.S).
-				Radius(Radius().Row).Background(t.Surface).Border(1, t.Warning).Children(func() {
-				ui.Text(c, reason).FontSize(Typography().BodySmall).Grow(1)
-				if compactPrimaryButton(c.Key("dock-open-term"), "Open Terminal").Clicked() {
-					s.showSurface(WorkspaceSurfaceTerminal)
+
+			// Interaction card (.ask)
+			if hasInteraction {
+				s.renderNativeInteractionCard(c, state.Interactions[0])
+			}
+
+			// Blocked card (.ask.blocked)
+			if showBlocked {
+				reason := state.TerminalReason
+				if reason == "" {
+					reason = "Agent needs attention in Terminal"
 				}
-			})
-		}
+				ui.Row(c).FillWidth().Padding(10, 14).AlignItems(ui.Center).Gap(10).
+					Radius(chatCardRadius).Background(st.Panel).Border(1, st.Hair2).Children(func() {
+					ui.Icon(c, iconTerminal).Size(14, 14).TextColor(st.Warn)
+					ui.Text(c, reason).FontSize(13).TextColor(st.Ink2).Grow(1)
+					goBtn := ui.Row(c.Key("dock-open-term")).Padding(4, 11).Radius(8).Border(1, st.Hair2)
+					if goBtn.Hovered() {
+						goBtn.Background(st.Tint)
+					}
+					goBtn.Children(func() {
+						ui.Text(c, "Open Terminal").FontSize(12).TextColor(st.Ink1).SingleLine()
+					})
+					if goBtn.Clicked() {
+						s.showSurface(WorkspaceSurfaceTerminal)
+					}
+				})
+			}
 
-		// Queued message stack
-		if hasQueue {
-			s.renderNativeQueueCard(c, state)
-		}
+			// Queued message stack (.queueCard)
+			if hasQueue {
+				s.renderNativeQueueCard(c, state)
+			}
 
-		if isWorking {
-			ui.Text(c, "Working…").FontSize(Typography().Micro).TextColor(t.TextMuted)
-		}
+			if isWorking {
+				ui.Row(c).Padding(0, 4).Gap(6).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, "Working…").FontSize(12).TextColor(st.Ink3)
+				})
+			}
+		})
 	})
 }
 
 func (s *Shell) renderNativeInteractionCard(c *ui.Context, card ChatBridgeInteraction) {
 	t := c.Theme()
-	sp := Spacing()
+	st := chatStyleFor(t.Dark)
 	nc := &s.nativeChat
 	nc.ensureMaps()
 
-	ui.Column(c.Key("interaction:"+card.ID)).FillWidth().Padding(sp.S, sp.M).Gap(sp.XS).
-		Radius(Radius().Row).Background(t.Surface).Border(1, t.Border).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+	ui.Column(c.Key("interaction:"+card.ID)).FillWidth().Padding(12, 14).Gap(8).
+		Radius(chatCardRadius).Background(st.Panel).Border(1, st.Hair2).Children(func() {
+		// Header (.ah)
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 			title := card.Header
 			if title == "" {
 				if card.Kind == "permission" {
@@ -412,29 +642,48 @@ func (s *Shell) renderNativeInteractionCard(c *ui.Context, card ChatBridgeIntera
 					title = "Question"
 				}
 			}
-			ui.Text(c, title).FontSize(Typography().BodySmall).FontWeight(WeightSemibold)
+			ui.Row(c).Padding(1, 8).Radius(chatPillRadius).Background(st.Tint2).Children(func() {
+				ui.Text(c, title).FontSize(11).FontWeight(WeightMedium).TextColor(st.Ink2).SingleLine()
+			})
 			ui.Spacer(c)
 			if card.Progress != "" {
-				ui.Text(c, "Question "+card.Progress).FontSize(Typography().Micro).TextColor(t.TextMuted)
+				ui.Text(c, "Question "+card.Progress).FontSize(11.5).TextColor(st.Ink3)
 			}
 		})
 
 		if card.Prompt != "" {
-			ui.Text(c, card.Prompt).FontSize(Typography().BodySmall)
+			ui.Text(c, card.Prompt).FontSize(15).FontWeight(WeightMedium).TextColor(st.Ink1)
 		}
 
 		if nc.textAnswerID == card.ID && nc.textAnswerOption != "" {
 			val := nc.textAnswerValue
 			textField(c.Key("int-text:"+card.ID), &val).FillWidth().Placeholder(nc.textAnswerOption).Label("Answer")
 			nc.textAnswerValue = val
-			ui.Row(c).FillWidth().Gap(sp.S).Children(func() {
+			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
 				ui.Spacer(c)
-				if compactButton(c.Key("int-text-cancel"), "Cancel").Clicked() {
+				cancelBtn := ui.Row(c.Key("int-text-cancel")).Padding(4, 12).Radius(8).Border(1, st.Hair2)
+				if cancelBtn.Hovered() {
+					cancelBtn.Background(st.Tint)
+				}
+				cancelBtn.Children(func() {
+					ui.Text(c, "Cancel").FontSize(12).TextColor(st.Ink1)
+				})
+				if cancelBtn.Clicked() {
 					nc.textAnswerID = ""
 					nc.textAnswerOption = ""
 					nc.textAnswerValue = ""
 				}
-				if compactPrimaryButton(c.Key("int-text-send"), "Send").Disabled(strings.TrimSpace(nc.textAnswerValue) == "").Clicked() {
+
+				disabled := strings.TrimSpace(nc.textAnswerValue) == ""
+				sendBg := st.Ink1
+				if disabled {
+					sendBg = st.SendDisabledBg
+				}
+				sendBtn := ui.Row(c.Key("int-text-send")).Padding(4, 12).Radius(8).Background(sendBg)
+				sendBtn.Children(func() {
+					ui.Text(c, "Send").FontSize(12).TextColor(st.Panel)
+				})
+				if !disabled && sendBtn.Clicked() {
 					opt := nc.textAnswerOption
 					txt := strings.TrimSpace(nc.textAnswerValue)
 					nc.textAnswerID = ""
@@ -457,18 +706,37 @@ func (s *Shell) renderNativeInteractionCard(c *ui.Context, card ChatBridgeIntera
 			nc.multiPicks[card.ID] = picks
 		}
 
-		ui.Column(c).FillWidth().Gap(sp.XS).Children(func() {
+		ui.Column(c).FillWidth().Gap(2).Children(func() {
 			for idx, opt := range card.Options {
 				option := opt
-				label := option
-				if card.Multi {
-					if picks[option] {
-						label = "☑ " + label
-					} else {
-						label = "☐ " + label
-					}
+				picked := picks[option]
+				optRow := ui.Row(c.Key(fmt.Sprintf("int-opt:%s:%d", card.ID, idx))).
+					FillWidth().Padding(8, 10).Gap(10).AlignItems(ui.Center).Radius(10)
+				if optRow.Hovered() {
+					optRow.Background(st.Tint)
 				}
-				if compactButton(c.Key(fmt.Sprintf("int-opt:%s:%d", card.ID, idx)), label).FillWidth().Clicked() {
+				optRow.Children(func() {
+					if card.Multi {
+						boxBg := ui.Transparent
+						boxBorder := st.Hair2
+						if picked {
+							boxBg = st.Ink1
+							boxBorder = st.Ink1
+						}
+						ui.Row(c).Width(16).Height(16).Radius(5).Center().
+							Background(boxBg).Border(1, boxBorder).Children(func() {
+							if picked {
+								ui.Icon(c, iconCheck).Size(11, 11).TextColor(st.Panel)
+							}
+						})
+					} else {
+						ui.Row(c).MinWidth(18).Padding(1, 5).Radius(5).Center().Border(1, st.Hair2).Children(func() {
+							ui.Text(c, fmt.Sprintf("%d", idx+1)).FontSize(11).Font(gdCodeFont()).TextColor(st.Ink3)
+						})
+					}
+					ui.Text(c, option).FontSize(13.5).FontWeight(WeightMedium).TextColor(st.Ink1).Grow(1)
+				})
+				if optRow.Clicked() {
 					if card.Multi {
 						picks[option] = !picks[option]
 					} else if strings.Contains(strings.ToLower(option), "type your own") ||
@@ -493,16 +761,27 @@ func (s *Shell) renderNativeInteractionCard(c *ui.Context, card ChatBridgeIntera
 						chosen = append(chosen, opt)
 					}
 				}
-				if compactPrimaryButton(c.Key("int-multi-submit:"+card.ID), fmt.Sprintf("Submit (%d)", len(chosen))).
-					Disabled(len(chosen) == 0).Clicked() {
-					delete(nc.multiPicks, card.ID)
-					bridge := NewChatBridge(s)
-					s.dispatch(func() {
-						ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-						defer cancel()
-						_, _ = bridge.AnswerInteractionMulti(ctx, card.ID, chosen)
+				ui.Row(c).FillWidth().Padding(6, 4, 0, 0).Children(func() {
+					ui.Spacer(c)
+					disabled := len(chosen) == 0
+					bg := st.Ink1
+					if disabled {
+						bg = st.SendDisabledBg
+					}
+					subBtn := ui.Row(c.Key("int-multi-submit:"+card.ID)).Padding(5, 14).Radius(8).Background(bg)
+					subBtn.Children(func() {
+						ui.Text(c, fmt.Sprintf("Submit (%d)", len(chosen))).FontSize(12.5).TextColor(st.Panel)
 					})
-				}
+					if !disabled && subBtn.Clicked() {
+						delete(nc.multiPicks, card.ID)
+						bridge := NewChatBridge(s)
+						s.dispatch(func() {
+							ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+							defer cancel()
+							_, _ = bridge.AnswerInteractionMulti(ctx, card.ID, chosen)
+						})
+					}
+				})
 			}
 		})
 	})
@@ -510,85 +789,117 @@ func (s *Shell) renderNativeInteractionCard(c *ui.Context, card ChatBridgeIntera
 
 func (s *Shell) renderNativeQueueCard(c *ui.Context, state ChatBridgeState) {
 	t := c.Theme()
-	tk := designTokens(t.Dark)
-	sp := Spacing()
+	st := chatStyleFor(t.Dark)
 	nc := &s.nativeChat
 	items := state.QueuedItems
 
-	ui.Column(c).FillWidth().Padding(sp.S, sp.M).Gap(sp.XS).
-		Radius(Radius().Row).Background(t.Surface).Border(1, tk.BorderSubtle).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(sp.S).Children(func() {
-			summary := fmt.Sprintf("Queued (%d)", len(items))
-			if !nc.queueOpen && len(items) > 0 {
-				summary += " · " + items[len(items)-1].Text
+	ui.Column(c).FillWidth().Radius(chatCardRadius).Background(st.Panel).Border(1, st.Hair2).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+			headBtn := ui.Row(c.Key("queue-toggle")).Grow(1).MinWidth(0).
+				Padding(7, 12).Gap(8).AlignItems(ui.Center)
+			if headBtn.Hovered() {
+				headBtn.Background(st.Tint)
 			}
-			if compactButton(c.Key("queue-toggle"), summary).Grow(1).Clicked() {
+			chev := iconChevron
+			if nc.queueOpen {
+				chev = iconChevronDown
+			}
+			headBtn.Children(func() {
+				ui.Row(c).MinWidth(18).Height(18).Padding(0, 5).Radius(9).Center().Background(st.Tint2).Children(func() {
+					ui.Text(c, fmt.Sprintf("%d", len(items))).FontSize(11).TextColor(st.Ink2).SingleLine()
+				})
+				ui.Text(c, "Queued").FontSize(12.5).FontWeight(WeightMedium).TextColor(st.Ink1).SingleLine()
+				if !nc.queueOpen && len(items) > 0 {
+					ui.Text(c, items[len(items)-1].Text).FontSize(12.5).TextColor(st.Ink3).SingleLine().Grow(1)
+				} else {
+					ui.Spacer(c)
+				}
+				ui.Icon(c, chev).Size(13, 13).TextColor(st.Ink3)
+			})
+			if headBtn.Clicked() {
 				nc.queueOpen = !nc.queueOpen
 			}
-			if compactButton(c.Key("queue-clear"), "Clear all").Clicked() {
+
+			clearBtn := ui.Row(c.Key("queue-clear")).Padding(2, 10).Radius(6).Border(1, st.Hair2)
+			if clearBtn.Hovered() {
+				clearBtn.Background(st.Tint)
+			}
+			clearBtn.Children(func() {
+				ui.Text(c, "Clear all").FontSize(12).TextColor(st.Ink1).SingleLine()
+			})
+			if clearBtn.Clicked() {
 				s.cancelChatFollowUp()
 			}
+			ui.Box(c).Width(10)
 		})
-		if nc.queueOpen {
-			for idx, item := range items {
-				it := item
-				pos := idx
-				ui.Row(c.Key("qrow:"+it.ID)).FillWidth().AlignItems(ui.Center).Gap(sp.XS).Children(func() {
-					if nc.editingQueueID == it.ID && it.ID != "" {
-						val := nc.editingQueueText
-						textField(c.Key("qedit:"+it.ID), &val).Grow(1).Label("Edit queued message")
-						nc.editingQueueText = val
-						if compactPrimaryButton(c.Key("qsave:"+it.ID), "Save").Clicked() {
-							txt := strings.TrimSpace(nc.editingQueueText)
-							nc.editingQueueID = ""
-							nc.editingQueueText = ""
-							if txt != "" {
-								bridge := NewChatBridge(s)
-								s.dispatch(func() {
-									_, _ = bridge.EditQueuedItem(context.Background(), it.ID, txt)
-								})
-							}
-						}
-						if compactButton(c.Key("qcancel-edit:"+it.ID), "Cancel").Clicked() {
-							nc.editingQueueID = ""
-							nc.editingQueueText = ""
-						}
-						return
-					}
 
-					prefix := ""
-					if pos == 0 {
-						prefix = "[next] "
+		if nc.queueOpen {
+			ui.Column(c).FillWidth().Padding(0, 6, 6, 6).Gap(2).Children(func() {
+				for idx, item := range items {
+					it := item
+					pos := idx
+					qRow := ui.Row(c.Key("qrow:"+it.ID)).FillWidth().Padding(4, 6).Gap(6).AlignItems(ui.Center).Radius(8)
+					if qRow.Hovered() {
+						qRow.Background(st.Tint)
 					}
-					ui.Text(c, prefix+it.Text).FontSize(Typography().BodySmall).SingleLine().Grow(1)
-					if it.ID != "" {
-						if pos > 0 {
-							if compactButton(c.Key("qup:"+it.ID), "↑").Clicked() {
+					qRow.Children(func() {
+						if nc.editingQueueID == it.ID && it.ID != "" {
+							val := nc.editingQueueText
+							textField(c.Key("qedit:"+it.ID), &val).Grow(1).Label("Edit queued message")
+							nc.editingQueueText = val
+							if chatIconBtn(c.Key("qsave:"+it.ID), st, iconCheck, 13, "Save", false) {
+								txt := strings.TrimSpace(nc.editingQueueText)
+								nc.editingQueueID = ""
+								nc.editingQueueText = ""
+								if txt != "" {
+									bridge := NewChatBridge(s)
+									s.dispatch(func() {
+										_, _ = bridge.EditQueuedItem(context.Background(), it.ID, txt)
+									})
+								}
+							}
+							if chatIconBtn(c.Key("qcancel-edit:"+it.ID), st, iconClose, 13, "Cancel", false) {
+								nc.editingQueueID = ""
+								nc.editingQueueText = ""
+							}
+							return
+						}
+
+						if pos == 0 {
+							ui.Row(c).Padding(1, 7).Radius(9).Border(1, st.Hair2).Children(func() {
+								ui.Text(c, "next").FontSize(10.5).TextColor(st.Ink2).SingleLine()
+							})
+						}
+						ui.Text(c, it.Text).FontSize(12.5).TextColor(st.Ink1).SingleLine().Grow(1)
+						if it.ID != "" {
+							if pos > 0 {
+								if chatIconBtn(c.Key("qup:"+it.ID), st, iconArrowUp, 12, "Move up", false) {
+									bridge := NewChatBridge(s)
+									s.dispatch(func() { _, _ = bridge.ReorderQueued(context.Background(), it.ID, pos-1) })
+								}
+							}
+							if pos < len(items)-1 {
+								if chatIconBtn(c.Key("qdn:"+it.ID), st, iconArrowDown, 12, "Move down", false) {
+									bridge := NewChatBridge(s)
+									s.dispatch(func() { _, _ = bridge.ReorderQueued(context.Background(), it.ID, pos+1) })
+								}
+							}
+							if chatIconBtn(c.Key("qedit-btn:"+it.ID), st, iconEdit, 12, "Edit", false) {
+								nc.editingQueueID = it.ID
+								nc.editingQueueText = it.Text
+							}
+							if chatIconBtn(c.Key("qnow:"+it.ID), st, iconPlay, 12, "Send now", false) {
 								bridge := NewChatBridge(s)
-								s.dispatch(func() { _, _ = bridge.ReorderQueued(context.Background(), it.ID, pos-1) })
+								s.dispatch(func() { _, _ = bridge.SendQueuedNow(context.Background(), it.ID) })
+							}
+							if chatIconBtn(c.Key("qrm:"+it.ID), st, iconClose, 12, "Remove", false) {
+								bridge := NewChatBridge(s)
+								s.dispatch(func() { _, _ = bridge.CancelQueuedItem(context.Background(), it.ID) })
 							}
 						}
-						if pos < len(items)-1 {
-							if compactButton(c.Key("qdn:"+it.ID), "↓").Clicked() {
-								bridge := NewChatBridge(s)
-								s.dispatch(func() { _, _ = bridge.ReorderQueued(context.Background(), it.ID, pos+1) })
-							}
-						}
-						if compactButton(c.Key("qedit-btn:"+it.ID), "Edit").Clicked() {
-							nc.editingQueueID = it.ID
-							nc.editingQueueText = it.Text
-						}
-						if compactButton(c.Key("qnow:"+it.ID), "Send now").Clicked() {
-							bridge := NewChatBridge(s)
-							s.dispatch(func() { _, _ = bridge.SendQueuedNow(context.Background(), it.ID) })
-						}
-						if compactButton(c.Key("qrm:"+it.ID), "×").Clicked() {
-							bridge := NewChatBridge(s)
-							s.dispatch(func() { _, _ = bridge.CancelQueuedItem(context.Background(), it.ID) })
-						}
-					}
-				})
-			}
+					})
+				}
+			})
 		}
 	})
 }
@@ -621,40 +932,44 @@ func (s *Shell) openNativeSubagent(id string) {
 
 func (s *Shell) renderNativeSubagentDrawer(c *ui.Context, state ChatBridgeState) {
 	t := c.Theme()
-	tk := designTokens(t.Dark)
-	sp := Spacing()
+	st := chatStyleFor(t.Dark)
 	nc := &s.nativeChat
 
-	ui.Column(c).Width(380).FillHeight().Background(t.Surface).Border(1, tk.BorderSubtle).Children(func() {
-		ui.Row(c).FillWidth().Padding(sp.S, sp.M).AlignItems(ui.Center).Children(func() {
-			title := "Sub-agent"
-			if nc.subagentView != nil {
-				if nc.subagentView.Subagent.Description != "" {
-					title = nc.subagentView.Subagent.Description
-				} else if nc.subagentView.Subagent.Type != "" {
-					title = nc.subagentView.Subagent.Type
+	ui.Row(c).Width(420).FillHeight().Children(func() {
+		ui.Box(c).Width(1).FillHeight().Background(st.Hair)
+		ui.Column(c).Grow(1).FillHeight().Background(st.Content).Children(func() {
+			ui.Row(c).FillWidth().Padding(10, 14).AlignItems(ui.Center).Gap(8).Children(func() {
+				title := "Sub-agent"
+				if nc.subagentView != nil {
+					if nc.subagentView.Subagent.Description != "" {
+						title = nc.subagentView.Subagent.Description
+					} else if nc.subagentView.Subagent.Type != "" {
+						title = nc.subagentView.Subagent.Type
+					}
 				}
-			}
-			ui.Text(c, title).FontSize(Typography().BodySmall).FontWeight(WeightSemibold).SingleLine().Grow(1)
-			if compactButton(c.Key("sub-drawer-close"), "×").Clicked() {
-				nc.subagentOpen = false
+				ui.Icon(c, iconAgent).Size(14, 14).TextColor(st.Ink3)
+				ui.Text(c, title).FontSize(13).FontWeight(WeightMedium).TextColor(st.Ink1).SingleLine().Grow(1)
+				if chatIconBtn(c.Key("sub-drawer-close"), st, iconClose, 14, "Close", false) {
+					nc.subagentOpen = false
+				}
+			})
+			ui.Box(c).FillWidth().Height(1).Background(st.Hair)
+			switch {
+			case nc.subagentLoading:
+				loadingState(c, "Loading sub-agent…")
+			case nc.subagentErr != "":
+				ui.Column(c).Padding(16).Children(func() {
+					ui.Text(c, nc.subagentErr).FontSize(13).TextColor(st.Danger)
+				})
+			case nc.subagentView != nil:
+				ui.Scroll(c).Grow(1).Children(func() {
+					ui.Column(c).FillWidth().Padding(16, 16).Children(func() {
+						for i, turn := range nc.subagentView.Turns {
+							s.renderNativeChatTurn(c, state, "sub:"+nc.subagentView.Subagent.ID, turn, i, nil)
+						}
+					})
+				})
 			}
 		})
-		switch {
-		case nc.subagentLoading:
-			loadingState(c, "Loading sub-agent…")
-		case nc.subagentErr != "":
-			ui.Column(c).Padding(sp.M).Children(func() {
-				ui.Text(c, nc.subagentErr).FontSize(Typography().BodySmall).TextColor(tk.Danger)
-			})
-		case nc.subagentView != nil:
-			ui.Scroll(c).Grow(1).Children(func() {
-				ui.Column(c).FillWidth().Padding(sp.S, sp.M).Gap(sp.S).Children(func() {
-					for i, turn := range nc.subagentView.Turns {
-						s.renderNativeChatTurn(c, state, "sub:"+nc.subagentView.Subagent.ID, turn, i, nil)
-					}
-				})
-			})
-		}
 	})
 }
