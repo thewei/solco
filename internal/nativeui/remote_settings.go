@@ -21,7 +21,6 @@ import (
 	"github.com/thewei/solco/internal/notifyhook"
 	"github.com/thewei/solco/internal/remotehost"
 	"github.com/thewei/solco/internal/settings"
-	"github.com/thewei/solco/internal/vaultlink"
 )
 
 /**
@@ -123,7 +122,6 @@ func (s *Shell) remoteServer() *remotehost.Server {
 		Automations:      s.hostAutomations,
 		Feedback:         feedbackSource,
 		FeedbackWebURL:   func() string { return feedback.WebBaseURL(feedback.Dir(userDataDir)) },
-		Vault:            vaultlink.New(""),
 		Channels:         func() ([]notifyhook.Target, time.Duration) { return notifyhook.Load(userDataDir) },
 		AutomationsAdmin: s.hostAutomationsAdmin(),
 		PersonalAgent:    s.hostPersonalAgent,

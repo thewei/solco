@@ -26,7 +26,6 @@ import (
 	"github.com/thewei/solco/internal/personalagent"
 	"github.com/thewei/solco/internal/remotehost"
 	"github.com/thewei/solco/internal/settings"
-	"github.com/thewei/solco/internal/vaultlink"
 )
 
 // RemoteDir is the Host's own directory under the app's user-data directory (certificate, devices, relay secret,
@@ -51,7 +50,6 @@ func NewServer(userDataDir, version string) func() (Host, error) {
 			PersonalAgent:  newPluginSeam(),
 			Feedback:       feedback.NewClient(feedback.Dir(userDataDir)),
 			FeedbackWebURL: func() string { return feedback.WebBaseURL(feedback.Dir(userDataDir)) },
-			Vault:          vaultlink.New(""),
 			Channels:       func() ([]notifyhook.Target, time.Duration) { return notifyhook.Load(userDataDir) },
 			HostName:       host,
 			Version:        version,

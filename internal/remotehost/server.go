@@ -115,9 +115,6 @@ type Options struct {
 	// FeedbackWebURL returns the Feedback web entry's public address (feedback.WebBaseURL), "" = none. It is read per
 	// use, so editing web.json needs no restart; nil = none.
 	FeedbackWebURL func() string
-	// Vault is the Solco Vault app's phone bridge (GET /vault, /vault/items, POST /vault/approvals/{id}/answer,
-	// /vault/reveal): nil = no such view and bootstrap does not advertise vault. The app is the state's only owner.
-	Vault VaultSource
 	// Channels returns the user's webhook channels and the phone's grace period (channels.go); nil = the Host
 	// never calls out.
 	Channels ChannelSource
@@ -175,8 +172,6 @@ type Server struct {
 	pushCancel     context.CancelFunc
 	feedbackCancel context.CancelFunc // the Feedback broker follower (feedback_watch.go)
 	feedbackDone   chan struct{}
-	vaultCancel    context.CancelFunc // the Vault bridge poller (vault.go)
-	vaultDone      chan struct{}
 	channels       channelState // webhook channels' grace gate (channels.go)
 	pushDone       chan struct{}
 
@@ -421,7 +416,6 @@ func (s *Server) serveListeners(bound []boundListener, cfg Config) error {
 	s.startRelay()         // tunnels through its own loopback bridge; needs a running Host
 	s.startPush()          // optional OS push while the Mac Host process is serving
 	s.startFeedbackWatch() // Feedback asks become one content-free events frame
-	s.startVaultWatch()    // Vault approvals become one names-only events frame
 	return nil
 }
 
@@ -509,7 +503,6 @@ func (s *Server) relaySecret() (string, error) {
 func (s *Server) Close() {
 	s.stopPush()
 	s.stopFeedbackWatch()
-	s.stopVaultWatch()
 	s.stopChannels()
 	s.stopRelay()
 	s.stopOverlay()
@@ -638,11 +631,6 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST "+apiPrefix+"/devices/{id}/connect", s.auth(s.handleDeviceConnect))
 	mux.Handle("GET "+apiPrefix+"/quota", s.auth(s.handleQuota))
 	mux.Handle("GET "+apiPrefix+"/automations", s.auth(s.handleAutomations))
-	mux.Handle("GET "+apiPrefix+"/vault", s.auth(s.handleVault))
-	mux.Handle("GET "+apiPrefix+"/vault/items", s.auth(s.handleVaultItems))
-	mux.Handle("POST "+apiPrefix+"/vault/approvals/{id}/answer", s.auth(s.handleVaultAnswer))
-	mux.Handle("POST "+apiPrefix+"/vault/reveal", s.auth(s.handleVaultReveal))
-	mux.Handle("POST "+apiPrefix+"/vault/launch", s.auth(s.handleVaultLaunch))
 	mux.Handle("GET "+apiPrefix+"/feedback", s.auth(s.handleFeedback))
 	mux.Handle("POST "+apiPrefix+"/feedback/asks/{id}/answer", s.auth(s.handleFeedbackAnswer))
 	mux.Handle("POST "+apiPrefix+"/feedback/asks/{id}/end", s.auth(s.handleFeedbackEnd))
@@ -916,12 +904,6 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request, _ Devic
 		if s.feedbackManageable() {
 			capabilities["feedbackManage"] = true
 			capabilities["feedbackContext"] = true
-		}
-	}
-	if s.vaultOffered() {
-		capabilities["vault"] = true
-		if _, ok := s.opts.Vault.(VaultLauncher); ok {
-			capabilities["vaultLaunch"] = true
 		}
 	}
 	if s.opts.Automations != nil {

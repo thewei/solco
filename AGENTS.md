@@ -174,6 +174,7 @@ The user-approved decisions behind the rules above are kept word for word in `do
 - 2026-12-01 · Chat view: separate Thinking folds from tool calls (amends Chat view: the A+B direction)
 - 2026-12-01 · Antigravity quota reads through the agy CLI (amends Quota page)
 - 2026-12-02 · Tabs and Pane cards: edge drops work, a Tab dropped on a Tab merges
+- 2026-12-03 · Vault leaves Solco: no phone page, no Host v3 route (retires Solco Vault on the phone)
 
 ## Git safety
 
