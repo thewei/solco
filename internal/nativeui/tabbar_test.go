@@ -273,8 +273,8 @@ func TestTabChipHoverCardShowsItsFacts(t *testing.T) {
 	}
 }
 
-// Dragging right over a neighbour and letting go past its middle lands after
-// it: the gap that opens before a chip slides it away from the pointer, and
+// Dragging right over a neighbour and letting go in its trailing quarter (the
+// middle half folds the Tab in instead) lands after it: the gap that opens before a chip slides it away from the pointer, and
 // the side is judged against where the chip rests, so the reach does not grow.
 func TestTabChipDragRightLandsAfterTheNeighbour(t *testing.T) {
 	s := tabBarShell(4, "t2")
@@ -286,14 +286,28 @@ func TestTabChipDragRightLandsAfterTheNeighbour(t *testing.T) {
 	s.onReorder = func(from, to treeNodeDrag, before bool) {
 		got = append(got, fmt.Sprintf("%s>%s:%v", from.ID, to.ID, before))
 	}
-	from, _ := tester.Find("Tab number 1")
-	to, _ := tester.Find("Tab number 2")
-	y := from.Y + from.H/2
-	startX, endX := from.X+from.W/2, to.X+to.W*0.75
+	dragChip(t, s, tester, "t1", "t2", 0.9)
+	if len(got) != 1 || got[0] != "t1>t2:false" {
+		t.Fatalf("a drop past chip 2's middle must land after it: %v", got)
+	}
+}
+
+// dragChip drags chip from onto the horizontal fraction frac of chip to (0 =
+// its left edge, 1 = its right edge) and releases there.
+func dragChip(t *testing.T, s *Shell, tester *ui.Tester, from, to string, frac float32) {
+	t.Helper()
+	tester.Frame()
+	src, ok := s.tabRects[from]
+	dst, ok2 := s.tabRects[to]
+	if !ok || !ok2 {
+		t.Fatalf("chips not laid out: %v", s.tabRects)
+	}
+	y := src.Y + src.H/2
+	startX, endX := src.X+src.W/2, dst.X+dst.W*frac
 	tester.Press(startX, y)
 	tester.Move(startX+6, y)
-	for i := 1; i <= 12; i++ {
-		tester.Move(startX+6+(endX-startX-6)*float32(i)/12, y)
+	for i := 1; i <= 10; i++ {
+		tester.Move(startX+6+(endX-startX-6)*float32(i)/10, y)
 		tester.Advance(16 * time.Millisecond)
 	}
 	for i := 0; i < 6; i++ {
@@ -301,7 +315,40 @@ func TestTabChipDragRightLandsAfterTheNeighbour(t *testing.T) {
 	}
 	tester.Release(endX, y)
 	tester.Advance(16 * time.Millisecond)
-	if len(got) != 1 || got[0] != "t1>t2:false" {
-		t.Fatalf("a drop past chip 2's middle must land after it: %v", got)
+}
+
+// The middle of a chip folds the dragged Tab into it; its outer quarters still
+// reorder (the insertion gap), so one drag gesture offers both.
+func TestTabChipDragOntoTheMiddleMerges(t *testing.T) {
+	s := tabBarShell(4, "t2")
+	tester := ui.NewTester(s.View, 1400, 921)
+	for i := 0; i < 5; i++ {
+		tester.Advance(50 * time.Millisecond)
+	}
+	var merged, reordered []string
+	s.onMerge = func(from, to treeNodeDrag) { merged = append(merged, from.ID+">"+to.ID) }
+	s.onReorder = func(from, to treeNodeDrag, before bool) {
+		reordered = append(reordered, fmt.Sprintf("%s>%s:%v", from.ID, to.ID, before))
+	}
+	dragChip(t, s, tester, "t1", "t3", 0.5)
+	if len(merged) != 1 || merged[0] != "t1>t3" || len(reordered) != 0 {
+		t.Fatalf("a drop on the middle must merge once and not reorder: merged=%v reordered=%v", merged, reordered)
+	}
+}
+
+func TestTabChipDragOntoTheEdgeStillReorders(t *testing.T) {
+	s := tabBarShell(4, "t2")
+	tester := ui.NewTester(s.View, 1400, 921)
+	for i := 0; i < 5; i++ {
+		tester.Advance(50 * time.Millisecond)
+	}
+	var merged, reordered []string
+	s.onMerge = func(from, to treeNodeDrag) { merged = append(merged, from.ID+">"+to.ID) }
+	s.onReorder = func(from, to treeNodeDrag, before bool) {
+		reordered = append(reordered, fmt.Sprintf("%s>%s:%v", from.ID, to.ID, before))
+	}
+	dragChip(t, s, tester, "t3", "t2", 0.92)
+	if len(merged) != 0 || len(reordered) != 1 || reordered[0] != "t3>t2:false" {
+		t.Fatalf("a drop on the right edge must reorder after: merged=%v reordered=%v", merged, reordered)
 	}
 }

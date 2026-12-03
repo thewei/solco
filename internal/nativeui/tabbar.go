@@ -10,7 +10,7 @@ import (
 
 /**
  * [INPUT]: 依赖 mygo/ui 的 ScrollHorizontal/ScrollState（滚动与跟随选中）、Herdr 投影的 Tab/Pane、project_tree 的 tabRowMark/liveAgentStatus/tabMenuItems、service_index 的 sidebarActivity 汇总、status_indicator 的状态槽位、gorex_style 的 chip 面
- * [OUTPUT]: 对外提供 Shell.tabsInTitleBar（设置开关的读法）、Shell.titlebarTabs（当前 Workspace 的 Tab 清单模型，纯数据）、Shell.tabBarRow（标题栏浏览器式 Tab 条：每个 Tab 一枚 chip——品牌图/标题/状态槽位/悬停关闭，拥挤时等宽收缩到仅图标+状态、悬停信息卡、All Tabs ▾ 菜单、chip 拖拽排序走 reorderTree→tab.move，过了地板才滚动+‹ ›，末尾 + 新建）
+ * [OUTPUT]: 对外提供 Shell.tabsInTitleBar（设置开关的读法）、Shell.titlebarTabs（当前 Workspace 的 Tab 清单模型，纯数据）、Shell.tabBarRow（标题栏浏览器式 Tab 条：每个 Tab 一枚 chip——品牌图/标题/状态槽位/悬停关闭，拥挤时等宽收缩到仅图标+状态、悬停信息卡、All Tabs ▾ 菜单、chip 拖拽：两端各 25% 排序走 reorderTree→tab.move、中段 50% 并入该 Tab 走 mergeTabs，过了地板才滚动+‹ ›，末尾 + 新建）
  * [POS]: 设置「Show Tabs in Sidebar」关闭时占据面包屑位置的 Tab 条（2026-10-30 用户拍板，design: designs/agent-surfaces，Flat 样式——与面包屑 ghost chip 同族）；Tab 仍是 Herdr 的 Tab：点击走 selectTab、关闭走同一个 close-tab 确认、新建走 newProjectTab，没有第二套 Tab 状态；此时侧栏 Workspace 树只列 Workspace
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -290,11 +290,13 @@ func (s *Shell) tabChip(c *ui.Context, k *gorexColors, tab titlebarTab, reveal b
 	// and the gap holds the insertion bar. The side is read from the chip's
 	// own box, which the gap moves, so the gap cannot flip the side it opened on.
 	var dragged treeNodeDrag
-	var paneMergeOver bool
+	var mergeOver bool // a dragged Pane or Tab would fold into this chip
 	gapBefore, gapAfter := float32(0), float32(0)
-	// A drop frame no longer reports the drag as over: the side of the last
+	self := treeNodeDrag{s.activeInstance, "tab", s.selectedProjectID, tab.ID}
+	// A drop frame no longer reports the drag as over: the zone of the last
 	// hovering frame is the answer.
 	insertBefore := s.tabDrop.id == tab.ID && s.tabDrop.before
+	tabMerge := s.tabDrop.id == tab.ID && s.tabDrop.merge
 	if drag != nil {
 		if value, over := ui.DragOver[treeNodeDrag](slot); over && drag.Accept(value) {
 			switch value.Kind {
@@ -304,15 +306,21 @@ func (s *Shell) tabChip(c *ui.Context, k *gorexColors, tab titlebarTab, reveal b
 				// gap pushed it: a gap before the chip slides the chip away from
 				// the pointer, and judging by the moved chip would make a drag
 				// to the right need an ever longer reach to land after it.
-				insertBefore = s.tabSideAt(slot, tab.ID)
-				s.tabDrop = tabDropSide{tab.ID, insertBefore}
-				if insertBefore {
+				// The middle of the chip folds the dragged Tab's Panes into it;
+				// the outer quarters reorder.
+				zone := s.tabZoneAt(slot, tab.ID, s.canMergeTabs(value, self))
+				insertBefore, tabMerge = zone == tabZoneBefore, zone == tabZoneMerge
+				s.tabDrop = tabDropSide{id: tab.ID, before: insertBefore, merge: tabMerge}
+				switch zone {
+				case tabZoneMerge:
+					mergeOver = true
+				case tabZoneBefore:
 					gapBefore = tabChipGap
-				} else {
+				default:
 					gapAfter = tabChipGap
 				}
 			case "pane":
-				paneMergeOver = true
+				mergeOver = true
 				s.armTabSpringLoad(tab.ID)
 			}
 		} else {
@@ -360,7 +368,7 @@ func (s *Shell) tabChip(c *ui.Context, k *gorexColors, tab titlebarTab, reveal b
 		if reveal {
 			b.ScrollIntoView()
 		}
-		if paneMergeOver {
+		if mergeOver {
 			b.Border(1.5, t.Accent).Background(t.Accent.Alpha(0.14))
 		}
 		if drag != nil {
@@ -373,10 +381,15 @@ func (s *Shell) tabChip(c *ui.Context, k *gorexColors, tab titlebarTab, reveal b
 				case "tab":
 					if s.tabDrop.id != tab.ID {
 						// Released with no hovering frame on this chip (a jump
-						// straight onto it): read the side from the release point.
-						insertBefore = s.tabSideAt(slot, tab.ID)
+						// straight onto it): read the zone from the release point.
+						zone := s.tabZoneAt(slot, tab.ID, s.canMergeTabs(value, self))
+						insertBefore, tabMerge = zone == tabZoneBefore, zone == tabZoneMerge
 					}
-					drag.Drop(value, insertBefore)
+					if tabMerge {
+						s.mergeTabs(value, self)
+					} else {
+						drag.Drop(value, insertBefore)
+					}
 					s.tabDrop = tabDropSide{}
 				case "pane":
 					s.clearTabSpringLoad()
@@ -431,14 +444,42 @@ func (s *Shell) tabChip(c *ui.Context, k *gorexColors, tab titlebarTab, reveal b
 	})
 }
 
-// tabSideAt says whether the pointer is over the leading half of the chip as it
-// rests (the open gap that pushed it is taken back out).
-func (s *Shell) tabSideAt(slot ui.Element, id string) bool {
+// tabZone is where a dragged Tab lands on a chip: ahead of it, folded into it,
+// or after it.
+type tabZone int
+
+const (
+	tabZoneBefore tabZone = iota
+	tabZoneMerge
+	tabZoneAfter
+)
+
+// tabMergeEdge is the share of a chip's width at each end that still means
+// "reorder"; the middle (1 - 2*edge) means "merge into this Tab".
+const tabMergeEdge float32 = 0.25
+
+// tabZoneAt reads the pointer against the chip as it rests (the open gap that
+// pushed it is taken back out). Without merge rights (another Workspace, a
+// zoomed Tab) the chip is just two halves, as before.
+func (s *Shell) tabZoneAt(slot ui.Element, id string, canMerge bool) tabZone {
 	x, _, _ := slot.PointerPosition()
+	rel := float32(0.5)
 	if chip, ok := s.tabRects[id]; ok && chip.W > 0 {
-		return slot.Bounds().X+x < chip.X-s.tabGapBefore[id]+chip.W/2
+		rel = (slot.Bounds().X + x - (chip.X - s.tabGapBefore[id])) / chip.W
+	} else if w := slot.Bounds().W; w > 0 {
+		rel = x / w
 	}
-	return x < slot.Bounds().W/2
+	switch {
+	case canMerge && rel < tabMergeEdge:
+		return tabZoneBefore
+	case canMerge && rel > 1-tabMergeEdge:
+		return tabZoneAfter
+	case canMerge:
+		return tabZoneMerge
+	case rel < 0.5:
+		return tabZoneBefore
+	}
+	return tabZoneAfter
 }
 
 // tabSpringLoadDelay matches macOS Spring-loaded Folders: hovering a dragged
@@ -529,10 +570,11 @@ func (s *Shell) newTabDropZone(c *ui.Context, k *gorexColors, project herdr.Proj
 	})
 }
 
-// tabDropSide remembers which half of a chip the dragged Tab hovers.
+// tabDropSide remembers which zone of a chip the dragged Tab hovers.
 type tabDropSide struct {
 	id     string
 	before bool
+	merge  bool // the middle of the chip: a dropped Tab folds into it
 }
 
 // tabChipGap is the room a dragged chip's drop opens beside its target.

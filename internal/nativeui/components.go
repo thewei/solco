@@ -333,6 +333,23 @@ func (spec treeRowSpec) serviceSlot() bool {
 	return spec.Activity.On && spec.Activity.Service
 }
 
+// treeRowZone reads a pointer height against a tree row: halves (before /
+// after) normally; with merge rights the outer quarters reorder and the middle
+// half is the row itself.
+func treeRowZone(y, height float32, canMerge bool) tabZone {
+	switch {
+	case canMerge && y < height*tabMergeEdge:
+		return tabZoneBefore
+	case canMerge && y > height*(1-tabMergeEdge):
+		return tabZoneAfter
+	case canMerge:
+		return tabZoneMerge
+	case y < height/2:
+		return tabZoneBefore
+	}
+	return tabZoneAfter
+}
+
 // treeRow draws a compact Finder/Xcode-style hierarchy row with connector
 // guides. Children are pointer-pass-through so clicks/context menus belong to
 // the whole row rather than only its empty padding.
@@ -365,12 +382,21 @@ func treeRow(c *ui.Context, spec treeRowSpec) ui.Element {
 			_, y, _ := container.PointerPosition()
 			if over && drag.Accept(value) {
 				row.Background(t.Accent.Alpha(0.13))
-				if value.Kind == drag.Value.Kind && y < height/2 {
+				switch zone := treeRowZone(y, height, drag.canMerge(value)); {
+				case zone == tabZoneMerge:
+					// The middle of a Tab row folds the dragged Tab into it: the
+					// whole row is the target, no insertion bar.
+					row.Background(t.Accent.Alpha(0.22)).Border(1.5, t.Accent)
+				case zone == tabZoneBefore && value.Kind == drag.Value.Kind:
 					before.Height(7).Background(t.Accent.Alpha(0.65))
 				}
 			}
 			if value, dropped := ui.Drop[treeNodeDrag](container); dropped && drag.Accept(value) {
-				drag.Drop(value, y < height/2)
+				if zone := treeRowZone(y, height, drag.canMerge(value)); zone == tabZoneMerge {
+					drag.Merge(value)
+				} else {
+					drag.Drop(value, zone == tabZoneBefore)
+				}
 			}
 		}
 		row.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -513,7 +539,7 @@ func treeRow(c *ui.Context, spec treeRowSpec) ui.Element {
 			value, over := ui.DragOver[treeNodeDrag](container)
 			_, y, _ := container.PointerPosition()
 			afterHeight := float32(0)
-			if over && drag.Accept(value) && y >= height/2 {
+			if over && drag.Accept(value) && treeRowZone(y, height, drag.canMerge(value)) == tabZoneAfter {
 				afterHeight = 7
 			}
 			ui.Box(c).Height(afterHeight).PassThrough().

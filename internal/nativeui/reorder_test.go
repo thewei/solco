@@ -1,8 +1,11 @@
 package nativeui
 
 import (
+	"errors"
+	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -308,5 +311,195 @@ func TestTreeRowNativeDragPreviewAndDrop(t *testing.T) {
 	tt.Release(to.X+20, to.Y+4)
 	if !slices.Equal(moves, []string{"Alpha->Gamma"}) || !preview {
 		t.Fatalf("drag result = %v before=%v", moves, preview)
+	}
+}
+
+// moveRecorder stands in for the Herdr manager: it applies pane.move the way
+// Herdr does (a move onto the Pane's own Tab changes nothing, a new Tab is
+// created and the emptied one closes) and records every call.
+type moveRecorder struct {
+	panes map[string]string // pane id -> tab id
+	calls []string
+	fail  string // a call prefix that errors
+	tabs  int
+}
+
+func (m *moveRecorder) projection() herdr.Projection {
+	var p herdr.Projection
+	for id, tab := range m.panes {
+		p.Panes = append(p.Panes, herdr.Pane{ID: id, TerminalID: "term-" + id, TabID: tab})
+	}
+	return p
+}
+
+func (m *moveRecorder) MovePane(_, id string, dest herdr.PaneMoveDestination, focus bool) (herdr.Projection, error) {
+	call := fmt.Sprintf("move %s %s %s %s>%s focus=%v", id, dest.Type, dest.TabID, dest.Split, dest.TargetPaneID, focus)
+	m.calls = append(m.calls, call)
+	if m.fail != "" && strings.HasPrefix(call, m.fail) {
+		return herdr.Projection{}, errors.New("refused")
+	}
+	switch dest.Type {
+	case "new_tab":
+		m.tabs++
+		m.panes[id] = fmt.Sprintf("tmp%d", m.tabs)
+	case "tab":
+		if m.panes[id] == dest.TabID {
+			return m.projection(), nil // Herdr: changed=false
+		}
+		m.panes[id] = dest.TabID
+	}
+	return m.projection(), nil
+}
+
+func (m *moveRecorder) SwapPanes(_, a, b string) (herdr.Projection, error) {
+	m.calls = append(m.calls, "swap "+a+" "+b)
+	m.panes[a], m.panes[b] = m.panes[b], m.panes[a]
+	return m.projection(), nil
+}
+
+// A same-Tab edge drop must leave through a throwaway Tab and come back beside
+// the target: pane.move onto the Pane's own Tab is a silent no-op.
+func TestSplitPaneInsideItsOwnTabGoesOutAndBack(t *testing.T) {
+	m := &moveRecorder{panes: map[string]string{"p1": "t1", "p2": "t1"}}
+	moved := herdr.Pane{ID: "p1", TerminalID: "term-p1", TabID: "t1"}
+	dest := herdr.PaneMoveDestination{Type: "tab", TabID: "t1", Split: "down", TargetPaneID: "p2"}
+	if _, err := runSplitPane(m, "default", moved, true, "w1", dest, false); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"move p1 new_tab  >",
+		"move p1 tab t1 down>p2 focus=true",
+	}
+	if len(m.calls) != 2 || !strings.HasPrefix(m.calls[0], want[0]) || m.calls[1] != want[1] {
+		t.Fatalf("calls = %q, want out then back: %q", m.calls, want)
+	}
+	if m.panes["p1"] != "t1" {
+		t.Fatalf("the Pane did not come back to t1: %v", m.panes)
+	}
+}
+
+func TestSplitPaneLeftTopTradesPlacesAfterwards(t *testing.T) {
+	m := &moveRecorder{panes: map[string]string{"p1": "t1", "p2": "t1"}}
+	moved := herdr.Pane{ID: "p1", TerminalID: "term-p1", TabID: "t1"}
+	dest := herdr.PaneMoveDestination{Type: "tab", TabID: "t1", Split: "right", TargetPaneID: "p2"}
+	if _, err := runSplitPane(m, "default", moved, true, "w1", dest, true); err != nil {
+		t.Fatal(err)
+	}
+	if last := m.calls[len(m.calls)-1]; last != "swap p1 p2" {
+		t.Fatalf("a Left/Top drop swaps after the split: %q", m.calls)
+	}
+}
+
+func TestSplitPaneFromAnotherTabIsOneMove(t *testing.T) {
+	m := &moveRecorder{panes: map[string]string{"p1": "t2", "p2": "t1"}}
+	moved := herdr.Pane{ID: "p1", TerminalID: "term-p1", TabID: "t2"}
+	dest := herdr.PaneMoveDestination{Type: "tab", TabID: "t1", Split: "right", TargetPaneID: "p2"}
+	if _, err := runSplitPane(m, "default", moved, false, "w1", dest, false); err != nil {
+		t.Fatal(err)
+	}
+	if len(m.calls) != 1 || m.panes["p1"] != "t1" {
+		t.Fatalf("a cross-Tab drop is one pane.move: %q %v", m.calls, m.panes)
+	}
+}
+
+func TestSplitPaneFailedReturnPutsThePaneBack(t *testing.T) {
+	m := &moveRecorder{panes: map[string]string{"p1": "t1", "p2": "t1"}, fail: "move p1 tab t1 down"}
+	moved := herdr.Pane{ID: "p1", TerminalID: "term-p1", TabID: "t1"}
+	dest := herdr.PaneMoveDestination{Type: "tab", TabID: "t1", Split: "down", TargetPaneID: "p2"}
+	if _, err := runSplitPane(m, "default", moved, true, "w1", dest, false); err == nil {
+		t.Fatal("the failure must surface")
+	}
+	if m.panes["p1"] != "t1" {
+		t.Fatalf("the Pane is stranded in %q after a failed return: %q", m.panes["p1"], m.calls)
+	}
+}
+
+func mergeProjection() herdr.Projection {
+	return herdr.Projection{
+		Projects: []herdr.Project{{ID: "w1"}, {ID: "w2"}},
+		Tabs: []herdr.Tab{
+			{ID: "t1", ProjectID: "w1"}, {ID: "t2", ProjectID: "w1"}, {ID: "t3", ProjectID: "w2"},
+		},
+		Panes: []herdr.Pane{
+			{ID: "a", TerminalID: "ta", TabID: "t1"},
+			{ID: "c", TerminalID: "tc", TabID: "t2"}, {ID: "b", TerminalID: "tb", TabID: "t2"},
+			{ID: "z", TerminalID: "tz", TabID: "t3"},
+		},
+		Layouts: []herdr.Layout{{TabID: "t2", Panes: []herdr.LayoutPane{
+			{PaneID: "b", Rect: herdr.LayoutRect{X: 0}}, {PaneID: "c", Rect: herdr.LayoutRect{X: 60}},
+		}}},
+	}
+}
+
+// Tab onto Tab: every Pane of the dragged Tab moves into the target, in the
+// source's spatial order, the first beside the target's last Pane and the
+// rest stacked under the Pane before them.
+func TestPlanTabMergeFollowsTheSourceLayout(t *testing.T) {
+	steps := planTabMerge(mergeProjection(), "t2", "t1")
+	if len(steps) != 2 {
+		t.Fatalf("steps = %+v", steps)
+	}
+	if steps[0].Pane.ID != "b" || steps[0].Dest.Split != "right" || steps[0].Dest.TargetPaneID != "a" || steps[0].Dest.TabID != "t1" {
+		t.Fatalf("first step = %+v", steps[0])
+	}
+	if steps[1].Pane.ID != "c" || steps[1].Dest.Split != "down" || steps[1].Dest.TargetPaneID != "" {
+		t.Fatalf("second step = %+v", steps[1])
+	}
+	if planTabMerge(mergeProjection(), "nope", "t1") != nil {
+		t.Fatal("an unknown source plans nothing")
+	}
+}
+
+func TestRunTabMergeAnchorsEachPaneOnThePreviousOne(t *testing.T) {
+	m := &moveRecorder{panes: map[string]string{"a": "t1", "b": "t2", "c": "t2"}}
+	steps := planTabMerge(mergeProjection(), "t2", "t1")
+	if _, err := runTabMerge(m, "default", steps); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"move b tab t1 right>a focus=false", "move c tab t1 down>b focus=true"}
+	if !slices.Equal(m.calls, want) {
+		t.Fatalf("calls = %q, want %q", m.calls, want)
+	}
+	if m.panes["b"] != "t1" || m.panes["c"] != "t1" {
+		t.Fatalf("panes = %v", m.panes)
+	}
+}
+
+func TestCanMergeTabsStaysInsideOneWorkspace(t *testing.T) {
+	s := NewShell()
+	s.loading = false
+	s.activeInstance = "i"
+	s.projection = mergeProjection()
+	tab := func(project, id string) treeNodeDrag { return treeNodeDrag{"i", "tab", project, id} }
+	if !s.canMergeTabs(tab("w1", "t2"), tab("w1", "t1")) {
+		t.Fatal("two Tabs of one Workspace merge")
+	}
+	if s.canMergeTabs(tab("w1", "t2"), tab("w1", "t2")) {
+		t.Fatal("a Tab does not merge into itself")
+	}
+	if s.canMergeTabs(tab("w1", "t2"), tab("w2", "t3")) {
+		t.Fatal("no merge across Workspaces")
+	}
+	if s.canMergeTabs(treeNodeDrag{"i", "pane", "t2", "b"}, tab("w1", "t1")) {
+		t.Fatal("only a Tab merges as a Tab")
+	}
+	s.projection.Layouts = append(s.projection.Layouts, herdr.Layout{TabID: "t1", Zoomed: true})
+	if s.canMergeTabs(tab("w1", "t2"), tab("w1", "t1")) {
+		t.Fatal("a zoomed Tab refuses structural edits")
+	}
+}
+
+func TestTreeRowZoneGivesTheMiddleToMerge(t *testing.T) {
+	for _, tc := range []struct {
+		y        float32
+		canMerge bool
+		want     tabZone
+	}{
+		{2, true, tabZoneBefore}, {14, true, tabZoneMerge}, {26, true, tabZoneAfter},
+		{13, false, tabZoneBefore}, {15, false, tabZoneAfter},
+	} {
+		if got := treeRowZone(tc.y, 28, tc.canMerge); got != tc.want {
+			t.Errorf("treeRowZone(%v, merge=%v) = %v, want %v", tc.y, tc.canMerge, got, tc.want)
+		}
 	}
 }
