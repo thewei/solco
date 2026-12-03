@@ -392,6 +392,42 @@ func (s *Shell) settingsTerminal(c *ui.Context) {
 					})
 				}
 			}),
+			row("Copy on select", "Automatically copy selected terminal text to the clipboard.", func() {
+				if copyOnSel, changed := settingSwitch(c, "Copy on select", s.settings.Terminal.CopyOnSelect); changed {
+					s.applySettings(func(v *settings.Settings) error {
+						v.Terminal.CopyOnSelect = copyOnSel
+						return nil
+					})
+				}
+			}),
+			row("Cursor style", "", func() {
+				cur := 0
+				switch s.settings.Terminal.EffectiveCursorStyle() {
+				case "bar":
+					cur = 1
+				case "underline":
+					cur = 2
+				}
+				if segmentedControl(c, &cur, "Block", "Bar", "Underline").Label("Cursor style").Changed() {
+					vals := []string{"block", "bar", "underline"}
+					if cur >= 0 && cur < len(vals) {
+						chosen := vals[cur]
+						s.applySettings(func(v *settings.Settings) error {
+							v.Terminal.CursorStyle = chosen
+							return nil
+						})
+					}
+				}
+			}),
+			row("Blinking cursor", "", func() {
+				if blink, changed := settingSwitch(c, "Blinking cursor", s.settings.Terminal.EffectiveCursorBlink()); changed {
+					s.applySettings(func(v *settings.Settings) error {
+						b := blink
+						v.Terminal.CursorBlink = &b
+						return nil
+					})
+				}
+			}),
 		)
 	}
 	ui.Text(c, "Changes apply to terminals opened afterwards.").

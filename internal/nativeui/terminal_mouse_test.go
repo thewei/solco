@@ -457,7 +457,7 @@ func TestLocalDragSelectForInteractiveAgentOnly(t *testing.T) {
 				Scroll: &herdr.PaneScroll{MaxOffsetFromBottom: 0},
 			},
 		}
-		if got := localDragSelectFor(geom); !got {
+		if got := localDragSelectFor(geom, false); !got {
 			t.Fatalf("cli %q with scrollMax=0 must keep LocalDragSelect=true", cli)
 		}
 	}
@@ -470,7 +470,7 @@ func TestLocalDragSelectForInteractiveAgentOnly(t *testing.T) {
 				Scroll: &herdr.PaneScroll{MaxOffsetFromBottom: 0},
 			},
 		}
-		if got := localDragSelectFor(geom); got {
+		if got := localDragSelectFor(geom, false); got {
 			t.Fatalf("interactive tui %q with scrollMax=0 must yield LocalDragSelect=false", tui)
 		}
 	}

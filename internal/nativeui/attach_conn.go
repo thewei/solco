@@ -3,9 +3,11 @@ package nativeui
 import (
 	"bytes"
 	"errors"
+	"io"
 	"log/slog"
 	"os"
 	"os/exec"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -97,7 +99,7 @@ func newAttachConn(command []string, instance, paneID, terminalID string) (*atta
 	if err != nil {
 		return nil, err
 	}
-	env := append(os.Environ(), "TERM=xterm-256color", "COLORTERM=truecolor")
+	env := attachEnv(os.Environ())
 	proc, err := startPtyProcess(master, slavePath, path, append([]string{command[0]}, command[1:]...), env, 80, 24)
 	if err != nil {
 		master.Close()
@@ -128,11 +130,15 @@ func (c *attachConn) Read(p []byte) (int, error) {
 // Write forwards typed bytes to the daemon untouched and hands complete
 // SGR mouse sequences to onMouse instead (routeAttachMouse). Without a
 // router wired, sequences fall through — the daemon drops them, exactly
-// the pre-F144 behavior.
+// the pre-F144 behavior. Large payloads (such as multiline pastes) are
+// normalized for CRLF inside bracketed paste and written in UTF-8-aligned
+// chunks so double-PTY forwarding never overflows the macOS kernel tty
+// buffer or splits multibyte runes.
 func (c *attachConn) Write(p []byte) (int, error) {
 	plain, mouse := c.splitter.split(p)
 	if len(plain) > 0 {
-		if _, err := c.master.Write(plain); err != nil {
+		payload := normalizeAttachPaste(plain)
+		if err := writeAttachChunked(c.master, payload, attachWriteChunkDelay); err != nil {
 			return 0, err
 		}
 	}
@@ -146,6 +152,97 @@ func (c *attachConn) Write(p []byte) (int, error) {
 		}
 	}
 	return len(p), nil
+}
+
+const (
+	// attachWriteChunkSize keeps each write below the macOS PTY kernel
+	// input buffer ceiling so large multiline pastes never drop or reorder
+	// bytes across the attachConn -> herdr/hc -> daemon PTY chain.
+	attachWriteChunkSize  = 512
+	attachWriteChunkDelay = 2 * time.Millisecond
+)
+
+var (
+	bracketedPasteStart = []byte("\x1b[200~")
+	bracketedPasteEnd   = []byte("\x1b[201~")
+)
+
+// attachEnv returns the child environment for attachConn: TERM and COLORTERM
+// are deduplicated and pinned, and LANG defaults to en_US.UTF-8 whenever no
+// UTF-8 locale variable is present (such as when Solco.app is launched from
+// Finder or Dock).
+func attachEnv(base []string) []string {
+	env := make([]string, 0, len(base)+3)
+	hasLocale := false
+	for _, kv := range base {
+		k, v, ok := strings.Cut(kv, "=")
+		if !ok {
+			continue
+		}
+		switch k {
+		case "TERM", "COLORTERM":
+			continue
+		case "LANG", "LC_ALL", "LC_CTYPE":
+			if strings.TrimSpace(v) != "" {
+				hasLocale = true
+			}
+		}
+		env = append(env, kv)
+	}
+	env = append(env, "TERM=xterm-256color", "COLORTERM=truecolor")
+	if !hasLocale {
+		env = append(env, "LANG=en_US.UTF-8")
+	}
+	return env
+}
+
+// normalizeAttachPaste converts CRLF (\r\n) inside a bracketed paste payload
+// to LF (\n). Probed on herdr 0.9.5: raw CRLF inside \x1b[200~...\x1b[201~
+// produces doubled blank lines in the attached shell.
+func normalizeAttachPaste(p []byte) []byte {
+	if !bytes.HasPrefix(p, bracketedPasteStart) || !bytes.HasSuffix(p, bracketedPasteEnd) {
+		return p
+	}
+	if !bytes.Contains(p, []byte("\r\n")) {
+		return p
+	}
+	return bytes.ReplaceAll(p, []byte("\r\n"), []byte("\n"))
+}
+
+// writeAttachChunked writes p to w in UTF-8-boundary-aligned chunks of at
+// most attachWriteChunkSize bytes (keeping bracketed-paste escape headers
+// intact), pausing delay between chunks when p exceeds one chunk.
+func writeAttachChunked(w io.Writer, p []byte, delay time.Duration) error {
+	if len(p) <= attachWriteChunkSize {
+		_, err := w.Write(p)
+		return err
+	}
+	for i := 0; i < len(p); {
+		end := i + attachWriteChunkSize
+		if end >= len(p) {
+			end = len(p)
+		} else {
+			// Never split a multibyte UTF-8 sequence (continuation bytes 10xxxxxx).
+			for end > i && p[end]&0xC0 == 0x80 {
+				end--
+			}
+			// Never split the trailing \x1b[201~ bracketed paste terminator.
+			if bytes.HasSuffix(p, bracketedPasteEnd) && end > len(p)-len(bracketedPasteEnd) {
+				end = len(p) - len(bracketedPasteEnd)
+			}
+			if end <= i {
+				end = min(i+attachWriteChunkSize, len(p))
+			}
+		}
+		if _, err := w.Write(p[i:end]); err != nil {
+			return err
+		}
+		i = end
+		if i < len(p) && delay > 0 {
+			time.Sleep(delay)
+		}
+	}
+	return nil
 }
 
 // Resize tells the daemon the view's grid. The winsize ioctl goes to the

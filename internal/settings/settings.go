@@ -344,6 +344,32 @@ type TerminalSettings struct {
 	// the right-edge TUI composer toggle button along Agent terminal cards;
 	// 0 uses the default resting position.
 	TUIComposerButtonY float64 `json:"tui_composer_button_y,omitempty"`
+	// CursorStyle selects the default cursor shape ("block", "bar", "underline").
+	// Empty defaults to "block".
+	CursorStyle string `json:"cursor_style,omitempty"`
+	// CursorBlink controls whether the cursor blinks by default (nil/true = blink,
+	// false = steady).
+	CursorBlink *bool `json:"cursor_blink,omitempty"`
+	// CopyOnSelect copies pointer selections to the clipboard automatically when
+	// released, matching Ghostty's copy-on-select = clipboard.
+	CopyOnSelect bool `json:"copy_on_select,omitempty"`
+}
+
+// EffectiveCursorStyle returns the normalized cursor style ("block", "bar", or "underline").
+func (t TerminalSettings) EffectiveCursorStyle() string {
+	switch strings.ToLower(strings.TrimSpace(t.CursorStyle)) {
+	case "bar":
+		return "bar"
+	case "underline":
+		return "underline"
+	default:
+		return "block"
+	}
+}
+
+// EffectiveCursorBlink reports whether the cursor should blink by default.
+func (t TerminalSettings) EffectiveCursorBlink() bool {
+	return t.CursorBlink == nil || *t.CursorBlink
 }
 
 // WorkbenchSettings holds Git Workbench presentation preferences (0.10).
@@ -538,6 +564,7 @@ func (s Settings) Clone() Settings {
 	out.Session.ScriptPanes = maps.Clone(s.Session.ScriptPanes)
 	out.Session.SessionOrder = slices.Clone(s.Session.SessionOrder)
 	out.Usage.Enabled = maps.Clone(s.Usage.Enabled)
+	out.Terminal.CursorBlink = cloneBoolPtr(s.Terminal.CursorBlink)
 	out.Remote.Enabled = cloneBoolPtr(s.Remote.Enabled)
 	out.RemoteDesktop.Trusted = slices.Clone(s.RemoteDesktop.Trusted)
 	out.RemoteDesktop.IsolatedStage = cloneBoolPtr(s.RemoteDesktop.IsolatedStage)

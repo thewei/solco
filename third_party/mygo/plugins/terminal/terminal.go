@@ -1108,6 +1108,43 @@ func (t *Terminal) Text() string {
 	return t.term.Text()
 }
 
+// SelectionText returns the currently selected text, or ("", false) when
+// nothing is selected.
+func (t *Terminal) SelectionText() (string, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.term == nil {
+		return "", false
+	}
+	return t.term.SelectionText()
+}
+
+// SelectAll selects the scrollback and the screen, reporting whether a
+// selection was made.
+func (t *Terminal) SelectAll() bool {
+	t.mu.Lock()
+	if t.term == nil {
+		t.mu.Unlock()
+		return false
+	}
+	s, ok := t.term.SelectAll()
+	if ok {
+		t.term.SetSelection(&s)
+	}
+	t.mu.Unlock()
+	if ok {
+		t.redraw()
+	}
+	return ok
+}
+
+// AltScreen reports whether the terminal is currently on the alternate screen.
+func (t *Terminal) AltScreen() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.term != nil && t.term.AltScreen()
+}
+
 // Resize sets the size of the screen in cells, for a terminal no view
 // shows, as one a server keeps for a session while no window does: a view
 // sets the size of the terminal it shows.

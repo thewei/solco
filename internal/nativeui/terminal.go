@@ -4,6 +4,9 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -25,30 +28,156 @@ import (
 // official MyGo terminal options. It never carries Herdr terminal identity or
 // runtime state; Herdr owns the PTY, scrollback semantics and process.
 func terminalOptionsFromSettings(value settings.TerminalSettings) terminal.Options {
+	cursor := terminal.CursorBlock
+	switch value.EffectiveCursorStyle() {
+	case "bar":
+		cursor = terminal.CursorBar
+	case "underline":
+		cursor = terminal.CursorUnderline
+	}
+	copyOnSelect := terminal.CopyOnSelectNone
+	if value.CopyOnSelect {
+		copyOnSelect = terminal.CopyOnSelectClipboard
+	}
 	return terminal.Options{
 		Font: terminal.Font{
 			Family:     fontStack(value.FontFamily),
 			Size:       float32(value.FontSize),
 			LineHeight: float32(value.LineHeight),
 		},
-		Scrollback:  value.Scrollback,
-		OptionAsAlt: value.OptionAsAlt,
-		Transparent: value.Transparent,
+		Cursor:       cursor,
+		NoBlink:      !value.EffectiveCursorBlink(),
+		Scrollback:   value.Scrollback,
+		OptionAsAlt:  value.OptionAsAlt,
+		CopyOnSelect: copyOnSelect,
+		Transparent:  value.Transparent,
 	}
 }
 
-// LocalDragSelect is a per-pane decision, not a setting: panes whose
-// content lives in Herdr's scrollback (shells, scrollback-backed TUIs
-// like agy, claude, codex) keep the primary-button drag and the right click
-// local to the view — plain-drag text selection and a right-click menu — while
-// the wheel still reports (routeAttachMouse moves Herdr's viewport). True
-// alt-screen Agent TUIs (pi, omp; no scrollback range) keep full reporting:
-// their wheel must reach the program, and selection is Shift+drag.
-func localDragSelectFor(geometry paneGeometry) bool {
+// LocalDragSelect is a per-pane decision, not a setting:
+//   - Under herdr-core (`hc attach`), the stream is a plain native terminal
+//     stream — mouse tracking reflects the inner program directly, so keeping
+//     LocalDragSelect false lets shells drag-select & right-click normally
+//     while full-screen TUIs (vim, nvim, tmux, htop, pi) receive clicks/drags
+//     natively and Shift+drag stays local, matching Ghostty / macOS Terminal.
+//   - Under Herdr TUI (`herdr terminal attach`), the daemon force-enables
+//     mouse tracking on every pane; scrollback-backed panes (shells, agy,
+//     claude, codex) therefore keep LocalDragSelect true while true
+//     alt-screen Agent TUIs (pi, omp) keep full reporting.
+func localDragSelectFor(geometry paneGeometry, isCore bool) bool {
+	if isCore {
+		return false
+	}
 	if isInteractiveMouseAgent(geometry.pane.Agent) {
 		return geometry.pane.Scroll != nil && geometry.pane.Scroll.MaxOffsetFromBottom > 0
 	}
 	return true
+}
+
+// macTerminalLineEditSeq translates standard macOS native-terminal Cmd+key
+// line-editing shortcuts into readline/zle control sequences. Cmd+K stays
+// owned by Solco's global Search shortcut.
+func macTerminalLineEditSeq(mods ui.Modifiers, key ui.Key) []byte {
+	if mods != ui.Super {
+		return nil
+	}
+	switch key {
+	case ui.KeyLeft:
+		return []byte{0x01} // Ctrl+A: beginning of line
+	case ui.KeyRight:
+		return []byte{0x05} // Ctrl+E: end of line
+	case ui.KeyBackspace:
+		return []byte{0x15} // Ctrl+U: delete to beginning of line
+	case ui.KeyDelete:
+		return []byte{0x0b} // Ctrl+K: delete to end of line
+	default:
+		return nil
+	}
+}
+
+// zoomTerminalFontSize computes the next persisted terminal font size from a
+// MyGo zoom event, clamped to [9, 28] with 13 as the reset baseline.
+func zoomTerminalFontSize(current float64, z terminal.Zoom) float64 {
+	const (
+		minFontSize     = 9.0
+		maxFontSize     = 28.0
+		defaultFontSize = 13.0
+	)
+	if z.Reset {
+		return defaultFontSize
+	}
+	next := current + float64(z.Steps)
+	if next < minFontSize {
+		return minFontSize
+	}
+	if next > maxFontSize {
+		return maxFontSize
+	}
+	return next
+}
+
+// parseTerminalFileLink resolves a Cmd+clicked terminal file path (with
+// optional :line or :line:col suffix) against cwd. URLs with schemes return
+// ok=false so MyGo opens them via the system URL handler.
+func parseTerminalFileLink(link, cwd string) (absPath string, line, col int, ok bool) {
+	link = strings.TrimSpace(link)
+	if link == "" || strings.Contains(link, "://") || strings.HasPrefix(link, "mailto:") {
+		return "", 0, 0, false
+	}
+	rawPath := link
+	// Peel optional trailing :line or :line:col (only when numeric).
+	if i := strings.LastIndexByte(rawPath, ':'); i > 0 {
+		if n, err := strconv.Atoi(rawPath[i+1:]); err == nil && n > 0 {
+			prefix := rawPath[:i]
+			if j := strings.LastIndexByte(prefix, ':'); j > 0 {
+				if n2, err2 := strconv.Atoi(prefix[j+1:]); err2 == nil && n2 > 0 {
+					rawPath = prefix[:j]
+					line, col = n2, n
+				} else {
+					rawPath = prefix
+					line = n
+				}
+			} else {
+				rawPath = prefix
+				line = n
+			}
+		}
+	}
+	if strings.HasPrefix(rawPath, "~/") {
+		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			rawPath = filepath.Join(home, rawPath[2:])
+		}
+	} else if !filepath.IsAbs(rawPath) {
+		if strings.TrimSpace(cwd) == "" {
+			return "", 0, 0, false
+		}
+		rawPath = filepath.Join(cwd, rawPath)
+	}
+	clean := filepath.Clean(rawPath)
+	info, err := os.Stat(clean)
+	if err != nil || info.IsDir() {
+		return "", 0, 0, false
+	}
+	return clean, line, col, true
+}
+
+// syncLiveTerminalSettings pushes live-updatable terminal preferences (font,
+// theme, copy-on-select) to every currently attached terminal surface without
+// reattaching its PTY.
+func (s *Shell) syncLiveTerminalSettings() {
+	if len(s.terminals) == 0 {
+		return
+	}
+	opts := terminalOptionsFromSettings(s.settings.Terminal)
+	applyGorexTerminalTheme(&opts, s.settings.General.Appearance, s.settings.Terminal.ThemeName)
+	for _, surface := range s.terminals {
+		if surface == nil || surface.term == nil {
+			continue
+		}
+		surface.term.SetFont(opts.Font)
+		surface.term.SetCopyOnSelect(opts.CopyOnSelect)
+		surface.term.SetTheme(opts.Theme, opts.DarkTheme)
+	}
 }
 
 // fontStack keeps one user-chosen family first and proven monospace
@@ -574,7 +703,7 @@ func (s *Shell) paneCard(c *ui.Context, k *gorexColors, surface *terminalSurface
 			// program event; the pane menu lives on the card header, the
 			// sidebar rows and the title-bar Actions menu.
 			view := terminal.View(c, surface.term).Fill()
-			if surface.dragSelect {
+			if surface.dragSelect || herdr.ParseRef(s.activeInstance).Core {
 				view.ContextMenu(func(m *ui.Menu) {
 					s.terminalPaneMenu(c, m, surface)
 				})
@@ -890,9 +1019,10 @@ func (s *Shell) syncTerminals(projection herdr.Projection) error {
 			closed++
 		}
 	}
+	isCore := herdr.ParseRef(s.activeInstance).Core
 	for key, geometry := range desired {
 		if surface := s.terminals[key]; surface != nil {
-			if want := localDragSelectFor(geometry); want != surface.dragSelect {
+			if want := localDragSelectFor(geometry, isCore); want != surface.dragSelect {
 				// The classification flipped (fresh Agent pane gained its
 				// scroll metrics, or its scrollback emptied): the option is
 				// fixed at New, so reattach once rather than behaving
@@ -927,7 +1057,7 @@ func (s *Shell) syncTerminals(projection herdr.Projection) error {
 		}
 		slog.Info("attach native terminal", "instance", s.activeInstance, "pane_id", geometry.pane.ID, "terminal_id", geometry.pane.TerminalID)
 		options := terminalOptionsFromSettings(s.settings.Terminal)
-		options.LocalDragSelect = localDragSelectFor(geometry)
+		options.LocalDragSelect = localDragSelectFor(geometry, isCore)
 		// The gorex palettes (2026-10-06), or the pinned Ghostty theme.
 		applyGorexTerminalTheme(&options, s.settings.General.Appearance, s.settings.Terminal.ThemeName)
 		// Prefer the app-owned pty Conn: it carries the real-terminal mouse
@@ -1001,9 +1131,44 @@ func (s *Shell) syncTerminals(projection herdr.Projection) error {
 		// modes reach the view and its pointer reports go back through Write to
 		// the program, so there is nothing to route (the router exists because
 		// the Herdr TUI's attach drops mouse bytes).
-		if conn != nil && !herdr.ParseRef(s.activeInstance).Core {
+		if conn != nil && !isCore {
 			conn.onMouse = func(seq string) {
 				s.applyOnWindow(func() { s.routeAttachMouse(surface, seq) })
+			}
+		}
+		options.OnKey = func(mods ui.Modifiers, k ui.Key) bool {
+			if seq := macTerminalLineEditSeq(mods, k); len(seq) > 0 && surface.term != nil {
+				surface.term.Send(seq)
+				return true
+			}
+			return false
+		}
+		options.OpenLink = func(link string) bool {
+			absPath, line, col, ok := parseTerminalFileLink(link, surface.cwd)
+			if !ok {
+				return false
+			}
+			if line > 0 {
+				s.openFileAt(absPath, line-1, max(0, col-1), 0)
+			} else {
+				s.openFileDetail(absPath)
+			}
+			return true
+		}
+		options.OnZoom = func(z terminal.Zoom) bool {
+			next := zoomTerminalFontSize(s.settings.Terminal.FontSize, z)
+			if next == s.settings.Terminal.FontSize {
+				return true
+			}
+			s.applySettings(func(v *settings.Settings) error {
+				v.Terminal.FontSize = next
+				return nil
+			})
+			return true
+		}
+		options.OnCopy = func(text string, by terminal.CopySource) {
+			if text != "" && by != terminal.CopyProgram {
+				s.pendingToast = "Copied to clipboard"
 			}
 		}
 		term, err := terminal.New(options)

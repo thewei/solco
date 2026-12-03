@@ -7,6 +7,17 @@ ships the same delegation (`ui/input.go` `Focus` hands the focus to
 `focusTo`, set in `ui/combobox.go` `field`), and the vendored copy took
 upstream's version wholesale.
 
+## Delta 7: terminal selection & alt-screen helpers (2026-12-03)
+
+`plugins/terminal`: adds `Terminal.SelectionText() (string, bool)`,
+`Terminal.SelectAll() bool`, and `Terminal.AltScreen() bool` so Solco's
+terminal context menu can copy only the active selection (rather than the
+whole screen via `Text()`), disable Copy when nothing is selected, offer
+Select All, and disable Clear Terminal on alternate screens.
+
+Site: three thin lock-guarded wrappers right after `Terminal.Text()` in
+`plugins/terminal/terminal.go`.
+
 ## Delta 6: the tray popover follows the tray anchor's space (2026-11-04)
 
 macOS only. A focusable tray flyout shows as an `NSPopover` whose window

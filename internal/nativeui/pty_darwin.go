@@ -63,6 +63,7 @@ func startPtyProcess(master *os.File, slavePath, path string, args, env []string
 		syscall.Close(slave)
 		return nil, err
 	}
+	enablePtyUTF8(uintptr(slave))
 	slaveFile := os.NewFile(uintptr(slave), slavePath)
 	attr := &os.ProcAttr{
 		Env:   env,
@@ -96,4 +97,22 @@ func setPtySize(fd uintptr, cols, rows int) error {
 		return fmt.Errorf("tiocswinsz: %w", errno)
 	}
 	return nil
+}
+
+// enablePtyUTF8 sets IUTF8 on the darwin slave PTY line discipline so UTF-8
+// multibyte input is never mangled before the attached client switches the
+// tty to raw mode. Best-effort: failures are non-fatal.
+func enablePtyUTF8(fd uintptr) {
+	const darwinIUTF8 = 0x4000
+	var t syscall.Termios
+	if _, _, errno := syscall.Syscall(syscall.SYS_IOCTL, fd,
+		uintptr(syscall.TIOCGETA), uintptr(unsafe.Pointer(&t))); errno != 0 {
+		return
+	}
+	if t.Iflag&darwinIUTF8 != 0 {
+		return
+	}
+	t.Iflag |= darwinIUTF8
+	_, _, _ = syscall.Syscall(syscall.SYS_IOCTL, fd,
+		uintptr(syscall.TIOCSETA), uintptr(unsafe.Pointer(&t)))
 }

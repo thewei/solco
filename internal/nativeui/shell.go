@@ -888,6 +888,7 @@ func (s *Shell) applySettings(mutate func(*settings.Settings) error) {
 		// Chat appearance flags (contrast, serif) ride the projection.
 		s.publishChatBridge()
 	}
+	s.syncLiveTerminalSettings()
 }
 
 // agentEnabledChanged reports whether the stored opt-outs differ. nil and
