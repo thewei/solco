@@ -162,6 +162,10 @@ func TestIdleSessionCapturesNothingUntilTheTargetIsChosen(t *testing.T) {
 	if got := wc.raisedIDs(); len(got) != 1 || got[0] != "11" {
 		t.Fatalf("a full-control selection brings the window forward once: %v", got)
 	}
+	// The phone scales a finger's travel by the width of what it shows: the window's 500 pt, not the display's.
+	if st.PointWidth != 500 {
+		t.Fatalf("pointWidth %v, want the window's 500", st.PointWidth)
+	}
 }
 
 func TestWindowPointerMapsOntoTheWindowAndStaysInsideIt(t *testing.T) {

@@ -36,6 +36,18 @@ func (s *Session) fullSizeLocked() (w, h int) {
 	return protocol.Specs[s.cfg.Tier].WithFPS(s.fps).Size(s.regionBaseLocked())
 }
 
+// pointWidthLocked is the width in Mac points of what the picture shows: the window's source rectangle (the picture of a
+// fitted app window on the Stage is a few hundred points wide, nothing like the display) or the display.
+func (s *Session) pointWidthLocked() float64 {
+	if s.win.active() {
+		if w := s.win.geom.Source.Width; w > 0 {
+			return w
+		}
+		return s.win.info.Width
+	}
+	return s.display.Width
+}
+
 // specLocked is the encoder target now: the tier at the chosen frame rate, or, while the phone asks for the native
 // whole picture, the tier's native spec (30 fps, the bitrate of its bigger frame).
 func (s *Session) specLocked() protocol.TierSpec {

@@ -72,6 +72,9 @@ type SessionState struct {
 	// picture's); absent otherwise, when the frame is Width×Height. The phone lays its video surface out at this size.
 	FrameWidth  int `json:"frameWidth,omitempty"`
 	FrameHeight int `json:"frameHeight,omitempty"`
+	// PointWidth is the width, in Mac points, of the area the picture shows (the display, or the captured window's source
+	// rectangle): what the phone scales a finger's travel by so a swipe moves the content as far as the finger went.
+	PointWidth float64 `json:"pointWidth,omitempty"`
 	// Native: the video is the whole picture at the display's own pixels (view.region with native, 2026-12-03); FrameWidth/
 	// FrameHeight then hold that size and Region is absent.
 	Native bool `json:"native,omitempty"`

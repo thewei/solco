@@ -304,3 +304,15 @@ func TestNativeIsNotAskedOfADisplayWhoseTierFrameAlreadyIsItsPixels(t *testing.T
 		t.Fatalf("native on a panel the tier already shows 1:1 only restarts the capture: %d starts", r.cap.startCount())
 	}
 }
+
+func TestTheWholeDisplayReportsItsPointWidthToTheScrollScale(t *testing.T) {
+	r := connectedRegionRig(t, protocol.ModeFullControl)
+	if got := r.s.State().PointWidth; got != 1440 {
+		t.Fatalf("pointWidth %v, want the display's 1440", got)
+	}
+	r.s.OnControl(nativeMsg()) // a bigger frame of the same picture: the scale does not move with it
+	waitFor(t, "native restart", func() bool { return r.cap.startCount() == 2 })
+	if got := r.s.State().PointWidth; got != 1440 {
+		t.Fatalf("native changed pointWidth to %v", got)
+	}
+}
