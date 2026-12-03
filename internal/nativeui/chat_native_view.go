@@ -531,18 +531,28 @@ func (s *Shell) renderNativeChatDock(c *ui.Context, state ChatBridgeState) {
 				})
 			}
 
-			// Tasks tray (.tasks)
+			// Tasks tray (.tasks) — 1:1 Web dock.tsx & chat.css
 			if hasTasks && state.Plan != nil {
 				done := 0
+				counted := 0
 				curText := ""
 				for _, item := range state.Plan.Items {
+					if item.Status != "dropped" {
+						counted++
+					}
 					if item.Status == "completed" || item.Status == "done" {
 						done++
-					} else if curText == "" {
+					} else if item.Status == "active" || item.Status == "in_progress" {
+						curText = item.Text
+					} else if curText == "" && item.Status != "dropped" {
 						curText = item.Text
 					}
 				}
-				ui.Column(c.Key("dock-tasks")).FillWidth().
+				finished := counted > 0 && done >= counted
+				if finished {
+					curText = "All done"
+				}
+				ui.Column(c.Key("dock-tasks")).FillWidth().Clip().
 					Radius(chatCardRadius).Background(st.Panel).Border(1, st.Hair2).Children(func() {
 					head := ui.Row(c.Key("dock-tasks-head")).FillWidth().
 						Padding(9, 12).Gap(8).AlignItems(ui.Center)
@@ -554,12 +564,16 @@ func (s *Shell) renderNativeChatDock(c *ui.Context, state ChatBridgeState) {
 						chev = iconChevronDown
 					}
 					head.Children(func() {
-						ui.Icon(c, iconTask).Size(14, 14).TextColor(st.Ink3)
+						ui.Icon(c, iconTask).Size(15, 15).TextColor(st.Ink3)
 						ui.Text(c, "Tasks").FontSize(13).FontWeight(WeightMedium).TextColor(st.Ink1).SingleLine()
-						ui.Text(c, fmt.Sprintf("%d/%d", done, len(state.Plan.Items))).
+						ui.Text(c, fmt.Sprintf("%d/%d", done, counted)).
 							FontSize(12).TextColor(st.Ink3).SingleLine()
 						if !nc.tasksOpen && curText != "" {
-							ui.Text(c, curText).FontSize(12.5).TextColor(st.Ink2).SingleLine().Grow(1)
+							curColor := st.Ink2
+							if finished {
+								curColor = st.Ink3
+							}
+							ui.Text(c, curText).FontSize(12.5).TextColor(curColor).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 						} else {
 							ui.Spacer(c)
 						}
@@ -569,20 +583,63 @@ func (s *Shell) renderNativeChatDock(c *ui.Context, state ChatBridgeState) {
 						nc.tasksOpen = !nc.tasksOpen
 					}
 					if nc.tasksOpen {
-						ui.Column(c).FillWidth().Padding(2, 12, 10, 12).Gap(5).Children(func() {
-							for _, item := range state.Plan.Items {
-								isDone := item.Status == "completed" || item.Status == "done"
-								mark := "○"
-								fg := st.Ink2
-								if isDone {
-									mark = "✓"
-									fg = st.Ink3
+						ui.Box(c).FillWidth().Height(1).Background(st.Hair)
+						ui.Scroll(c.Key("dock-tasks-scroll")).FillWidth().MaxHeight(240).Children(func() {
+							ui.Column(c).FillWidth().Padding(4, 12, 10, 12).Gap(2).Children(func() {
+								lastPhase := ""
+								for idx, item := range state.Plan.Items {
+									if item.Phase != "" && item.Phase != lastPhase {
+										lastPhase = item.Phase
+										ui.Row(c.Key(fmt.Sprintf("tphase:%d", idx))).FillWidth().Padding(8, 0, 2, 28).Children(func() {
+											ui.Text(c, item.Phase).FontSize(11).FontWeight(WeightMedium).TextColor(st.Ink3).SingleLine()
+										})
+									}
+									fg := st.Ink1
+									switch item.Status {
+									case "done", "completed":
+										fg = st.Ink3
+									case "dropped":
+										fg = st.Ink4
+									case "pending", "blocked":
+										fg = st.Ink2
+									}
+									ui.Row(c.Key(fmt.Sprintf("titem:%d", idx))).FillWidth().Padding(4, 0).Gap(10).AlignItems(ui.Start).Children(func() {
+										chatTaskGlyph(c, st, item.Status)
+										ui.Text(c, item.Text).FontSize(13).LineHeight(1.5).TextColor(fg).Grow(1).MinWidth(0)
+									})
 								}
-								ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-									ui.Text(c, mark).FontSize(12).TextColor(fg).SingleLine()
-									ui.Text(c, item.Text).FontSize(12.5).TextColor(fg)
-								})
-							}
+								if len(state.Subagents) > 0 {
+									ui.Row(c).FillWidth().Padding(8, 0, 2, 28).Children(func() {
+										ui.Text(c, "Sub-agents").FontSize(11).FontWeight(WeightMedium).TextColor(st.Ink3).SingleLine()
+									})
+									start := 0
+									if len(state.Subagents) > 8 {
+										start = len(state.Subagents) - 8
+									}
+									for _, sub := range state.Subagents[start:] {
+										subID := sub.ID
+										subTitle := sub.Description
+										if subTitle == "" {
+											subTitle = sub.Type
+										}
+										if subTitle == "" {
+											subTitle = sub.Provider
+										}
+										subRow := ui.Row(c.Key("tsub:"+subID)).FillWidth().Padding(4, 6).Gap(8).AlignItems(ui.Center).Radius(6)
+										if subRow.Hovered() {
+											subRow.Background(st.Tint)
+										}
+										subRow.Children(func() {
+											ui.Icon(c, iconAgent).Size(13, 13).TextColor(st.Ink3)
+											ui.Text(c, subTitle).FontSize(12.5).TextColor(st.Ink1).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+											ui.Text(c, sub.Status).FontSize(11.5).TextColor(st.Ink3).SingleLine()
+										})
+										if subRow.Clicked() {
+											s.openNativeSubagent(subID)
+										}
+									}
+								}
+							})
 						})
 					}
 				})
@@ -840,8 +897,9 @@ func (s *Shell) renderNativeQueueCard(c *ui.Context, state ChatBridgeState) {
 		})
 
 		if nc.queueOpen {
-			ui.Column(c).FillWidth().Padding(0, 6, 6, 6).Gap(2).Children(func() {
-				for idx, item := range items {
+			ui.Scroll(c.Key("queue-list-scroll")).FillWidth().MaxHeight(200).Children(func() {
+				ui.Column(c).FillWidth().Padding(0, 6, 6, 6).Gap(2).Children(func() {
+					for idx, item := range items {
 					it := item
 					pos := idx
 					qRow := ui.Row(c.Key("qrow:"+it.ID)).FillWidth().Padding(4, 6).Gap(6).AlignItems(ui.Center).Radius(8)
@@ -905,6 +963,7 @@ func (s *Shell) renderNativeQueueCard(c *ui.Context, state ChatBridgeState) {
 						}
 					})
 				}
+				})
 			})
 		}
 	})

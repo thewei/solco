@@ -33,9 +33,9 @@ const (
 	tuiComposerBtnMinY      float64 = 0.08
 	tuiComposerBtnMaxY      float64 = 0.88
 	tuiComposerDragThresh   float32 = 4
-	tuiComposerMinHeightDIP float32 = 88
+	tuiComposerMinHeightDIP float32 = 56
 	tuiComposerMaxRatio     float32 = 0.72
-	tuiComposerMinMaxRatio  float32 = 0.42
+	tuiComposerMinMaxRatio  float32 = 0.35
 	tuiComposerScanTTL              = 250 * time.Millisecond
 )
 
@@ -332,7 +332,7 @@ func (s *Shell) tuiComposerMinHeight(surface *terminalSurface, bodyH float32) fl
 		cellH = float32(fontSize * lineHeight * 1.15)
 	}
 
-	minH := float32(tuiRows)*cellH + 8
+	minH := float32(tuiRows) * cellH
 	if minH < tuiComposerMinHeightDIP {
 		minH = tuiComposerMinHeightDIP
 	}
@@ -387,10 +387,33 @@ func (s *Shell) renderTUIComposerOverlay(c *ui.Context, surface *terminalSurface
 		Background(maskBg)
 	host.Children(func() {
 		ui.Spacer(c)
-		s.renderNativeChatComposer(c, state, true)
+		s.renderNativeChatComposerWithOverlay(c, state, true, minMaskH)
 	})
 	if h := host.Bounds().H; h > 0 {
 		s.tuiComposer.reportedHeight = h
+	}
+}
+
+// renderTUIComposerHeaderButton renders the TUI rich composer toggle icon
+// inside the Agent pane card's title header with clear active/inactive state.
+func (s *Shell) renderTUIComposerHeaderButton(c *ui.Context, k *gorexColors, surface *terminalSurface, show bool) {
+	if surface.takenOver || surface.heldElsewhere || surface.disconnected {
+		return
+	}
+	if s.paneAgent(surface.paneID) == nil {
+		return
+	}
+	open := s.tuiComposerOpenFor(surface.paneID)
+	if !show && !open {
+		return
+	}
+	tip := "Show rich composer"
+	if open {
+		tip = "Hide rich composer"
+	}
+	btn := gorexIconButton(c.Key("tui-composer-hdr:"+surface.paneID), k, iconEdit, tip, tip, open, gorexPaneBtn, gorexPaneGlyph)
+	if btn.Clicked() {
+		s.toggleTUIComposer(surface.paneID)
 	}
 }
 

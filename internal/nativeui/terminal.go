@@ -46,17 +46,30 @@ func terminalOptionsFromSettings(value settings.TerminalSettings) terminal.Optio
 	case "deny":
 		clipboardRead = terminal.ClipboardDeny
 	}
+	rightClick := terminal.RightClickContextMenu
+	switch value.EffectiveRightClickAction() {
+	case "copy_or_paste":
+		rightClick = terminal.RightClickCopyOrPaste
+	case "paste":
+		rightClick = terminal.RightClickPaste
+	}
+	mult := float32(value.EffectiveScrollMultiplier())
 	return terminal.Options{
 		Font: terminal.Font{
 			Family:     fontStack(value.FontFamily),
 			Size:       float32(value.FontSize),
 			LineHeight: float32(value.LineHeight),
 		},
-		Cursor:        cursor,
-		NoBlink:       !value.EffectiveCursorBlink(),
+		Cursor:  cursor,
+		NoBlink: !value.EffectiveCursorBlink(),
+		ScrollMultiplier: terminal.ScrollMultiplier{
+			Precision: mult,
+			Discrete:  3 * mult,
+		},
 		Scrollback:    value.Scrollback,
 		OptionAsAlt:   value.OptionAsAlt,
 		CopyOnSelect:  copyOnSelect,
+		RightClick:    rightClick,
 		ClipboardRead: clipboardRead,
 		PaddingColor:  terminal.PaddingExtend,
 		Transparent:   value.Transparent,
@@ -185,6 +198,7 @@ func (s *Shell) syncLiveTerminalSettings() {
 		}
 		surface.term.SetFont(opts.Font)
 		surface.term.SetCopyOnSelect(opts.CopyOnSelect)
+		surface.term.SetScrollMultiplier(opts.ScrollMultiplier)
 		surface.term.SetTheme(opts.Theme, opts.DarkTheme)
 	}
 }
@@ -748,7 +762,6 @@ func (s *Shell) paneCard(c *ui.Context, k *gorexColors, surface *terminalSurface
 				}
 			}
 			s.renderTUIComposerOverlay(c, surface, bodyBounds.H)
-			s.renderTUIComposerToggle(c, surface, bodyBounds.H)
 		})
 		// Persistent animated drop-zone ghost overlay (140ms ease-out via
 		// host.Animate; automatically snaps when Reduce Motion is enabled).
@@ -979,6 +992,7 @@ func (s *Shell) paneCardHeader(c *ui.Context, k *gorexColors, surface *terminalS
 					s.surfaceToggle(c, k, WorkspaceSurfaceTerminal, surface.paneID)
 				}
 			}
+			s.renderTUIComposerHeaderButton(c, k, surface, show)
 			more := gorexIconButton(c, k, iconActions, "Pane menu", "Pane menu", false, gorexPaneBtn, gorexPaneGlyph)
 			if !show {
 				more.Opacity(0.5)
@@ -1203,6 +1217,29 @@ func (s *Shell) syncTerminals(projection herdr.Projection) error {
 				return
 			}
 			s.applyNativeTerminalSearchStatus(key, st)
+		}
+		options.OnClear = func(terminal.Clear) bool {
+			if isCore {
+				return false // let MyGo clear the local screen & scrollback natively
+			}
+			// Under Herdr TUI, reset the authoritative scroll viewport to live
+			// bottom and send Ctrl+L so the daemon redraws a clean screen
+			// instead of restoring stale rows on the next frame.
+			if surface.scrollOffset > 0 {
+				surface.scrollOffset = 0
+				s.dispatchPaneScroll(surface.paneID, 0)
+			}
+			if surface.term != nil {
+				surface.term.Send([]byte{0x0c})
+			}
+			return true
+		}
+		options.OnBell = func() {
+			s.applyOnWindow(func() {
+				if s.activeInstance == instance && s.terminals[key] == surface {
+					s.status = "Terminal bell"
+				}
+			})
 		}
 		term, err := terminal.New(options)
 		if err != nil {

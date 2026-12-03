@@ -307,3 +307,35 @@ func chatContextRing(c *ui.Context, st chatStyle, fraction float32, level string
 		p.StrokePath(&arc, 2.2, stroke)
 	})
 }
+
+// chatPopoverShadow applies the Web --float-shadow elevation to floating
+// composer popovers (.completions, Model, Effort, .ctxcard).
+func chatPopoverShadow(el ui.Element, dark bool) ui.Element {
+	if dark {
+		return el.Shadow(0, 10, 28, 0, ui.RGBA(0, 0, 0, 0.34))
+	}
+	return el.Shadow(0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.12))
+}
+
+// chatTaskGlyph draws the 1:1 Web .tasks .tg status indicator for done,
+// active, pending, blocked, and dropped plan items.
+func chatTaskGlyph(c *ui.Context, st chatStyle, status string) {
+	ui.Row(c).Width(18).Height(20).Center().Shrink(0).Children(func() {
+		switch status {
+		case "done", "completed":
+			ui.Row(c).Width(14).Height(14).Radius(7).Center().Background(st.Ink3).Children(func() {
+				ui.Icon(c, iconCheck).Size(10, 10).TextColor(st.Panel)
+			})
+		case "active", "in_progress":
+			ui.Row(c).Width(12).Height(12).Radius(6).Center().Border(1.5, st.Ink1).Children(func() {
+				ui.Box(c).Width(4).Height(4).Radius(2).Background(st.Ink1)
+			})
+		case "blocked":
+			ui.Icon(c, iconInfo).Size(13, 13).TextColor(st.Warn)
+		case "dropped":
+			ui.Box(c).Width(9).Height(1.5).Radius(1).Background(st.Ink4)
+		default: // pending
+			ui.Box(c).Width(12).Height(12).Radius(6).Border(1.5, st.Ink4)
+		}
+	})
+}
