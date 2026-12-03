@@ -243,21 +243,31 @@ func (s *Shell) runTerminalFind(direction string) {
 				m := result.Matches[idx]
 				s.terminalFind.lastMatch = &m
 				s.terminalFind.cursor = m.Start
-				if surface := s.terminals[s.terminalFind.terminalID]; surface != nil && surface.scrollMax > 0 {
-					// Scrollback rows increase downward from top; bring matched row into view.
-					offset := int(surface.scrollMax) - int(m.Start.Row)
-					if offset < 0 {
-						offset = 0
-					} else if offset > int(surface.scrollMax) {
-						offset = int(surface.scrollMax)
+				if surface := s.terminals[s.terminalFind.terminalID]; surface != nil {
+					if surface.scrollMax > 0 {
+						// Scrollback rows increase downward from top; bring matched row into view.
+						offset := int(surface.scrollMax) - int(m.Start.Row)
+						if offset < 0 {
+							offset = 0
+						} else if offset > int(surface.scrollMax) {
+							offset = int(surface.scrollMax)
+						}
+						if uint64(offset) != surface.scrollOffset {
+							surface.scrollOffset = uint64(offset)
+							s.dispatchPaneScroll(paneID, offset)
+						}
 					}
-					if uint64(offset) != surface.scrollOffset {
-						surface.scrollOffset = uint64(offset)
-						s.dispatchPaneScroll(paneID, offset)
+					// Highlight visible matches in libghostty-vt while CopySearch
+					// remains authoritative for full-scrollback total/current counts.
+					if surface.term != nil {
+						surface.term.Search(query)
 					}
 				}
 			} else {
 				s.terminalFind.lastMatch = nil
+				if surface := s.terminals[s.terminalFind.terminalID]; surface != nil && surface.term != nil {
+					surface.term.EndSearch()
+				}
 			}
 		})
 	}()

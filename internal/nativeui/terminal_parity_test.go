@@ -260,4 +260,16 @@ func TestNativeTerminalFindStatusAndClose(t *testing.T) {
 	if shell.terminalFind.open || shell.terminalFind.native {
 		t.Fatalf("closeTerminalFind did not reset open/native")
 	}
+
+	// When native==false (Herdr TUI CopySearch mode), local libghostty-vt
+	// highlights must not overwrite Herdr's authoritative total/current counts.
+	shell.terminalFind.open = true
+	shell.terminalFind.native = false
+	shell.terminalFind.terminalID = "t1"
+	shell.terminalFind.total = 12
+	shell.terminalFind.current = 4
+	shell.applyNativeTerminalSearchStatus("t1", terminal.SearchStatus{Text: "hello", Total: 1, Selected: 1})
+	if shell.terminalFind.total != 12 || shell.terminalFind.current != 4 {
+		t.Fatalf("non-native status overwritten: total=%d current=%d", shell.terminalFind.total, shell.terminalFind.current)
+	}
 }
