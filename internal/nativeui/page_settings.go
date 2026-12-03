@@ -527,7 +527,7 @@ func (s *Shell) herdrRuntimeRow(c *ui.Context, knownVersion string) {
 		if s.herdrUpdateNotWrbl {
 			ui.Row(c).Gap(Spacing().S).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, "Updating Herdr needs the administrator permission, and it wasn't granted. Update it from a terminal instead, then press Check.").FontSize(Typography().Caption).TextColor(t.TextMuted)
-				if regularButton(c, "Copy Update Command").Clicked() {
+				if iconAction(c, iconCopy, "Copy Update Command").Clicked() {
 					s.copyToClipboard(herdr.UpdateAsRootCommand)
 				}
 			})
@@ -594,14 +594,14 @@ func (s *Shell) settingsDiagnostics(c *ui.Context) {
 		row("Herdr", "", func() { s.herdrRuntimeRow(c, snap.HerdrVersion) }),
 		row("Session", "", func() { valueText(c, fallbackText(snap.ActiveInstance, "none")) }),
 		row("Log file", compactSearchPath(snap.LogPath), func() {
-			if snap.LogPath != "" && regularButton(c, "Reveal in Finder").Clicked() {
+			if snap.LogPath != "" && iconAction(c, iconFolder, "Reveal in Finder").Clicked() {
 				mygo.Shell.ShowItemInFolder(snap.LogPath)
 			}
 		}),
 	)
 
 	ui.Row(c).Gap(sp.M).AlignItems(ui.Center).Children(func() {
-		if regularButton(c, "Copy Diagnostics").Clicked() {
+		if iconAction(c, iconCopy, "Copy Diagnostics").Clicked() {
 			logs, _ := diagnostics.ReadRecentLogs(500)
 			exported, err := diagnostics.BuildExportArchive(snap, logs, home)
 			if err == nil {

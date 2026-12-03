@@ -131,13 +131,13 @@ func (s *Shell) terminalFindBar(c *ui.Context) {
 		if s.terminalFind.busy {
 			ui.Spinner(c).Size(12, 12)
 		}
-		if regularButton(c, "‹").Clicked() {
+		if iconAction(c, iconArrowUp, "Previous match").Clicked() {
 			s.runTerminalFind("backward")
 		}
-		if regularButton(c, "›").Clicked() {
+		if iconAction(c, iconArrowDown, "Next match").Clicked() {
 			s.runTerminalFind("forward")
 		}
-		if regularButton(c, "Done").Clicked() {
+		if iconAction(c, iconClose, "Close find").Clicked() {
 			s.closeTerminalFind()
 		}
 	})

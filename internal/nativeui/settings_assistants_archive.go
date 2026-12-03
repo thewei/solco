@@ -110,7 +110,7 @@ func (s *Shell) settingsArchivedAssistants(c *ui.Context) {
 	}
 	rows := []settingsRow{
 		row("Archived Assistants", note, func() {
-			if compactButton(c, "Refresh").Clicked() {
+			if iconAction(c, iconRefresh, "Refresh").Clicked() {
 				s.assistants.archiveLoaded = false
 				s.loadArchivedAssistants(true)
 			}

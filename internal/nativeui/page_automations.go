@@ -198,7 +198,7 @@ func (s *Shell) automationsGateClosed(c *ui.Context) {
 				ui.Row(c).FillWidth().Gap(sp.S).AlignItems(ui.Center).Children(func() {
 					ui.Text(c, cmd).FontSize(Typography().BodySmall).TextColor(t.TextMuted).
 						SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-					if compactButton(c, "Copy").Clicked() {
+					if iconAction(c, iconCopy, "Copy command").Clicked() {
 						s.copyToClipboard(cmd)
 					}
 				})
@@ -216,10 +216,10 @@ func (s *Shell) automationsListBody(c *ui.Context) {
 		ui.Row(c).FillWidth().Padding(pageTopInset(), sp.XL, sp.M).Gap(sp.M).AlignItems(ui.Center).Wrap().Children(func() {
 			segmentedControl(c, &st.segment, "All", "Enabled", "Drafts", "Paused")
 			ui.Spacer(c)
-			if regularButton(c, "✦ Let an Agent Draft").Clicked() {
+			if iconAction(c, iconSparkles, "Let an Agent Draft").Clicked() {
 				s.openAutomationsAsk()
 			}
-			if regularPrimaryButton(c, "＋ New").Clicked() {
+			if iconAction(c, iconPlus, "New Automation").Clicked() {
 				s.openAutomationsNew()
 			}
 		})
@@ -525,7 +525,7 @@ func (s *Shell) automationsDrawer(c *ui.Context, a automations.Automation) {
 					}, func() { s.pendingToast = "Approved " + a.Name + " — it runs on its schedule" })
 				}
 			} else {
-				if compactPrimaryButton(c, "▶ Run Now").Clicked() {
+				if iconAction(c, iconBolt, "Run Now").Clicked() {
 					s.automationsWrite("run", a.Name, func(ctx context.Context, client *automations.Client) error {
 						return client.Run(ctx, a.Name)
 					}, func() {
@@ -535,11 +535,11 @@ func (s *Shell) automationsDrawer(c *ui.Context, a automations.Automation) {
 						s.pollAutomationsWhileActive()
 					})
 				}
-				pauseResume, verb := "Pause", "pause"
+				pauseResume, verb, glyph := "Pause", "pause", iconPause
 				if a.Disabled {
-					pauseResume, verb = "Resume", "resume"
+					pauseResume, verb, glyph = "Resume", "resume", iconPlay
 				}
-				if compactButton(c, pauseResume).Clicked() {
+				if iconAction(c, glyph, pauseResume).Clicked() {
 					s.automationsWrite(verb, a.Name, func(ctx context.Context, client *automations.Client) error {
 						if verb == "resume" {
 							return client.Resume(ctx, a.Name)
@@ -549,10 +549,10 @@ func (s *Shell) automationsDrawer(c *ui.Context, a automations.Automation) {
 				}
 			}
 			ui.Spacer(c)
-			if compactButton(c, "Edit…").Clicked() {
+			if iconAction(c, iconEdit, "Edit…").Clicked() {
 				s.openAutomationsEdit(a.Name)
 			}
-			if compactButton(c, "Delete…").Clicked() {
+			if iconAction(c, iconTrash, "Delete…").Clicked() {
 				s.openConfirm(automationsRemoveConfirm, a.Name,
 					"Delete “"+a.Name+"”?",
 					"The automation and its schedule are deleted; the plugin will no longer run it. Its past runs stay with the plugin.")

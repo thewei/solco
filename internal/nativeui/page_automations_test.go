@@ -360,9 +360,15 @@ func TestAutomationsPageRenders(t *testing.T) {
 		if !hasText(tester.Texts(), "nightly-ci-triage") || !hasText(tester.Texts(), "draft-sweep") {
 			t.Fatalf("texts = %q, want both rows", tester.Texts())
 		}
-		for _, label := range []string{"All", "Enabled", "Drafts", "Paused", "✦ Let an Agent Draft", "＋ New"} {
+		for _, label := range []string{"All", "Enabled", "Drafts", "Paused"} {
 			if !hasText(tester.Texts(), label) {
 				t.Fatalf("texts = %q, want %q", tester.Texts(), label)
+			}
+		}
+		// The two header actions are glyph buttons named by their tooltips.
+		for _, name := range []string{"Let an Agent Draft", "New Automation"} {
+			if !hasButton(tester, name) {
+				t.Fatalf("no button named %q on the Automations page", name)
 			}
 		}
 		if !hasText(tester.Texts(), "✗ Timed out") {
@@ -371,13 +377,18 @@ func TestAutomationsPageRenders(t *testing.T) {
 		// A row click opens the drawer with the prompt card and actions.
 		tester.Click("Automation draft-sweep")
 		tester.Frame()
-		for _, label := range []string{"Prompt", "Details", "Last 5 runs", "Approve", "Edit…", "Delete…"} {
+		for _, label := range []string{"Prompt", "Details", "Last 5 runs", "Approve"} {
 			if !hasText(tester.Texts(), label) {
 				t.Fatalf("drawer texts = %q, want %q", tester.Texts(), label)
 			}
 		}
+		for _, name := range []string{"Edit…", "Delete…"} {
+			if !hasButton(tester, name) {
+				t.Fatalf("drawer has no button named %q", name)
+			}
+		}
 		// A draft never fires, so run-now is not on offer; approval is.
-		if hasText(tester.Texts(), "▶ Run Now") {
+		if hasButton(tester, "Run Now") {
 			t.Fatalf("drawer texts = %q, a draft must not offer run now", tester.Texts())
 		}
 		tester.Click("Approve")
@@ -394,7 +405,7 @@ func TestAutomationsPageRenders(t *testing.T) {
 		tester.Frame()
 		tester.Click("Automation nightly-ci-triage")
 		tester.Frame()
-		if !hasText(tester.Texts(), "▶ Run Now") || hasText(tester.Texts(), "Approve") {
+		if !hasButton(tester, "Run Now") || hasText(tester.Texts(), "Approve") {
 			t.Fatalf("drawer texts = %q, want run now and no approve", tester.Texts())
 		}
 	})
@@ -515,4 +526,11 @@ func TestAutomationsSpinnerOnlyForTheFirstRead(t *testing.T) {
 	if l.initialLoad() {
 		t.Fatal("a refresh after the first read must keep the last answer, not a spinner")
 	}
+}
+
+// hasButton reports whether the last frame has a button whose accessible name
+// is name: how a glyph-only button (its tooltip is its name) is found.
+func hasButton(tester *ui.Tester, name string) bool {
+	_, ok := tester.AccessByRole(ui.RoleButton, name)
+	return ok
 }

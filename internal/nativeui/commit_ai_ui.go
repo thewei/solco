@@ -93,7 +93,7 @@ func (s *Shell) commitAISection(c *ui.Context, snap *gitworkbench.ChangesSnapsho
 					ui.Text(c, preview.Text).FontSize(Typography().Micro).TextColor(t.TextMuted)
 				})
 			})
-			if regularButton(c, "Copy Prompt").Clicked() {
+			if iconAction(c, iconCopy, "Copy Prompt").Clicked() {
 				s.copyToClipboard(preview.Text)
 				s.pendingToast = "Prompt copied to clipboard."
 			}

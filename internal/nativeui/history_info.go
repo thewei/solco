@@ -212,7 +212,7 @@ func (s *Shell) sessionInfoTable(c *ui.Context, meta history.SessionMeta, info h
 				if regularButton(c, "Export as Markdown").Clicked() {
 					s.exportSessionMarkdown(meta)
 				}
-				if meta.FilePath != "" && regularButton(c, "Reveal in Finder").Clicked() {
+				if meta.FilePath != "" && iconAction(c, iconFolder, "Reveal in Finder").Clicked() {
 					mygo.Shell.ShowItemInFolder(meta.FilePath)
 				}
 			})

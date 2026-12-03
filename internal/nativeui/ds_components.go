@@ -238,6 +238,41 @@ func compactPrimaryButton(c *ui.Context, label string) ui.Element {
 	return regularPrimaryButton(c, label).FontSize(Typography().Micro).Height(Controls().CompactHeight)
 }
 
+// iconAction is compactButton drawn as its glyph (2026-12-03): the action whose
+// picture says what it does (copy, refresh, edit, delete, play, pause, a
+// terminal). The tooltip carries the words the button used to wear and names
+// the button to assistive technology, so nothing is lost; use it only for a
+// secondary action beside text, never for a dialog's decision button.
+func iconAction(c *ui.Context, svg *ui.SVG, tip string) ui.Element {
+	return gorexIconButton(c, gorexColorsOf(c.Theme().Dark), svg, tip, tip, false, Controls().CompactHeight, gorexPaneGlyph)
+}
+
+// iconCountPrimary is compactPrimaryButton for a verb whose count is the news
+// (Push 3 commits, Pull 2 commits): the glyph and the number on the accent
+// face, the full sentence in the tooltip and the accessibility name.
+func iconCountPrimary(c *ui.Context, svg *ui.SVG, count int, tip string) ui.Element {
+	t := c.Theme()
+	b := ui.Row(c).Height(Controls().CompactHeight).Padding(0, Spacing().M).Gap(Spacing().XS).AlignItems(ui.Center).Justify(ui.Center).
+		Radius(Radius().Control).Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(tip).Focusable().KeepFocus()
+	tipped(c, b, tip)
+	switch {
+	case b.Pressed():
+		b.Background(t.AccentPressed)
+	case b.Hovered():
+		b.Background(t.AccentHover)
+	default:
+		b.Background(t.Accent)
+	}
+	b.Transition(ui.ElementTransition{Colors: true, Duration: motionColor})
+	pressFeedback(b)
+	ink := ui.RGBA(255, 255, 255, 1)
+	b.Children(func() {
+		ui.Icon(c, svg).Size(gorexPaneGlyph, gorexPaneGlyph).TextColor(ink)
+		ui.Text(c, itoa(count)).FontSize(Typography().Micro).FontWeight(WeightSemibold).TextColor(ink)
+	})
+	return b
+}
+
 // emptyState is the shared nothing-here state. An action, when given, is the
 // way out (a button under the text).
 func emptyState(c *ui.Context, title, detail string, action ...func()) {

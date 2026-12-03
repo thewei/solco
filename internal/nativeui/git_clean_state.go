@@ -86,11 +86,11 @@ func (s *Shell) gitCleanState(c *ui.Context, title, detail string) {
 							s.pushRepo()
 						}
 					case st.Ahead > 0:
-						if compactPrimaryButton(c, "Push "+itoa(st.Ahead)+" commit"+pluralS(st.Ahead)).Disabled(busy).Clicked() {
+						if iconCountPrimary(c, iconArrowUp, st.Ahead, "Push "+itoa(st.Ahead)+" commit"+pluralS(st.Ahead)).Disabled(busy).Clicked() {
 							s.pushRepo()
 						}
 					case st.Behind > 0:
-						if compactPrimaryButton(c, "Pull "+itoa(st.Behind)+" commit"+pluralS(st.Behind)).Disabled(busy).Clicked() {
+						if iconCountPrimary(c, iconArrowDown, st.Behind, "Pull "+itoa(st.Behind)+" commit"+pluralS(st.Behind)).Disabled(busy).Clicked() {
 							s.pullRepo()
 						}
 					default:
@@ -115,7 +115,7 @@ func (s *Shell) gitCleanState(c *ui.Context, title, detail string) {
 				// The way back to the Terminal is drawn only where the center is
 				// not on it already: beside a visible Terminal the button did
 				// nothing (2026-11-08).
-				if s.surface.current() != WorkspaceSurfaceTerminal && compactButton(c, "Open Terminal").Clicked() {
+				if s.surface.current() != WorkspaceSurfaceTerminal && iconAction(c, iconTerminal, "Open Terminal").Clicked() {
 					s.showSurface(WorkspaceSurfaceTerminal)
 				}
 			})
