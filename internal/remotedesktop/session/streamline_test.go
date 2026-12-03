@@ -34,7 +34,7 @@ func TestAStatsTickWithFramesLogsTheStreamLine(t *testing.T) {
 	r.s.sc.glideFrames.Add(5)
 	r.s.sendStats()
 	out := buf.String()
-	for _, want := range []string{"remote desktop stream", "scroll_events=7", "key_requests=0", "scroll_gap_p50_ms=20", "scroll_gap_p95_ms=60", "glide_frames=5", "frame_max_kb=6", "key_max_kb=2", "estimate_kbps=0"} {
+	for _, want := range []string{"remote desktop stream", "scroll_events=7", "key_requests=0", "scroll_gap_p50_ms=20", "scroll_gap_p95_ms=60", "glide_frames=5", "frame_max_kb=6", "key_max_kb=2", "estimate_kbps=0", "scroll_gestures=0", "scroll_to_content_max_ms=0"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("log lacks %q:\n%s", want, out)
 		}

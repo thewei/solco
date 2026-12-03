@@ -20,6 +20,26 @@ func regionKeyOf(displayID, windowID string, w, h int) string {
 	return fmt.Sprintf("%s|%s|%dx%d", displayID, windowID, w, h)
 }
 
+func nativeScopeOf(displayID, windowID string, tier protocol.Tier) string {
+	return fmt.Sprintf("%s|%s|%s", displayID, windowID, tier)
+}
+
+// nativeStillFitsLocked: native survives a resize of the same window on the same display and tier (2026-12-03: it used to
+// drop at every fit, so a rotation restarted the capture twice, the second time when the phone asked for native again), as
+// long as the new native frame still has more pixels than the tier's frame. d is the display being set.
+func (s *Session) nativeStillFitsLocked(d protocol.DisplayInfo) bool {
+	if s.region != nil || s.nativeScope != nativeScopeOf(d.ID, s.win.info.ID, s.cfg.Tier) {
+		return false
+	}
+	base := d
+	if s.win.active() {
+		base = s.win.asDisplay()
+	}
+	nw, nh := protocol.NativeSize(base)
+	fw, fh := protocol.Specs[s.cfg.Tier].WithFPS(s.fps).Size(base)
+	return nw*nh > fw*fh
+}
+
 // regionBaseLocked is what the full picture is a picture of: the display, or the window's source rectangle.
 func (s *Session) regionBaseLocked() protocol.DisplayInfo {
 	if s.win.active() {
@@ -127,6 +147,7 @@ func (s *Session) setRegion(want *protocol.Region, native bool) {
 	_, moves := s.cap.(platform.RegionMover)
 	move := moves && s.sharing && !native && !s.native && next != nil && s.region != nil && sameBlockSize(*next, *s.region)
 	s.region, s.native = next, native
+	s.nativeScope = nativeScopeOf(s.display.ID, s.win.info.ID, s.cfg.Tier)
 	fw, fh := protocol.Specs[s.cfg.Tier].WithFPS(s.fps).Size(s.regionBaseLocked())
 	s.regionKey = regionKeyOf(s.display.ID, s.win.info.ID, fw, fh) // the key setDisplayLocked derives
 	if !move {

@@ -65,6 +65,7 @@ func (s *Session) fitNow(vp protocol.Viewport, stageWidth float64, again ...bool
 		return
 	}
 	w, h := vp.Size()
+	began := time.Now()
 	ctx, cancel := context.WithTimeout(s.ctx, 20*time.Second)
 	defer cancel()
 	res, err := s.fitOnStageOrScreen(ctx, api, id, w, h, stageWidth)
@@ -102,7 +103,7 @@ func (s *Session) fitNow(vp protocol.Viewport, stageWidth float64, again ...bool
 		askW, askH = stageWidth, stageWidth*h/w
 	}
 	s.log.Info("remote desktop window fitted", "clamped", clamped, "stage", res.OnStage,
-		"asked_w", int(askW+0.5), "asked_h", int(askH+0.5), "applied_w", int(applied.Width+0.5), "applied_h", int(applied.Height+0.5))
+		"asked_w", int(askW+0.5), "asked_h", int(askH+0.5), "applied_w", int(applied.Width+0.5), "applied_h", int(applied.Height+0.5), "took_ms", time.Since(began).Milliseconds())
 	s.restartWindow()
 	s.autoTextSize(id) // the first fit of a window gives it its app's remembered size (a later fit finds it already sized)
 }

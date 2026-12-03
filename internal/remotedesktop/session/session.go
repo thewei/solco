@@ -177,6 +177,7 @@ type Session struct {
 	restarts    []time.Time      // recent unplanned capture restarts (guarded by mu)
 	hideCursor  bool             // the phone asked for the Mac's pointer to stay out of the video
 	region      *protocol.Region // the block of the picture being captured; nil = all of it (guarded by mu)
+	nativeScope string           // display|window|tier the native frame was asked under (guarded by mu); a resize inside it keeps native
 	regionKey   string           // the geometry the block (or native frame) was asked for (guarded by mu); another one drops it
 	fitSeq      atomic.Uint64    // the newest window.fit asked for; an older one waiting its turn steps aside
 	fitMu       sync.Mutex       // one fit's resize at a time
@@ -317,9 +318,13 @@ func (s *Session) setDisplayLocked(d protocol.DisplayInfo, all []protocol.Displa
 		w, h = spec.Size(s.win.asDisplay())
 	}
 	s.display = d
-	if (s.region != nil || s.native) && s.regionKey != regionKeyOf(d.ID, s.win.info.ID, w, h) {
-		s.region, s.native = nil, false // another display, window, window size or tier: the block names pixels that are gone
-		spec = s.specLocked()
+	if key := regionKeyOf(d.ID, s.win.info.ID, w, h); (s.region != nil || s.native) && s.regionKey != key {
+		if s.native && s.nativeStillFitsLocked(d) {
+			s.regionKey = key // the same window resized (a fit): the native frame is worked out from the window's own pixels at each start
+		} else {
+			s.region, s.native = nil, false // another display, window, window size or tier: the block names pixels that are gone
+			spec = s.specLocked()
+		}
 	}
 	s.state = protocol.SessionState{
 		Mode: s.cfg.Mode, DisplayID: d.ID, Displays: all, Tier: s.cfg.Tier, Region: s.regionCopyLocked(), Native: s.native,
@@ -819,9 +824,12 @@ func (s *Session) sendStats() {
 	if !prev.at.IsZero() && frames > prev.frames {
 		gaps, maxBytes, keyBytes := s.stream.take()
 		sg := s.sc.takeScrollGaps()
+		toFrame, toScroll := s.stream.takeLatency()
+		slop := s.sc.takeSlops()
 		s.log.Info("remote desktop stream", "fps", int(st.FPS+0.5), "kbps", st.BitrateKbps, "target_kbps", s.sc.targetKbps.Load(), "estimate_kbps", s.sc.estimateKbps.Load(),
 			"frame_gap_p50_ms", ms(gaps.P50), "frame_gap_p95_ms", ms(gaps.P95), "frame_gap_max_ms", ms(gaps.Max), "frame_max_kb", maxBytes/1024, "key_max_kb", keyBytes/1024,
-			"dropped", st.FramesDropped, "keyframes", st.KeyframesSent, "key_requests", st.KeyframeRequest, "scroll_events", s.sc.scrollEvents.Swap(0), "scroll_gap_p50_ms", ms(sg.P50), "scroll_gap_p95_ms", ms(sg.P95), "glide_frames", s.sc.glideFrames.Swap(0), "rtt_ms", st.RTTMillis, "path", st.PathType)
+			"dropped", st.FramesDropped, "keyframes", st.KeyframesSent, "key_requests", st.KeyframeRequest, "scroll_events", s.sc.scrollEvents.Swap(0), "scroll_gap_p50_ms", ms(sg.P50), "scroll_gap_p95_ms", ms(sg.P95), "glide_frames", s.sc.glideFrames.Swap(0),
+			"scroll_gestures", toFrame.N, "scroll_slop_p50_ms", ms(slop.P50), "scroll_slop_max_ms", ms(slop.Max), "scroll_to_frame_p50_ms", ms(toFrame.P50), "scroll_to_frame_max_ms", ms(toFrame.Max), "scroll_to_content_p50_ms", ms(toScroll.P50), "scroll_to_content_max_ms", ms(toScroll.Max), "rtt_ms", st.RTTMillis, "path", st.PathType)
 	}
 }
 

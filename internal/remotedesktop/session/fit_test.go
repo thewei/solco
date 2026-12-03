@@ -566,3 +566,35 @@ func TestAPhoneTurnedBackAndForthEndsOnItsLastOrientationWithoutFittingTheOnesIn
 		t.Fatalf("state = %+v", st)
 	}
 }
+
+// A rotation used to restart the capture twice: the fit dropped native (the window's pixels changed), then the phone asked for
+// it again 0.3 s later. Native belongs to the window and the tier, not to one size of it.
+func TestAFitKeepsTheNativePictureSoARotationRestartsTheCaptureOnce(t *testing.T) {
+	f := newFitRig(t, protocol.ModeFullControl)
+	f.cap.regionOK = true
+	f.openFitted(t)
+	f.s.OnControl(nativeMsg())
+	waitFor(t, "native", func() bool { return f.s.State().Native })
+	before := f.cap.startCount()
+
+	bigger := map[string]any{"w": 430, "h": 932, "scale": 3, "insets": map[string]any{"top": 0, "bottom": 0, "left": 0, "right": 0}}
+	f.s.OnControl(ctl("window.fit", "viewport", bigger))
+	waitFor(t, "the fit restarted the capture", func() bool { return f.cap.startCount() > before })
+	time.Sleep(100 * time.Millisecond)
+	cfg := f.cap.lastStart()
+	f.s.mu.Lock()
+	nw, nh := protocol.NativeSize(f.s.win.asDisplay())
+	f.s.mu.Unlock()
+	if st := f.s.State(); !st.Native || cfg.FPS != 30 || cfg.Width != nw || cfg.Height != nh {
+		t.Fatalf("after the fit: native=%v cfg=%dx%d@%d, want native %dx%d@30", st.Native, cfg.Width, cfg.Height, cfg.FPS, nw, nh)
+	}
+	if got := f.cap.startCount(); got != before+1 {
+		t.Fatalf("the fit restarted the capture %d times, want once", got-before)
+	}
+	// the phone asking for native again (it re-decides after every state) is already satisfied
+	f.s.OnControl(nativeMsg())
+	time.Sleep(100 * time.Millisecond)
+	if got := f.cap.startCount(); got != before+1 {
+		t.Fatalf("a repeated native ask restarted the capture: %d starts", got-before)
+	}
+}

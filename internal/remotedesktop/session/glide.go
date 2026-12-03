@@ -32,11 +32,14 @@ func (s *Session) scrollAccept(m *protocol.PointerScroll) bool {
 	switch m.Phase {
 	case protocol.ScrollPhaseBegan:
 		s.sc.scrollEnded()
+		s.sc.scrollBegan(now)
 		s.finger.begin(now)
 	case protocol.ScrollPhaseChanged:
 		s.finger.arrive(now)
 		s.sc.scrollEvents.Add(1)
-		s.sc.scrollArrived(now)
+		if s.sc.scrollArrived(now) {
+			s.stream.arm(now)
+		}
 	case protocol.ScrollPhaseEnded:
 		s.sc.scrollEnded()
 		s.finger.arrive(now)

@@ -17,6 +17,23 @@ type streamWindow struct {
 	gaps     []time.Duration
 	maxBytes int
 	keyBytes int
+
+	// How long a gesture waits for the picture (2026-12-03: "it starts to scroll late" had no number on this side): from a
+	// gesture's first finger event to the next frame sent, and to the next frame big enough to carry scrolled content
+	// (a still picture's frames are a few hundred bytes).
+	armed             time.Time
+	gotAny            bool
+	toFrame, toScroll []time.Duration
+}
+
+// contentFrameBytes: a frame at least this big is scrolled content, not a still picture's repeat.
+const contentFrameBytes = 4096
+
+// arm starts timing a gesture; the first finger event of it.
+func (w *streamWindow) arm(now time.Time) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.armed, w.gotAny = now, false
 }
 
 func (w *streamWindow) frame(now time.Time, size int, key bool) {
@@ -26,6 +43,17 @@ func (w *streamWindow) frame(now time.Time, size int, key bool) {
 		w.gaps = append(w.gaps, now.Sub(w.last))
 	}
 	w.last = now
+	if !w.armed.IsZero() {
+		if !w.gotAny && len(w.toFrame) < maxGaps {
+			w.toFrame, w.gotAny = append(w.toFrame, now.Sub(w.armed)), true
+		}
+		if size >= contentFrameBytes {
+			if len(w.toScroll) < maxGaps {
+				w.toScroll = append(w.toScroll, now.Sub(w.armed))
+			}
+			w.armed = time.Time{}
+		}
+	}
 	if size > w.maxBytes {
 		w.maxBytes = size
 	}
@@ -45,6 +73,15 @@ func (w *streamWindow) take() (gapStats, int, int) {
 	return st, max, key
 }
 
+// takeLatency returns the gesture-to-picture times of the window and starts anew.
+func (w *streamWindow) takeLatency() (toFrame, toScroll gapStats) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	toFrame, toScroll = summarize(w.toFrame), summarize(w.toScroll)
+	w.toFrame, w.toScroll = nil, nil
+	return
+}
+
 // streamCounters are the session-wide numbers the line needs besides frames and bytes.
 type streamCounters struct {
 	scrollEvents atomic.Int64 // finger scroll events applied since the last line
@@ -57,17 +94,43 @@ type streamCounters struct {
 	mu         sync.Mutex
 	lastScroll time.Time
 	scrollGaps []time.Duration // arrival gaps of finger scroll events since the last line
+	beganAt    time.Time       // a gesture's `began`, until its first `changed` arrives
+	slops      []time.Duration // began → first changed: what the finger spent moving before the phone started the scroll
+}
+
+// scrollBegan records a gesture's `began`.
+func (c *streamCounters) scrollBegan(now time.Time) {
+	c.mu.Lock()
+	c.beganAt = now
+	c.mu.Unlock()
+}
+
+func (c *streamCounters) takeSlops() gapStats {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	st := summarize(c.slops)
+	c.slops = nil
+	return st
 }
 
 // scrollArrived records the arrival of one finger scroll event: how evenly the phone sends them is the first thing to
 // read when the picture is scrolling in steps.
-func (c *streamCounters) scrollArrived(now time.Time) {
+// It reports whether this is the gesture's first.
+func (c *streamCounters) scrollArrived(now time.Time) (first bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	first = c.lastScroll.IsZero()
+	if first && !c.beganAt.IsZero() {
+		if len(c.slops) < maxGaps {
+			c.slops = append(c.slops, now.Sub(c.beganAt))
+		}
+		c.beganAt = time.Time{}
+	}
 	if !c.lastScroll.IsZero() && len(c.scrollGaps) < maxGaps*4 {
 		c.scrollGaps = append(c.scrollGaps, now.Sub(c.lastScroll))
 	}
 	c.lastScroll = now
+	return first
 }
 
 // scrollEnded forgets the last arrival: the pause between two gestures is not a gap.

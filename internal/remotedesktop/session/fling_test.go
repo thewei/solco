@@ -280,3 +280,37 @@ func TestTheStreamWindowReportsFrameGapsAndTheBiggestFrames(t *testing.T) {
 		t.Fatalf("second window = %+v max=%d", gaps, maxBytes)
 	}
 }
+
+// "It starts to scroll late" needs a number on this side: gesture start to the next frame, and to the next frame that
+// carries scrolled content (a still picture's repeats are small).
+func TestTheStreamWindowTimesAGestureToItsFirstFrameAndItsFirstContentFrame(t *testing.T) {
+	var w streamWindow
+	t0 := time.Unix(100, 0)
+	w.frame(t0, 300, false) // before any gesture: not counted
+	w.arm(t0.Add(10 * time.Millisecond))
+	w.frame(t0.Add(40*time.Millisecond), 300, false)  // a repeat of the still picture
+	w.frame(t0.Add(90*time.Millisecond), 9000, false) // the scrolled picture
+	w.frame(t0.Add(120*time.Millisecond), 9000, false)
+	toFrame, toScroll := w.takeLatency()
+	if toFrame.N != 1 || toFrame.Max != 30*time.Millisecond || toScroll.N != 1 || toScroll.Max != 80*time.Millisecond {
+		t.Fatalf("to frame %+v, to content %+v", toFrame, toScroll)
+	}
+	if a, b := w.takeLatency(); a.N != 0 || b.N != 0 {
+		t.Fatalf("the window did not start anew: %+v %+v", a, b)
+	}
+}
+
+func TestTheFingerWaitBetweenBeganAndTheFirstChangedIsMeasuredOncePerGesture(t *testing.T) {
+	var c streamCounters
+	t0 := time.Unix(100, 0)
+	c.scrollBegan(t0)
+	if !c.scrollArrived(t0.Add(180 * time.Millisecond)) {
+		t.Fatal("the first changed was not the first")
+	}
+	if c.scrollArrived(t0.Add(200 * time.Millisecond)) {
+		t.Fatal("the second changed counted as the first")
+	}
+	if st := c.takeSlops(); st.N != 1 || st.Max != 180*time.Millisecond {
+		t.Fatalf("slops = %+v", st)
+	}
+}
