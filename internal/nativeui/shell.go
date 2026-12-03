@@ -820,6 +820,7 @@ func NewShell(opts ...ShellOption) *Shell {
 	s.stagedPaneHeight = 220
 	s.sidebarW = sidebarWidth
 	s.nav.hosts.OnMove = s.followHostCursor
+	s.nav.feedback.OnMove = s.followFeedbackCursor
 	s.unstagedOpen, s.stagedOpen = true, true
 	// Stores fall back to memory when no user-data dir is injected
 	// (headless tests); production wires scripts.json through WithUserDataDir.

@@ -2,7 +2,7 @@ package nativeui
 
 /**
  * [INPUT]: 依赖 FeedbackBridge（Snapshot/Answer/End/DeleteThreads/OpenProject）、ui/markdown、controls.go 统一控件
- * [OUTPUT]: nativeFeedbackState、Shell.nativeFeedbackPage（/feedback 原生 MyGo 收件箱：左侧线程搜索与列表，右侧时间线与单选/多选/文本作答表单）
+ * [OUTPUT]: nativeFeedbackState、Shell.nativeFeedbackPage（/feedback 原生 MyGo 收件箱：左侧线程搜索与列表（listNav：↑/↓ 移动并选中、搜索框 ↓ 进列表），右侧时间线与单选/多选/文本作答表单）
  * [POS]: 桌面端 /feedback 的原生 MyGo 表现层，替代 frontend/src/feedback/FeedbackPage.tsx WebView；broker 仍为唯一数据所有者
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -21,20 +21,32 @@ import (
 const nativeFeedbackPollGap = 3 * time.Second
 
 type nativeFeedbackState struct {
-	view       *FeedbackView
-	selected   string
-	query      string
-	lastQuery  string
-	loading    bool
-	lastPoll   time.Time
-	errMsg     string
-	submitting bool
+	view      *FeedbackView
+	selected  string
+	query     string
+	lastQuery string
+	// lastSelected is the thread the last snapshot was asked for: a cursor
+	// that moved while it was in flight is caught up by the next pass.
+	lastSelected string
+	loading      bool
+	lastPoll     time.Time
+	errMsg       string
+	submitting   bool
 	// detailOpen is the compact (single-column) layout's "showing a thread"
 	// flag: the list and the thread are separate screens there, like a phone.
 	detailOpen bool
 
 	// Per-ask, per-question draft answers: askID -> questionID -> Answer
 	drafts map[string]map[string]feedback.Answer
+}
+
+// detailBehind reports a selection no snapshot was asked for yet and whose
+// timeline is not on screen: the cursor moved while a read was in flight.
+func (nf *nativeFeedbackState) detailBehind() bool {
+	if nf.selected == "" || nf.selected == nf.lastSelected {
+		return false
+	}
+	return nf.view == nil || nf.view.Detail == nil || nf.view.Detail.ID != nf.selected
 }
 
 func (nf *nativeFeedbackState) ensureDrafts() {
@@ -65,12 +77,13 @@ func (s *Shell) refreshNativeFeedback(force bool) {
 		return
 	}
 	now := timeNow()
-	if !force && nf.lastQuery == nf.query && !nf.lastPoll.IsZero() && now.Sub(nf.lastPoll) < nativeFeedbackPollGap {
+	if !force && nf.lastQuery == nf.query && !nf.detailBehind() && !nf.lastPoll.IsZero() && now.Sub(nf.lastPoll) < nativeFeedbackPollGap {
 		return
 	}
 	nf.loading = true
 	nf.lastPoll = now
 	nf.lastQuery = nf.query
+	nf.lastSelected = nf.selected
 	sel := nf.selected
 	q := nf.query
 	bridge := NewFeedbackBridge(s)
@@ -156,6 +169,19 @@ func (s *Shell) nativeFeedbackPage(c *ui.Context) {
 	})
 }
 
+// followFeedbackCursor selects a thread — a click, Enter, or the list's ↑/↓
+// (listNav's OnMove) — and asks for its timeline. The refresh is also asked
+// for by the next pass when it was skipped because one was in flight.
+func (s *Shell) followFeedbackCursor(id string) {
+	nf := &s.feedback.native
+	if nf.selected == id {
+		return
+	}
+	nf.selected = id
+	s.feedback.current = id
+	s.refreshNativeFeedback(true)
+}
+
 // feedbackSplitMin is the page width below which the thread list and the
 // thread are separate screens instead of two columns.
 const feedbackSplitMin float32 = 720
@@ -197,7 +223,11 @@ func (s *Shell) feedbackThreadList(c *ui.Context, cst chatStyle, view *FeedbackV
 		ui.Column(c).Grow(1).FillHeight().MinWidth(0).Background(cst.Content).Children(func() {
 			ui.Column(c).FillWidth().Shrink(0).Padding(12, 12, 8, 12).Gap(8).Children(func() {
 				q := nf.query
-				searchField(c.Key("fb-search"), &q).FillWidth().Placeholder("Search threads…")
+				field := searchField(c.Key("fb-search"), &q).FillWidth().Placeholder("Search threads…")
+				// ↓ in the search field steps into the list, as in the sidebar's lists.
+				if len(view.Threads) > 0 && field.Shortcut(0, ui.KeyDown) {
+					s.nav.feedback.enter(c, view.Threads[0].ID)
+				}
 				if q != nf.query {
 					nf.query = q
 					s.refreshNativeFeedback(true)
@@ -220,52 +250,54 @@ func (s *Shell) feedbackThreadList(c *ui.Context, cst chatStyle, view *FeedbackV
 				return
 			}
 
-			ui.Scroll(c).Grow(1).FillWidth().Children(func() {
+			s.navList(c, &s.nav.feedback, false, ui.Scroll(c).Grow(1).FillWidth(), func() {
 				ui.Column(c).FillWidth().Padding(2, 8, 12, 8).Gap(2).Children(func() {
 					for _, th := range view.Threads {
 						thread := th
 						active := nf.selected == thread.ID
-						row := ui.Column(c.Key("fb-th:"+thread.ID)).FillWidth().Padding(8, 10).Gap(3).Radius(8).Cursor(ui.CursorPointer)
-						if active {
+						// A button row, so ↑/↓ (listNav) and Enter reach it, not only the pointer.
+						row := ui.ButtonBase(c.Key("fb-th:"+thread.ID)).FillWidth().Padding(8, 10).Radius(8).
+							Cursor(ui.CursorPointer).FocusRing(false).Label(thread.Title)
+						switch {
+						case active, s.nav.feedback.showsCursor(row):
 							row.Background(cst.Tint2)
-						} else if row.Hovered() {
+						case row.Hovered():
 							row.Background(cst.Tint)
 						}
 						row.Transition(listRowMotion)
+						s.nav.feedback.row(c, row, navRow{Key: thread.ID, Pick: active})
 						row.Children(func() {
-							ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-								if thread.Waiting > 0 {
-									ui.Box(c).Size(7, 7).Radius(3.5).Background(cst.Accent).Shrink(0)
+							ui.Column(c).Grow(1).MinWidth(0).Gap(3).PassThrough().Children(func() {
+								ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+									if thread.Waiting > 0 {
+										ui.Box(c).Size(7, 7).Radius(3.5).Background(cst.Accent).Shrink(0)
+									}
+									weight := WeightMedium
+									if thread.Waiting > 0 {
+										weight = WeightSemibold
+									}
+									ui.Text(c, thread.Title).FontSize(13).FontWeight(weight).TextColor(cst.Ink1).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+									if thread.Waiting > 1 {
+										ui.Row(c).Padding(1, 6).Radius(chatPillRadius).Background(cst.AccentSoft).Shrink(0).Children(func() {
+											ui.Text(c, fmt.Sprintf("%d", thread.Waiting)).FontSize(11).FontWeight(WeightMedium).TextColor(cst.Accent).SingleLine()
+										})
+									}
+									if thread.LastAt > 0 {
+										ui.Text(c, agentAgo(time.UnixMilli(thread.LastAt), timeNow())).FontSize(11).TextColor(cst.Ink4).SingleLine().Shrink(0)
+									}
+								})
+								meta := strings.TrimSpace(strings.Join(nonEmptyStrings([]string{thread.Project, thread.Client}), " · "))
+								if meta != "" {
+									ui.Text(c, meta).FontSize(11.5).TextColor(cst.Ink3).SingleLine().Ellipsis("…")
 								}
-								weight := WeightMedium
-								if thread.Waiting > 0 {
-									weight = WeightSemibold
-								}
-								ui.Text(c, thread.Title).FontSize(13).FontWeight(weight).TextColor(cst.Ink1).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-								if thread.Waiting > 1 {
-									ui.Row(c).Padding(1, 6).Radius(chatPillRadius).Background(cst.AccentSoft).Shrink(0).Children(func() {
-										ui.Text(c, fmt.Sprintf("%d", thread.Waiting)).FontSize(11).FontWeight(WeightMedium).TextColor(cst.Accent).SingleLine()
-									})
-								}
-								if thread.LastAt > 0 {
-									ui.Text(c, agentAgo(time.UnixMilli(thread.LastAt), timeNow())).FontSize(11).TextColor(cst.Ink4).SingleLine().Shrink(0)
+								if p := strings.TrimSpace(thread.Preview); p != "" {
+									ui.Text(c, p).FontSize(11.5).TextColor(cst.Ink4).SingleLine().Ellipsis("…")
 								}
 							})
-							meta := strings.TrimSpace(strings.Join(nonEmptyStrings([]string{thread.Project, thread.Client}), " · "))
-							if meta != "" {
-								ui.Text(c, meta).FontSize(11.5).TextColor(cst.Ink3).SingleLine().Ellipsis("…")
-							}
-							if p := strings.TrimSpace(thread.Preview); p != "" {
-								ui.Text(c, p).FontSize(11.5).TextColor(cst.Ink4).SingleLine().Ellipsis("…")
-							}
 						})
-						if row.Clicked() {
+						if row.Clicked() { // the pointer, Enter and Space
 							nf.detailOpen = true
-							if nf.selected != thread.ID {
-								nf.selected = thread.ID
-								s.feedback.current = thread.ID
-								s.refreshNativeFeedback(true)
-							}
+							s.followFeedbackCursor(thread.ID)
 						}
 					}
 				})
