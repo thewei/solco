@@ -386,15 +386,15 @@ func TestTitlebarTabsFollowFocusedPaneScriptAndDir(t *testing.T) {
 	if len(tabs) != 2 {
 		t.Fatalf("tabs = %d, want 2", len(tabs))
 	}
-	if tabs[0].Label != "solco · deploy.sh" || !tabs[0].HasState || tabs[0].Tone != ToneWorking || tabs[0].Service {
-		t.Fatalf("t1 focused on w3:p1H = %+v, want 'solco · deploy.sh' working spinner", tabs[0])
+	if tabs[0].Label != "deploy.sh · solco" || !tabs[0].HasState || tabs[0].Tone != ToneWorking || tabs[0].Service {
+		t.Fatalf("t1 focused on w3:p1H = %+v, want 'deploy.sh · solco' working spinner", tabs[0])
 	}
 	if tabs[0].Detail != "Running deploy.sh (bash ./scripts/deploy.sh)" {
 		t.Fatalf("t1 detail = %q", tabs[0].Detail)
 	}
 	// Unselected multi-pane tab follows its layout's FocusedPaneID (w3:p3).
-	if tabs[1].Label != "backend · Neovim" || !tabs[1].HasState || tabs[1].Tone != ToneWorking {
-		t.Fatalf("t2 focused on w3:p3 = %+v, want 'backend · Neovim' working spinner", tabs[1])
+	if tabs[1].Label != "Neovim · backend" || !tabs[1].HasState || tabs[1].Tone != ToneWorking {
+		t.Fatalf("t2 focused on w3:p3 = %+v, want 'Neovim · backend' working spinner", tabs[1])
 	}
 
 	// Switching focus inside t1 to idle w3:p2 updates the Tab chip to w3:p2.
@@ -431,9 +431,9 @@ func TestTitlebarTabsRenderScriptAndHoverDetails(t *testing.T) {
 
 	tester := ui.NewTester(s.View, 1400, 800)
 	tester.Frame()
-	chip, ok := tester.Find("solco · train.py")
+	chip, ok := tester.Find("train.py · solco")
 	if !ok {
-		t.Fatalf("missing script tab chip 'solco · train.py'; texts=%q", tester.Texts())
+		t.Fatalf("missing script tab chip 'train.py · solco'; texts=%q", tester.Texts())
 	}
 	tester.Move(chip.X+chip.W/2, chip.Y+chip.H/2)
 	tester.Advance(2 * time.Second)

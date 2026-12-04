@@ -161,7 +161,7 @@ func (s *Shell) projectItems(c *ui.Context) {
 				paneAct := activity[pane.ID]
 				if !isAgent {
 					if runName, runDetail, isBusy := s.paneRunningLabel(pane); runName != "" {
-						label = withDirPrefix(pane.CWD, runName)
+						label = withDirSuffix(pane.CWD, runName)
 						if isBusy && !paneAct.On && runDetail != "" {
 							paneAct = sidebarActivity{On: true, Tone: ToneWorking, Detail: runDetail}
 						}

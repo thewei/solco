@@ -77,7 +77,7 @@ func (s *Shell) breadcrumbSegmentsWithTheme(dark bool) []crumbSegment {
 				paneMark = brand
 			}
 			if runName, _, _ := s.paneRunningLabel(*p); runName != "" {
-				paneLabel = withDirPrefix(p.CWD, runName)
+				paneLabel = withDirSuffix(p.CWD, runName)
 			}
 		}
 		path = append(path, crumbSegment{label: paneLabel, kind: "pane", id: p.TabID, mark: paneMark})

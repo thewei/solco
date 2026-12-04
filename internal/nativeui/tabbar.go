@@ -13,7 +13,7 @@ import (
 
 /**
  * [INPUT]: 依赖 mygo/ui 的 ScrollHorizontal/ScrollState（滚动与跟随选中）、Herdr 投影的 Tab/Pane、project_tree 的 tabRowMark/liveAgentStatus/tabMenuItems、service_index 的 sidebarActivity 汇总、status_indicator 的状态槽位、gorex_style 的 chip 面
- * [OUTPUT]: 对外提供 Shell.tabsInTitleBar（设置开关的读法）、Shell.resolveTabDisplay / Shell.focusedPaneForTab / Shell.paneRunningLabel（跟随 Tab 聚焦 Pane 的运行脚本/应用名称、目录前缀与状态投影，Tab 条/树/面包屑共用）、Shell.titlebarTabs（当前 Workspace 的 Tab 清单模型，纯数据）、Shell.tabBarRow（标题栏浏览器式 Tab 条：每个 Tab 一枚 chip——品牌图/标题/状态槽位/悬停关闭，拥挤时等宽收缩到仅图标+状态、悬停信息卡、All Tabs ▾ 菜单、chip 拖拽：两端各 25% 排序走 reorderTree→tab.move、中段 50% 并入该 Tab 走 mergeTabs，过了地板才滚动+‹ ›，末尾 + 新建）
+ * [OUTPUT]: 对外提供 Shell.tabsInTitleBar（设置开关的读法）、Shell.resolveTabDisplay / Shell.focusedPaneForTab / Shell.paneRunningLabel（跟随 Tab 聚焦 Pane 的运行脚本/应用名称、目录后缀与状态投影，Tab 条/树/面包屑共用）、Shell.titlebarTabs（当前 Workspace 的 Tab 清单模型，纯数据）、Shell.tabBarRow（标题栏浏览器式 Tab 条：每个 Tab 一枚 chip——品牌图/标题/状态槽位/悬停关闭，拥挤时等宽收缩到仅图标+状态、悬停信息卡、All Tabs ▾ 菜单、chip 拖拽：两端各 25% 排序走 reorderTree→tab.move、中段 50% 并入该 Tab 走 mergeTabs，过了地板才滚动+‹ ›，末尾 + 新建）
  * [POS]: 设置「Show Tabs in Sidebar」关闭时占据面包屑位置的 Tab 条（2026-10-30 用户拍板，design: designs/agent-surfaces，Flat 样式——与面包屑 ghost chip 同族）；Tab 仍是 Herdr 的 Tab：点击走 selectTab、关闭走同一个 close-tab 确认、新建走 newProjectTab，没有第二套 Tab 状态；此时侧栏 Workspace 树只列 Workspace
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -122,7 +122,7 @@ func (s *Shell) paneRunningLabel(pane herdr.Pane) (name, detail string, running 
 	return name, detail, running
 }
 
-func dirPrefixForCWD(cwd string) string {
+func dirSuffixForCWD(cwd string) string {
 	cwd = strings.TrimSpace(cwd)
 	if cwd == "" || cwd == "/" {
 		return ""
@@ -137,16 +137,16 @@ func dirPrefixForCWD(cwd string) string {
 	return base
 }
 
-func withDirPrefix(cwd, label string) string {
+func withDirSuffix(cwd, label string) string {
 	label = strings.TrimSpace(label)
 	if label == "" {
 		return ""
 	}
-	prefix := dirPrefixForCWD(cwd)
-	if prefix == "" || label == prefix || titleSpellsOutDir(label, cwd) || strings.HasPrefix(label, prefix+" · ") {
+	suffix := dirSuffixForCWD(cwd)
+	if suffix == "" || label == suffix || titleSpellsOutDir(label, cwd) || strings.HasSuffix(label, " · "+suffix) {
 		return label
 	}
-	return prefix + " · " + label
+	return label + " · " + suffix
 }
 
 func isDefaultTabLabel(tab herdr.Tab, focused *herdr.Pane) bool {
@@ -191,13 +191,13 @@ func (s *Shell) resolveTabDisplay(tab herdr.Tab, panes []herdr.Pane, activity ma
 				}
 			}
 		} else if runName, _, _ := s.paneRunningLabel(*focused); runName != "" {
-			label = withDirPrefix(focused.CWD, runName)
+			label = withDirSuffix(focused.CWD, runName)
 		} else if isDefaultTabLabel(tab, focused) {
-			if prefix := dirPrefixForCWD(focused.CWD); prefix != "" {
+			if suffix := dirSuffixForCWD(focused.CWD); suffix != "" {
 				if !isDefaultPaneLabel(*focused) && !titleSpellsOutDir(focused.Label, focused.CWD) {
-					label = withDirPrefix(focused.CWD, focused.Label)
+					label = withDirSuffix(focused.CWD, focused.Label)
 				} else {
-					label = prefix
+					label = suffix
 				}
 			}
 		}
