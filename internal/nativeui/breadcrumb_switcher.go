@@ -51,34 +51,9 @@ func (s *Shell) breadcrumbSegmentsWithTheme(dark bool) []crumbSegment {
 		path = append(path, crumbSegment{label: p.Label, kind: "project", id: p.ID, mark: visualMark{svg: iconFolder}})
 	}
 	if t := s.selectedTab(); t != nil {
-		tabMark := visualMark{svg: iconTab}
-		tabLabel := t.Label
 		panes := panesForTab(s.projection, t.ID)
-		if len(panes) == 1 {
-			if a := s.paneAgent(panes[0].ID); a != nil {
-				tabMark, _ = s.agentMarkForPane(panes[0].ID, dark)
-				// A live agent's crumb speaks its conversation title, the
-				// same one the sidebar rows and Agents section carry.
-				if title, ok := s.agentCardTitleForPane(panes[0].ID); ok {
-					tabLabel = title
-				} else if tabLabel == "" || tabLabel == "Tab" {
-					tabLabel = a.Name
-					if tabLabel == "" {
-						if provider := agentProvider(a); provider != "" {
-							tabLabel = provider.DisplayName()
-						}
-					}
-				}
-			} else if brand, ok := s.procMarkForPaneWithTheme(panes[0].ID, dark); ok {
-				tabMark = brand
-				if tabLabel == "" || tabLabel == "Tab" {
-					if act, ok := s.serviceIndex.Panes[panes[0].ID]; ok && act.Proc != "" {
-						tabLabel = procFriendlyName(act.Proc)
-					}
-				}
-			}
-		}
-		path = append(path, crumbSegment{label: tabLabel, kind: "tab", id: t.ID, mark: tabMark})
+		disp := s.resolveTabDisplay(*t, panes, nil, dark, false)
+		path = append(path, crumbSegment{label: disp.Label, kind: "tab", id: t.ID, mark: disp.Mark})
 	}
 	if p := s.selectedPane(); p != nil && s.selectedTab() != nil && s.selectedTab().PaneCount > 1 {
 		paneMark := visualMark{svg: iconTerminal}
@@ -97,12 +72,12 @@ func (s *Shell) breadcrumbSegmentsWithTheme(dark bool) []crumbSegment {
 					}
 				}
 			}
-		} else if brand, ok := s.procMarkForPaneWithTheme(p.ID, dark); ok {
-			paneMark = brand
-			if paneLabel == "" || paneLabel == "Pane" || paneLabel == "Terminal" {
-				if act, ok := s.serviceIndex.Panes[p.ID]; ok && act.Proc != "" {
-					paneLabel = procFriendlyName(act.Proc)
-				}
+		} else {
+			if brand, ok := s.procMarkForPaneWithTheme(p.ID, dark); ok {
+				paneMark = brand
+			}
+			if runName, _, _ := s.paneRunningLabel(*p); runName != "" {
+				paneLabel = withDirPrefix(p.CWD, runName)
 			}
 		}
 		path = append(path, crumbSegment{label: paneLabel, kind: "pane", id: p.TabID, mark: paneMark})
@@ -260,30 +235,10 @@ func (s *Shell) crumbTabRows(c *ui.Context, projectID string) {
 	dark := c.Theme().Dark
 	for _, tab := range tabsForProject(s.projection, projectID) {
 		tab := tab
-		mark := visualMark{svg: iconTab}
-		label := tab.Label
 		panes := panesForTab(s.projection, tab.ID)
-		if len(panes) == 1 {
-			if a := s.paneAgent(panes[0].ID); a != nil {
-				mark, _ = s.agentMarkForPane(panes[0].ID, dark)
-				// Popover rows speak the same title as the crumb and the
-				// sidebar rows: the Agents section's card title.
-				if title, ok := s.agentCardTitleForPane(panes[0].ID); ok {
-					label = title
-				} else if label == "" || label == "Tab" {
-					label = a.Name
-					if label == "" {
-						if p := agentProvider(a); p != "" {
-							label = p.DisplayName()
-						}
-					}
-				}
-			} else if brand, ok := s.procMarkForPaneWithTheme(panes[0].ID, dark); ok {
-				mark = brand
-			}
-		}
+		disp := s.resolveTabDisplay(tab, panes, nil, dark, false)
 		dot := agent.ParseOperationalState(s.liveAgentStatus(tab.AgentStatus, panes))
-		row := crumbItemRow(c, mark, label, dot, tab.ID == s.selectedTabID)
+		row := crumbItemRow(c, disp.Mark, disp.Label, dot, tab.ID == s.selectedTabID)
 		if row.Clicked() {
 			s.crumbOpen = [3]bool{}
 			s.selectTab(tab.ID)

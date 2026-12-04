@@ -1,6 +1,6 @@
 /**
  * [INPUT]: internal/scripts（Detect/MergeCommands/MatchArgv/MatchTier/CommandEntry）、Shell.scriptStore、paneServiceActivity（service_index.go 的扫描产物）
- * [OUTPUT]: 对外提供 Shell.resolveServiceOrigins（仅扫描 lane 调用）、boundedArgv；serviceOrigins 字段供 render 读取
+ * [OUTPUT]: 对外提供 Shell.resolveServiceOrigins、Shell.resolveBusyOrigins（仅扫描 lane 调用）、boundedArgv；serviceOrigins/busyOrigins 字段供 render 读取
  * [POS]: 服务标题对齐的推断层（2026-11-03 用户拍板，scripts.MatchArgv 之上）：
  *   扫描 lane 把每个 Pane 前台进程组的 argv 与该目录的命令目录做匹配，paneID→
  *   条目名随 serviceIndex 一起在 win.Update 发布；render 只读 s.serviceOrigins，
@@ -62,17 +62,39 @@ func boundedArgv(argv []string) []string {
 // project files through the cached resolver); the result crosses to the
 // UI lane inside scanPaneServices' win.Update.
 func (s *Shell) resolveServiceOrigins(panes []herdr.Pane, acts map[string]paneServiceActivity) map[string]string {
-	out := make(map[string]string, len(acts))
+	argvs := make(map[string][][]string, len(acts))
+	for paneID, act := range acts {
+		if len(act.Argvs) > 0 {
+			argvs[paneID] = act.Argvs
+		}
+	}
+	return s.resolveArgvOrigins(panes, argvs)
+}
+
+// resolveBusyOrigins infers which command-menu entry each busy pane's
+// foreground processes belong to (covering scripts/tests without listening ports).
+func (s *Shell) resolveBusyOrigins(panes []herdr.Pane, busy map[string]paneBusyInfo) map[string]string {
+	argvs := make(map[string][][]string, len(busy))
+	for paneID, info := range busy {
+		if len(info.Argvs) > 0 {
+			argvs[paneID] = info.Argvs
+		}
+	}
+	return s.resolveArgvOrigins(panes, argvs)
+}
+
+func (s *Shell) resolveArgvOrigins(panes []herdr.Pane, argvsByPane map[string][][]string) map[string]string {
+	out := make(map[string]string, len(argvsByPane))
 	for _, pane := range panes {
-		act := acts[pane.ID]
-		if len(act.Argvs) == 0 || pane.CWD == "" {
+		argvs := argvsByPane[pane.ID]
+		if len(argvs) == 0 || pane.CWD == "" {
 			continue
 		}
 		entries := s.originEntriesFor(pane.CWD)
 		if len(entries) == 0 {
 			continue
 		}
-		if entry, tier := scripts.MatchArgv(entries, act.Argvs); tier != scripts.MatchNone && entry.Name != "" {
+		if entry, tier := scripts.MatchArgv(entries, argvs); tier != scripts.MatchNone && entry.Name != "" {
 			out[pane.ID] = entry.Name
 		}
 	}

@@ -151,6 +151,8 @@ func (s *Shell) enterInstance(name string, projection herdr.Projection) {
 		s.interruptProbeCache = nil
 		// Service activity is per-instance; the next scan rebuilds it.
 		s.serviceIndex = sidebarServiceIndex{}
+		s.serviceOrigins = make(map[string]string)
+		s.busyOrigins = make(map[string]string)
 		s.paneBusyIndex = make(map[string]paneBusyInfo)
 		s.paneShellIdle = make(map[string]bool)
 	}

@@ -432,3 +432,98 @@ func TestTreeRowsCarryTheAgentWorkingSpinner(t *testing.T) {
 		t.Fatalf("plain pane row is not spinner-free (max diff %d)", ink)
 	}
 }
+
+func TestComputePaneBusyExtractsScriptAndAppNames(t *testing.T) {
+	panes := []herdr.Pane{
+		{ID: "p-script"},
+		{ID: "p-py"},
+		{ID: "p-vitest"},
+		{ID: "p-nvim"},
+		{ID: "p-gotest"},
+		{ID: "p-idle"},
+	}
+	infos := map[string]*herdr.PaneProcessInfo{
+		"p-script": {
+			PaneID:   "p-script",
+			ShellPID: 100,
+			ForegroundProcesses: []herdr.PaneProcessInfoProcess{
+				{PID: 100, Name: "zsh", Argv: []string{"-zsh"}},
+				{PID: 201, Name: "bash", Argv: []string{"bash", "./scripts/deploy.sh", "--prod"}, Cmdline: "bash ./scripts/deploy.sh --prod"},
+			},
+		},
+		"p-py": {
+			PaneID:   "p-py",
+			ShellPID: 101,
+			ForegroundProcesses: []herdr.PaneProcessInfoProcess{
+				{PID: 202, Name: "python3", Argv: []string{"python3", "-m", "http.server", "8000"}},
+			},
+		},
+		"p-vitest": {
+			PaneID:   "p-vitest",
+			ShellPID: 102,
+			ForegroundProcesses: []herdr.PaneProcessInfoProcess{
+				{PID: 203, Name: "pnpm", Argv: []string{"pnpm", "run", "test"}},
+				{PID: 204, Name: "vite", Argv: []string{"node", "node_modules/.bin/vite"}},
+			},
+		},
+		"p-nvim": {
+			PaneID:   "p-nvim",
+			ShellPID: 103,
+			ForegroundProcesses: []herdr.PaneProcessInfoProcess{
+				{PID: 205, Name: "nvim", Argv: []string{"nvim", "src/main.go"}},
+			},
+		},
+		"p-gotest": {
+			PaneID:   "p-gotest",
+			ShellPID: 104,
+			ForegroundProcesses: []herdr.PaneProcessInfoProcess{
+				{PID: 206, Name: "go", Argv: []string{"go", "test", "./..."}},
+			},
+		},
+		"p-idle": {
+			PaneID:   "p-idle",
+			ShellPID: 105,
+			ForegroundProcesses: []herdr.PaneProcessInfoProcess{
+				{PID: 105, Name: "zsh", Argv: []string{"-zsh"}},
+			},
+		},
+	}
+
+	busy := computePaneBusy(panes, infos)
+	if got := busy["p-script"]; got.Primary != "deploy.sh" || got.Detail != "bash ./scripts/deploy.sh --prod" {
+		t.Fatalf("p-script = %+v, want Primary=deploy.sh", got)
+	}
+	if got := busy["p-py"]; got.Primary != "http.server" {
+		t.Fatalf("p-py = %+v, want Primary=http.server", got)
+	}
+	if got := busy["p-vitest"]; got.Primary != "Vite" {
+		t.Fatalf("p-vitest = %+v, want Primary=Vite", got)
+	}
+	if got := busy["p-nvim"]; got.Primary != "Neovim" {
+		t.Fatalf("p-nvim = %+v, want Primary=Neovim", got)
+	}
+	if got := busy["p-gotest"]; got.Primary != "go test" {
+		t.Fatalf("p-gotest = %+v, want Primary='go test'", got)
+	}
+	if _, ok := busy["p-idle"]; ok {
+		t.Fatalf("idle shell must not appear in busy: %+v", busy["p-idle"])
+	}
+}
+
+func TestProcMarkForPaneFallsBackToBusyProcs(t *testing.T) {
+	s := NewShell()
+	s.paneBusyIndex = map[string]paneBusyInfo{
+		"p-nvim": {Procs: []string{"nvim"}},
+		"p-py":   {Procs: []string{"python3"}},
+		"p-zsh":  {Procs: []string{"zsh"}},
+	}
+	if mark, ok := s.procMarkForPaneWithTheme("p-nvim", false); !ok || mark.svg == nil {
+		t.Fatalf("busy nvim mark = %+v ok=%v, want brand SVG", mark, ok)
+	}
+	if mark, ok := s.procMarkForPaneWithTheme("p-py", false); !ok || mark.svg == nil {
+		t.Fatalf("busy python3 mark = %+v ok=%v, want brand SVG", mark, ok)
+	}
+	if _, ok := s.procMarkForPaneWithTheme("p-zsh", false); ok {
+		t.Fatal("bare shell in busy procs must not produce a brand mark")
+	}
+}

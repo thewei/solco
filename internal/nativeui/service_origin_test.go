@@ -152,3 +152,19 @@ func TestServiceRowModelsInferredTitle(t *testing.T) {
 		t.Fatalf("inferred row = %+v, want script origin titled start", row)
 	}
 }
+
+func TestResolveBusyOriginsMatchesNonListeningScript(t *testing.T) {
+	root := writeOriginRoot(t, `{"scripts":{"test":"vitest run","build":"vite build"}}`)
+	s := NewShell()
+	panes := []herdr.Pane{{ID: "p1", ProjectID: "w1", CWD: root}}
+	busy := map[string]paneBusyInfo{
+		"p1": {
+			Procs: []string{"pnpm", "node"},
+			Argvs: [][]string{{"pnpm", "run", "test"}},
+		},
+	}
+	out := s.resolveBusyOrigins(panes, busy)
+	if out["p1"] != "test" {
+		t.Fatalf("busy origins = %v, want p1=test", out)
+	}
+}

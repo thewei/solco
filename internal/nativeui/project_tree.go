@@ -95,14 +95,10 @@ func (s *Shell) projectItems(c *ui.Context) {
 			if !expandedTab {
 				tabCount = len(panes)
 			}
-			tabLabel := tab.Label
-			if len(panes) == 1 {
-				// A single-pane Tab is the pane's face: it speaks the
-				// Agent's conversation title, the same one the Agents
-				// section shows, so the tree reads like the cards.
-				if title, ok := s.agentCardTitleForPane(panes[0].ID); ok {
-					tabLabel = title
-				}
+			disp := s.resolveTabDisplay(tab, panes, activity, dark, false)
+			tabAct := activity[tab.ID]
+			if disp.FromBusy {
+				tabAct = sidebarActivity{On: true, Tone: disp.Tone, Detail: disp.Detail, Service: disp.Service}
 			}
 			row := treeRow(c, treeRowSpec{
 				Height:     s.sidebarRowHeight(),
@@ -112,11 +108,11 @@ func (s *Shell) projectItems(c *ui.Context) {
 				Selected:   s.treeShowsSelection() && selectedTab && tab.PaneCount <= 1,
 				Expandable: len(panes) > 1,
 				Expanded:   expandedTab,
-				Mark:       s.tabRowMark(panes, dark),
-				Label:      tabLabel,
+				Mark:       disp.Mark,
+				Label:      disp.Label,
 				Status:     s.liveAgentStatus(tab.AgentStatus, panes),
 				StatusSlot: true,
-				Activity:   activity[tab.ID],
+				Activity:   tabAct,
 				Count:      tabCount,
 				Drag:       s.treeDragFor(treeNodeDrag{s.activeInstance, "tab", project.ID, tab.ID}),
 			})
@@ -162,6 +158,15 @@ func (s *Shell) projectItems(c *ui.Context) {
 					// to a dead binding, not to anything running here.
 					paneStatus = ""
 				}
+				paneAct := activity[pane.ID]
+				if !isAgent {
+					if runName, runDetail, isBusy := s.paneRunningLabel(pane); runName != "" {
+						label = withDirPrefix(pane.CWD, runName)
+						if isBusy && !paneAct.On && runDetail != "" {
+							paneAct = sidebarActivity{On: true, Tone: ToneWorking, Detail: runDetail}
+						}
+					}
+				}
 				row := treeRow(c, treeRowSpec{
 					Height:            s.sidebarRowHeight(),
 					Key:               "pane:" + pane.ID,
@@ -174,7 +179,7 @@ func (s *Shell) projectItems(c *ui.Context) {
 					StatusSlot:        true,
 					Label:             label,
 					Status:            paneStatus,
-					Activity:          activity[pane.ID],
+					Activity:          paneAct,
 					Drag:              s.treeDragFor(treeNodeDrag{s.activeInstance, "pane", tab.ID, pane.ID}),
 				})
 				if row.Clicked() {

@@ -397,6 +397,9 @@ type Shell struct {
 	// title alignment). Replaced wholesale on each scan apply; render
 	// reads it, never writes.
 	serviceOrigins map[string]string
+	// busyOrigins maps pane ID → the command-menu entry name the scan
+	// inferred for a non-service busy foreground command (e.g. pnpm test).
+	busyOrigins map[string]string
 	// originCache caches per-root command menus for that inference;
 	// originMu keeps overlapping scan lanes off each other. Scan lanes
 	// only — render never touches either.
@@ -431,6 +434,7 @@ type Shell struct {
 	// on the scan lane; render reads the map only.
 	serviceIndex      sidebarServiceIndex
 	servicesScannedAt time.Time
+	serviceScanning   atomic.Bool
 	serviceScanCancel context.CancelFunc
 	// paneBusyIndex caches per-Pane foreground-busy facts from the same
 	// scan (any foreground process beyond the pane's shell); the pane
@@ -807,6 +811,7 @@ func NewShell(opts ...ShellOption) *Shell {
 	s.scriptBusy = make(map[string]bool)
 	s.scriptPanes = make(map[string]string)
 	s.serviceOrigins = make(map[string]string)
+	s.busyOrigins = make(map[string]string)
 	s.originCache = make(map[string]originRootEntries)
 	s.serviceHealth = make(map[string]serviceHealthFact)
 	s.probeKinds = make(map[uint16]probeKindEntry)

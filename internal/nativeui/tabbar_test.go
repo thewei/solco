@@ -352,3 +352,92 @@ func TestTabChipDragOntoTheEdgeStillReorders(t *testing.T) {
 		t.Fatalf("a drop on the right edge must reorder after: merged=%v reordered=%v", merged, reordered)
 	}
 }
+
+func TestTitlebarTabsFollowFocusedPaneScriptAndDir(t *testing.T) {
+	s := NewShell()
+	s.loading = false
+	s.activeInstance = "default"
+	s.projection = herdr.Projection{
+		Projects: []herdr.Project{{ID: "w3", Label: "Workspace 3", TabCount: 2}},
+		Tabs: []herdr.Tab{
+			{ID: "t1", ProjectID: "w3", Label: "t1", PaneCount: 2},
+			{ID: "t2", ProjectID: "w3", Label: "t2", PaneCount: 2},
+		},
+		Panes: []herdr.Pane{
+			{ID: "w3:p1H", ProjectID: "w3", TabID: "t1", Label: "zsh", CWD: "/Users/test/Workspaces/solco"},
+			{ID: "w3:p2", ProjectID: "w3", TabID: "t1", Label: "zsh", CWD: "/Users/test/Workspaces/api"},
+			{ID: "w3:p3", ProjectID: "w3", TabID: "t2", Label: "zsh", CWD: "/Users/test/Workspaces/backend"},
+			{ID: "w3:p4", ProjectID: "w3", TabID: "t2", Label: "zsh", CWD: "/Users/test/Workspaces/web"},
+		},
+		Layouts: []herdr.Layout{
+			{ProjectID: "w3", TabID: "t1", FocusedPaneID: "w3:p1H"},
+			{ProjectID: "w3", TabID: "t2", FocusedPaneID: "w3:p3"},
+		},
+	}
+	s.paneBusyIndex = map[string]paneBusyInfo{
+		"w3:p1H": {Procs: []string{"bash"}, Primary: "deploy.sh", Detail: "bash ./scripts/deploy.sh"},
+		"w3:p3":  {Procs: []string{"nvim"}, Primary: "Neovim", Detail: "nvim main.go"},
+	}
+	s.selectedProjectID = "w3"
+	s.selectedTabID = "t1"
+	s.selectedPaneID = "w3:p1H"
+
+	tabs := s.titlebarTabs(false)
+	if len(tabs) != 2 {
+		t.Fatalf("tabs = %d, want 2", len(tabs))
+	}
+	if tabs[0].Label != "solco · deploy.sh" || !tabs[0].HasState || tabs[0].Tone != ToneWorking || tabs[0].Service {
+		t.Fatalf("t1 focused on w3:p1H = %+v, want 'solco · deploy.sh' working spinner", tabs[0])
+	}
+	if tabs[0].Detail != "Running deploy.sh (bash ./scripts/deploy.sh)" {
+		t.Fatalf("t1 detail = %q", tabs[0].Detail)
+	}
+	// Unselected multi-pane tab follows its layout's FocusedPaneID (w3:p3).
+	if tabs[1].Label != "backend · Neovim" || !tabs[1].HasState || tabs[1].Tone != ToneWorking {
+		t.Fatalf("t2 focused on w3:p3 = %+v, want 'backend · Neovim' working spinner", tabs[1])
+	}
+
+	// Switching focus inside t1 to idle w3:p2 updates the Tab chip to w3:p2.
+	s.selectedPaneID = "w3:p2"
+	tabs = s.titlebarTabs(false)
+	if tabs[0].Label != "api" || tabs[0].HasState {
+		t.Fatalf("t1 focused on idle w3:p2 = %+v, want idle 'api'", tabs[0])
+	}
+
+	// Shell returning to prompt clears the running label and status.
+	s.selectedPaneID = "w3:p1H"
+	s.paneShellIdle["w3:p1H"] = true
+	tabs = s.titlebarTabs(false)
+	if tabs[0].Label != "solco" || tabs[0].HasState {
+		t.Fatalf("t1 after shell idle = %+v, want idle 'solco'", tabs[0])
+	}
+}
+
+func TestTitlebarTabsRenderScriptAndHoverDetails(t *testing.T) {
+	s := NewShell()
+	s.loading = false
+	s.activeInstance = "default"
+	s.projection = herdr.Projection{
+		Projects: []herdr.Project{{ID: "w3", Label: "Workspace 3", TabCount: 1}},
+		Tabs:     []herdr.Tab{{ID: "t1", ProjectID: "w3", Label: "t1", PaneCount: 1}},
+		Panes:    []herdr.Pane{{ID: "w3:p1H", ProjectID: "w3", TabID: "t1", Label: "zsh", CWD: "/Users/test/Workspaces/solco"}},
+	}
+	s.paneBusyIndex = map[string]paneBusyInfo{
+		"w3:p1H": {Procs: []string{"python3"}, Primary: "train.py", Detail: "python3 train.py"},
+	}
+	s.selectedProjectID = "w3"
+	s.selectedTabID = "t1"
+	s.selectedPaneID = "w3:p1H"
+
+	tester := ui.NewTester(s.View, 1400, 800)
+	tester.Frame()
+	chip, ok := tester.Find("solco · train.py")
+	if !ok {
+		t.Fatalf("missing script tab chip 'solco · train.py'; texts=%q", tester.Texts())
+	}
+	tester.Move(chip.X+chip.W/2, chip.Y+chip.H/2)
+	tester.Advance(2 * time.Second)
+	if !tester.HasText("Running train.py (python3 train.py)") {
+		t.Fatalf("hover card missing running script detail; texts=%q", tester.Texts())
+	}
+}

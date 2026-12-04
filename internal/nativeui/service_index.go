@@ -17,8 +17,8 @@ import (
 
 /**
  * [INPUT]: 依赖 Herdr pane.process_info、lsof 监听快照与 statusStore 的 OSC 7501 生命周期接口
- * [OUTPUT]: 提供服务、PaneBusy、shell-idle 判活索引；真实进程结束时只清瞬态 OSC 记录
- * [POS]: nativeui 的有限采样 Herdr 运行事实投影层；它不是第二进程/PTY runtime
+ * [OUTPUT]: 提供服务、PaneBusy（含 Argvs/Primary 脚本与应用名称/Detail 摘要）、shell-idle 判活索引；真实进程结束时只清瞬态 OSC 记录
+ * [POS]: nativeui 的有限采样 Herdr 运行事实投影层（3s 定时 + 1.5s 节流，原子防重入）；它不是第二进程/PTY runtime
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 
@@ -32,11 +32,11 @@ import (
 // cached index only.
 
 const (
-	// serviceScanInterval is the background rescan cadence: services start
-	// and stop without Herdr events, so the index needs its own clock.
-	serviceScanInterval = 10 * time.Second
+	// serviceScanInterval is the background rescan cadence: services and
+	// scripts start and stop without Herdr events, so the index needs its own clock.
+	serviceScanInterval = 3 * time.Second
 	// serviceScanMinGap debounces kicks fired by projection bursts.
-	serviceScanMinGap = 5 * time.Second
+	serviceScanMinGap = 1500 * time.Millisecond
 	// serviceScanTimeout bounds one whole scan (lsof + per-pane RPCs).
 	serviceScanTimeout = 8 * time.Second
 	// serviceScanWorkers bounds concurrent pane.process_info calls.
@@ -204,15 +204,21 @@ func firstText(values ...string) string {
 }
 
 // paneBusyInfo records one Pane's foreground state beyond its shell: the
-// process names of whatever currently runs in the foreground group (an
-// agent, a build, a dev server), capped for presentation. It is the pane
-// header's run control's busy fact — the same measurement ShellReady uses.
+// process names, bounded argvs, resolved primary display name (script file
+// or friendly app), and concise command detail. It drives both the pane
+// header's Stop control and Tab/tree running status.
 type paneBusyInfo struct {
-	Procs []string
+	Procs   []string
+	Argvs   [][]string
+	Primary string
+	Detail  string
 }
 
 // maxPaneBusyProcs caps the names one pane's busy state carries.
 const maxPaneBusyProcs = 3
+
+// maxBusyDetailRunes bounds the command summary stored for tooltips.
+const maxBusyDetailRunes = 96
 
 // computePaneBusy crosses the projection's panes with their measured
 // pane.process_info: a pane is busy when any foreground process is not its
@@ -226,20 +232,178 @@ func computePaneBusy(panes []herdr.Pane, infos map[string]*herdr.PaneProcessInfo
 			continue
 		}
 		var procs []string
+		var argvs [][]string
+		var detail string
 		for _, fg := range info.ForegroundProcesses {
 			if fg.PID == info.ShellPID || fg.Name == "" {
 				continue
 			}
-			procs = append(procs, fg.Name)
-			if len(procs) >= maxPaneBusyProcs {
-				break
+			if len(procs) < maxPaneBusyProcs {
+				procs = append(procs, fg.Name)
+			}
+			if len(argvs) < maxServiceArgvs {
+				if argv := boundedArgv(fg.Argv); len(argv) > 0 {
+					argvs = append(argvs, argv)
+				}
+			}
+			if detail == "" {
+				detail = trimRunes(firstText(fg.Cmdline, strings.Join(fg.Argv, " "), fg.Name), maxBusyDetailRunes)
 			}
 		}
 		if len(procs) > 0 {
-			busy[pane.ID] = paneBusyInfo{Procs: procs}
+			busy[pane.ID] = paneBusyInfo{
+				Procs:   procs,
+				Argvs:   argvs,
+				Primary: resolveBusyPrimaryName(procs, argvs),
+				Detail:  detail,
+			}
 		}
 	}
 	return busy
+}
+
+func trimRunes(s string, max int) string {
+	s = strings.TrimSpace(s)
+	if max <= 0 || s == "" {
+		return s
+	}
+	runes := []rune(s)
+	if len(runes) <= max {
+		return s
+	}
+	return strings.TrimSpace(string(runes[:max-1])) + "…"
+}
+
+var scriptInterpreters = map[string]bool{
+	"sh": true, "bash": true, "zsh": true, "fish": true, "dash": true,
+	"pwsh": true, "powershell": true, "python": true, "python3": true,
+	"node": true, "nodejs": true, "tsx": true, "ts-node": true,
+	"bun": true, "deno": true, "ruby": true, "perl": true, "php": true,
+	"uv": true,
+}
+
+var taskRunners = map[string]bool{
+	"make": true, "just": true, "cargo": true, "go": true,
+	"npm": true, "pnpm": true, "yarn": true, "bun": true, "uv": true,
+	"docker": true, "kubectl": true,
+}
+
+func normalizeProcBase(proc string) string {
+	base := strings.ToLower(strings.TrimSpace(filepath.Base(proc)))
+	base = strings.TrimSuffix(base, ".exe")
+	return base
+}
+
+func isScriptInterpreter(proc string) bool {
+	base := normalizeProcBase(proc)
+	if scriptInterpreters[base] {
+		return true
+	}
+	if cut := strings.LastIndexAny(base, ".0123456789"); cut > 0 {
+		return scriptInterpreters[base[:cut]]
+	}
+	return false
+}
+
+// resolveBusyPrimaryName derives a concise display name from a busy pane's
+// foreground processes and argvs when no project script origin matched.
+func resolveBusyPrimaryName(procs []string, argvs [][]string) string {
+	if len(procs) == 0 {
+		return ""
+	}
+	leader := procs[0]
+	var leaderArgv []string
+	if len(argvs) > 0 {
+		leaderArgv = argvs[0]
+	}
+	if isScriptInterpreter(leader) {
+		if target := scriptTargetFromArgv(leader, leaderArgv); target != "" {
+			return target
+		}
+	}
+	// When a wrapper (pnpm/npm/uv/bash/node) spawns a known branded tool
+	// (e.g. vitest, vite, pytest, uvicorn), prefer that recognizable child.
+	if isScriptInterpreter(leader) || taskRunners[normalizeProcBase(leader)] {
+		for _, proc := range procs[1:] {
+			if proc != "" && !isShell(proc) && procBrand(proc) != nil {
+				return procFriendlyName(proc)
+			}
+		}
+	}
+	if taskRunners[normalizeProcBase(leader)] {
+		if cmd := taskCommandFromArgv(leader, leaderArgv); cmd != "" {
+			return cmd
+		}
+	}
+	return procFriendlyName(leader)
+}
+
+func scriptTargetFromArgv(leader string, argv []string) string {
+	if len(argv) < 2 {
+		return ""
+	}
+	base := normalizeProcBase(leader)
+	skipNext := false
+	for i := 1; i < len(argv); i++ {
+		arg := strings.TrimSpace(argv[i])
+		if arg == "" {
+			continue
+		}
+		if skipNext {
+			skipNext = false
+			if (base == "python" || strings.HasPrefix(base, "python")) && !strings.HasPrefix(arg, "-") {
+				return arg
+			}
+			continue
+		}
+		if arg == "--" {
+			continue
+		}
+		if strings.HasPrefix(arg, "-") {
+			// -e/-c eval strings or -m module flags consume the next arg.
+			if arg == "-e" || arg == "-c" || arg == "--eval" || arg == "-m" {
+				skipNext = true
+			}
+			continue
+		}
+		if (base == "bun" || base == "deno" || base == "uv") && arg == "run" {
+			continue
+		}
+		// Only treat it as a script file when it looks like a file or path
+		// (has an extension or path separator), avoiding subcommand noise.
+		if strings.Contains(arg, "/") || strings.Contains(arg, "\\") || strings.Contains(arg, ".") {
+			name := filepath.Base(arg)
+			if name != "" && name != "." && name != ".." {
+				return name
+			}
+		}
+		return ""
+	}
+	return ""
+}
+
+func taskCommandFromArgv(leader string, argv []string) string {
+	if len(argv) < 2 {
+		return ""
+	}
+	base := normalizeProcBase(leader)
+	for _, raw := range argv[1:] {
+		arg := strings.TrimSpace(raw)
+		if arg == "" || strings.HasPrefix(arg, "-") {
+			continue
+		}
+		if (base == "npm" || base == "pnpm" || base == "yarn" || base == "bun") && arg == "run" {
+			continue
+		}
+		if strings.Contains(arg, "/") || strings.Contains(arg, "\\") || len(arg) > 24 {
+			return ""
+		}
+		if base == "npm" || base == "pnpm" || base == "yarn" || base == "bun" {
+			return arg
+		}
+		return base + " " + arg
+	}
+	return ""
 }
 
 // computeShellIdlePanes reports the panes whose measured foreground process
@@ -480,6 +644,9 @@ func (s *Shell) kickServiceScan() {
 	if !s.servicesScannedAt.IsZero() && time.Since(s.servicesScannedAt) < serviceScanMinGap {
 		return
 	}
+	if !s.serviceScanning.CompareAndSwap(false, true) {
+		return
+	}
 	s.servicesScannedAt = time.Now()
 	instance := s.activeInstance
 	panes := append([]herdr.Pane(nil), s.projection.Panes...)
@@ -491,15 +658,11 @@ func (s *Shell) kickServiceScan() {
 // snapshot, then bounded pane.process_info calls, applied only when the
 // window still shows the same instance and generation.
 func (s *Shell) scanPaneServices(instance string, panes []herdr.Pane, generation uint64) {
+	defer s.serviceScanning.Store(false)
 	ctx, cancel := context.WithTimeout(context.Background(), serviceScanTimeout)
 	defer cancel()
 
-	listeners, err := s.portProbe.ObserveListeners(ctx)
-	if err != nil {
-		// Without the local socket snapshot there is nothing honest to
-		// light up; keep the previous index instead of guessing.
-		return
-	}
+	listeners, listenersErr := s.portProbe.ObserveListeners(ctx)
 
 	infos := make(map[string]*herdr.PaneProcessInfo, len(panes))
 	sem := make(chan struct{}, serviceScanWorkers)
@@ -523,18 +686,22 @@ func (s *Shell) scanPaneServices(instance string, panes []herdr.Pane, generation
 	}
 	wg.Wait()
 
-	next := computeSidebarServices(herdr.Projection{Panes: panes}, listeners, infos)
 	busy := computePaneBusy(panes, infos)
 	shellIdle := computeShellIdlePanes(panes, infos)
-	origins := s.resolveServiceOrigins(panes, next.Panes)
-	// Health probes ride the same scan: one short batch over the pane
-	// services' ports, then the tone derivation inside the UI apply (it
-	// needs the previous index and shell facts, both UI-lane state).
-	ports := make([]uint16, 0, len(next.Panes))
-	for _, act := range next.Panes {
-		ports = append(ports, act.Ports...)
+	busyOrigins := s.resolveBusyOrigins(panes, busy)
+
+	var next sidebarServiceIndex
+	var origins map[string]string
+	var probes map[uint16]services.ProbeResult
+	if listenersErr == nil {
+		next = computeSidebarServices(herdr.Projection{Panes: panes}, listeners, infos)
+		origins = s.resolveServiceOrigins(panes, next.Panes)
+		ports := make([]uint16, 0, len(next.Panes))
+		for _, act := range next.Panes {
+			ports = append(ports, act.Ports...)
+		}
+		probes = s.serviceProbePorts(ports)
 	}
-	probes := s.serviceProbePorts(ports)
 	if s.win == nil {
 		return
 	}
@@ -547,9 +714,12 @@ func (s *Shell) scanPaneServices(instance string, panes []herdr.Pane, generation
 		// program returned to the shell. OSC 133 A may be unavailable;
 		// this is the real process-exit fallback, not a status heartbeat.
 		s.retireShellIdleProgramStatuses(shellIdle)
-		s.applyServiceHealth(panes, next.Panes, probes, shellIdle, s.clock())
-		s.serviceIndex = next
-		s.serviceOrigins = origins
+		if listenersErr == nil {
+			s.applyServiceHealth(panes, next.Panes, probes, shellIdle, s.clock())
+			s.serviceIndex = next
+			s.serviceOrigins = origins
+		}
+		s.busyOrigins = busyOrigins
 		s.paneBusyIndex = busy
 		s.publishRemoteAgentFacts() // phones list the services beside each agent
 		s.paneShellIdle = shellIdle

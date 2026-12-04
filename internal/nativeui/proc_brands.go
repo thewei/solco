@@ -386,14 +386,29 @@ func procBrand(proc string) *ui.SVG {
 // procMarkForPaneWithTheme resolves one Pane's runtime brand mark respecting
 // the active theme's dark/light setting for Agent marks.
 func (s *Shell) procMarkForPaneWithTheme(paneID string, dark bool) (visualMark, bool) {
-	act, ok := s.serviceIndex.Panes[paneID]
-	if !ok || act.Proc == "" || isShell(act.Proc) {
-		return visualMark{}, false
+	if act, ok := s.serviceIndex.Panes[paneID]; ok && act.Proc != "" && !isShell(act.Proc) {
+		if mark, ok := procMarkForName(act.Proc, dark); ok {
+			return mark, true
+		}
 	}
-	if agent, ok := agentForProc(act.Proc); ok {
+	if busy, ok := s.paneBusyIndex[paneID]; ok && !s.paneShellIdle[paneID] {
+		for _, proc := range busy.Procs {
+			if proc == "" || isShell(proc) {
+				continue
+			}
+			if mark, ok := procMarkForName(proc, dark); ok {
+				return mark, true
+			}
+		}
+	}
+	return visualMark{}, false
+}
+
+func procMarkForName(proc string, dark bool) (visualMark, bool) {
+	if agent, ok := agentForProc(proc); ok {
 		return agentMark(agent, dark), true
 	}
-	if svg := procBrand(act.Proc); svg != nil {
+	if svg := procBrand(proc); svg != nil {
 		return visualMark{svg: svg}, true
 	}
 	return visualMark{}, false

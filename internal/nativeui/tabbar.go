@@ -1,16 +1,19 @@
 package nativeui
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/thewei/solco/internal/agent"
 	"github.com/thewei/solco/internal/herdr"
 )
 
 /**
  * [INPUT]: 依赖 mygo/ui 的 ScrollHorizontal/ScrollState（滚动与跟随选中）、Herdr 投影的 Tab/Pane、project_tree 的 tabRowMark/liveAgentStatus/tabMenuItems、service_index 的 sidebarActivity 汇总、status_indicator 的状态槽位、gorex_style 的 chip 面
- * [OUTPUT]: 对外提供 Shell.tabsInTitleBar（设置开关的读法）、Shell.titlebarTabs（当前 Workspace 的 Tab 清单模型，纯数据）、Shell.tabBarRow（标题栏浏览器式 Tab 条：每个 Tab 一枚 chip——品牌图/标题/状态槽位/悬停关闭，拥挤时等宽收缩到仅图标+状态、悬停信息卡、All Tabs ▾ 菜单、chip 拖拽：两端各 25% 排序走 reorderTree→tab.move、中段 50% 并入该 Tab 走 mergeTabs，过了地板才滚动+‹ ›，末尾 + 新建）
+ * [OUTPUT]: 对外提供 Shell.tabsInTitleBar（设置开关的读法）、Shell.resolveTabDisplay / Shell.focusedPaneForTab / Shell.paneRunningLabel（跟随 Tab 聚焦 Pane 的运行脚本/应用名称、目录前缀与状态投影，Tab 条/树/面包屑共用）、Shell.titlebarTabs（当前 Workspace 的 Tab 清单模型，纯数据）、Shell.tabBarRow（标题栏浏览器式 Tab 条：每个 Tab 一枚 chip——品牌图/标题/状态槽位/悬停关闭，拥挤时等宽收缩到仅图标+状态、悬停信息卡、All Tabs ▾ 菜单、chip 拖拽：两端各 25% 排序走 reorderTree→tab.move、中段 50% 并入该 Tab 走 mergeTabs，过了地板才滚动+‹ ›，末尾 + 新建）
  * [POS]: 设置「Show Tabs in Sidebar」关闭时占据面包屑位置的 Tab 条（2026-10-30 用户拍板，design: designs/agent-surfaces，Flat 样式——与面包屑 ghost chip 同族）；Tab 仍是 Herdr 的 Tab：点击走 selectTab、关闭走同一个 close-tab 确认、新建走 newProjectTab，没有第二套 Tab 状态；此时侧栏 Workspace 树只列 Workspace
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -23,6 +26,7 @@ func (s *Shell) tabsInTitleBar() bool { return s.settings.General.TabsInTitleBar
 type titlebarTab struct {
 	ID       string
 	Label    string
+	Dir      string
 	Mark     visualMark
 	Selected bool
 	Panes    int
@@ -33,8 +37,193 @@ type titlebarTab struct {
 	Keys     []string // the Select Tab shortcut as keycaps; nil past the ninth Tab
 }
 
+type tabDisplaySpec struct {
+	Label    string
+	Dir      string
+	Mark     visualMark
+	Tone     StatusTone
+	Detail   string
+	HasState bool
+	Service  bool
+	FromBusy bool
+}
+
+// focusedPaneForTab returns the Pane currently focused inside tab: the window's
+// selectedPaneID when tab is active, else Herdr's per-tab layout FocusedPaneID,
+// falling back to projection focus or the first Pane.
+func (s *Shell) focusedPaneForTab(tab herdr.Tab, panes []herdr.Pane) *herdr.Pane {
+	if len(panes) == 0 {
+		return nil
+	}
+	pick := func(id string) *herdr.Pane {
+		if id == "" {
+			return nil
+		}
+		for i := range panes {
+			if panes[i].ID == id {
+				return &panes[i]
+			}
+		}
+		return nil
+	}
+	if tab.ID == s.selectedTabID {
+		if p := pick(s.selectedPaneID); p != nil {
+			return p
+		}
+	}
+	if layout, ok := layoutForTab(s.projection, tab.ID); ok {
+		if p := pick(layout.FocusedPaneID); p != nil {
+			return p
+		}
+	}
+	if p := pick(s.projection.FocusedPaneID); p != nil {
+		return p
+	}
+	for i := range panes {
+		if panes[i].Focused {
+			return &panes[i]
+		}
+	}
+	return &panes[0]
+}
+
+// paneRunningLabel resolves a non-Agent Pane's concise running script/app name,
+// tooltip detail, and whether an active foreground non-shell command is running.
+func (s *Shell) paneRunningLabel(pane herdr.Pane) (name, detail string, running bool) {
+	if s.paneShellIdle[pane.ID] {
+		return "", "", false
+	}
+	busy, isBusy := s.paneBusyIndex[pane.ID]
+	act, hasService := s.serviceIndex.Panes[pane.ID]
+	if isBusy || hasService {
+		if script := s.scriptPaneNames()[pane.ID]; script != "" {
+			name = s.scriptTitleFor(script, pane.CWD)
+		}
+	}
+	if name == "" && isBusy {
+		name = firstText(s.busyOrigins[pane.ID], s.serviceOrigins[pane.ID], busy.Primary)
+		if name == "" && len(busy.Procs) > 0 && !isShell(busy.Procs[0]) {
+			name = procFriendlyName(busy.Procs[0])
+		}
+	}
+	if name == "" && hasService && act.Proc != "" && !isShell(act.Proc) {
+		name = firstText(s.serviceOrigins[pane.ID], procFriendlyName(act.Proc))
+	}
+	if isBusy && (len(busy.Procs) > 0 || busy.Primary != "" || busy.Detail != "") {
+		running = true
+		summary := firstText(name, busy.Primary, busy.Detail)
+		if summary != "" {
+			detail = "Running " + summary
+			if busy.Detail != "" && busy.Detail != summary && busy.Detail != busy.Primary {
+				detail += " (" + busy.Detail + ")"
+			}
+		}
+	}
+	return name, detail, running
+}
+
+func dirPrefixForCWD(cwd string) string {
+	cwd = strings.TrimSpace(cwd)
+	if cwd == "" || cwd == "/" {
+		return ""
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" && samePath(cwd, home) {
+		return "~"
+	}
+	base := filepath.Base(filepath.Clean(cwd))
+	if base == "" || base == "." || base == "/" {
+		return ""
+	}
+	return base
+}
+
+func withDirPrefix(cwd, label string) string {
+	label = strings.TrimSpace(label)
+	if label == "" {
+		return ""
+	}
+	prefix := dirPrefixForCWD(cwd)
+	if prefix == "" || label == prefix || titleSpellsOutDir(label, cwd) || strings.HasPrefix(label, prefix+" · ") {
+		return label
+	}
+	return prefix + " · " + label
+}
+
+func isDefaultTabLabel(tab herdr.Tab, focused *herdr.Pane) bool {
+	l := strings.TrimSpace(tab.Label)
+	if l == "" || l == "Tab" || l == tab.ID || l == "Terminal" || l == "Shell" || isShell(l) {
+		return true
+	}
+	if focused != nil {
+		if l == focused.ID || l == focused.TerminalID {
+			return true
+		}
+		if focused.CWD != "" && titleSpellsOutDir(l, focused.CWD) {
+			return true
+		}
+	}
+	return false
+}
+
+func isDefaultPaneLabel(pane herdr.Pane) bool {
+	l := strings.TrimSpace(pane.Label)
+	return l == "" || l == pane.ID || l == pane.TerminalID || l == "Pane" || l == "Terminal" || l == "Shell" || isShell(l)
+}
+
+func (s *Shell) resolveTabDisplay(tab herdr.Tab, panes []herdr.Pane, activity map[string]sidebarActivity, dark bool, allowMultiPaneAgentTitle bool) tabDisplaySpec {
+	focused := s.focusedPaneForTab(tab, panes)
+	label := tab.Label
+	dir := ""
+	if focused != nil {
+		if focused.CWD != "" {
+			dir = shortDir(focused.CWD)
+		}
+		if a := s.paneAgent(focused.ID); a != nil {
+			if len(panes) == 1 || allowMultiPaneAgentTitle {
+				if title, ok := s.agentCardTitleForPane(focused.ID); ok {
+					label = title
+				} else if isDefaultTabLabel(tab, focused) {
+					if a.Name != "" && !agent.IsGeneratedAgentName(a.Name, a.Kind) {
+						label = a.Name
+					} else if provider := agentProvider(a); provider != "" {
+						label = provider.DisplayName()
+					}
+				}
+			}
+		} else if runName, _, _ := s.paneRunningLabel(*focused); runName != "" {
+			label = withDirPrefix(focused.CWD, runName)
+		} else if isDefaultTabLabel(tab, focused) {
+			if prefix := dirPrefixForCWD(focused.CWD); prefix != "" {
+				if !isDefaultPaneLabel(*focused) && !titleSpellsOutDir(focused.Label, focused.CWD) {
+					label = withDirPrefix(focused.CWD, focused.Label)
+				} else {
+					label = prefix
+				}
+			}
+		}
+	}
+
+	spec := treeRowSpec{Status: s.liveAgentStatus(tab.AgentStatus, panes), Activity: activity[tab.ID]}
+	tone, detail, hasState := spec.indicator()
+	service := spec.serviceSlot()
+	fromBusy := false
+	if focused != nil && s.paneAgent(focused.ID) == nil {
+		if _, runDetail, isBusy := s.paneRunningLabel(*focused); isBusy && runDetail != "" {
+			if !hasState || tone == ToneMuted {
+				tone, detail, hasState, service, fromBusy = ToneWorking, runDetail, true, false, true
+			} else {
+				detail = joinDetails(detail, runDetail)
+			}
+		}
+	}
+	return tabDisplaySpec{
+		Label: fallbackText(label, "Tab"), Dir: dir, Mark: s.tabRowMark(panes, dark),
+		Tone: tone, Detail: detail, HasState: hasState, Service: service, FromBusy: fromBusy,
+	}
+}
+
 // titlebarTabs lists the selected Workspace's Tabs in Herdr's order, each
-// with its own state (the strongest agent under it, or a running service).
+// following its focused Pane's running script/app/agent and state.
 func (s *Shell) titlebarTabs(dark bool) []titlebarTab {
 	project := s.selectedProject()
 	if project == nil {
@@ -45,18 +234,11 @@ func (s *Shell) titlebarTabs(dark bool) []titlebarTab {
 	out := make([]titlebarTab, 0, len(tabs))
 	for i, tab := range tabs {
 		panes := panesForTab(s.projection, tab.ID)
-		label := tab.Label
-		if len(panes) == 1 {
-			if title, ok := s.agentCardTitleForPane(panes[0].ID); ok {
-				label = title
-			}
-		}
-		spec := treeRowSpec{Status: s.liveAgentStatus(tab.AgentStatus, panes), Activity: activity[tab.ID]}
-		tone, detail, ok := spec.indicator()
+		disp := s.resolveTabDisplay(tab, panes, activity, dark, true)
 		out = append(out, titlebarTab{
-			ID: tab.ID, Label: fallbackText(label, "Tab"), Mark: s.tabRowMark(panes, dark),
+			ID: tab.ID, Label: disp.Label, Dir: disp.Dir, Mark: disp.Mark,
 			Selected: tab.ID == s.selectedTabID, Panes: len(panes),
-			Tone: tone, Detail: detail, HasState: ok, Service: spec.serviceSlot(),
+			Tone: disp.Tone, Detail: disp.Detail, HasState: disp.HasState, Service: disp.Service,
 			Keys: selectTabKeycaps(i+1, len(tabs)),
 		})
 	}
@@ -180,6 +362,9 @@ func tabTipSpec(tab titlebarTab, workspace string) tipCardSpec {
 	meta := itoa(max(tab.Panes, 1)) + " pane"
 	if tab.Panes > 1 {
 		meta += "s"
+	}
+	if tab.Dir != "" {
+		meta = tab.Dir + " · " + meta
 	}
 	if workspace != "" {
 		meta = workspace + " · " + meta
@@ -551,7 +736,7 @@ func (s *Shell) newTabDropZone(c *ui.Context, k *gorexColors, project herdr.Proj
 		pillW := pillHost.Animate("w", targetW, dropGhostAnim)
 		if pillW > 1 {
 			pillHost.Children(func() {
-				ui.Row(c.Key("new-tab-drop-pill")).Width(pillW).Height(Controls().RegularHeight - 2).
+				ui.Row(c.Key("new-tab-drop-pill")).Width(pillW).Height(Controls().RegularHeight-2).
 					Padding(0, Spacing().S).Gap(Spacing().XS).Radius(Radius().Row).Clip().
 					Justify(ui.Center).AlignItems(ui.Center).Background(t.Accent.Alpha(0.14)).
 					Border(1.5, t.Accent).PassThrough().
