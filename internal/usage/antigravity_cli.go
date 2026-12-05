@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -89,15 +88,7 @@ func runAgyUsageCLI(ctx context.Context, binary string) ([]byte, error) {
 
 	cmd := exec.CommandContext(rctx, binary, "-p", "/usage", "--output-format", "json", "--print-timeout", "15s")
 	cmd.Env = toolEnv(binary)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	killGroup := func() error {
-		if cmd.Process == nil {
-			return nil
-		}
-		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		_ = cmd.Process.Kill()
-		return err
-	}
+	killGroup := configureAgyProcessGroup(cmd)
 	cmd.Cancel = killGroup
 	cmd.WaitDelay = 200 * time.Millisecond
 
