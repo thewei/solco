@@ -5,6 +5,40 @@ Internal from the release's commits (see `.agents/skills/solco-release`). The
 current release's section is snapshotted into `internal/changelog/snapshot.md`
 at release time and shown in Settings → About.
 
+## v0.15.0 — 2026-12-05
+
+### New
+
+- Sidebar: global searchable workspace selector in the top row with a compact Search icon button beside it
+- Sidebar: default By Time Agents timeline with Working pinned first, deduplicated history sessions, and folded nested servers
+- Sidebar: workspace-scoped Panels section below Services when a workspace is selected, and white vs gray Agent title hierarchy
+- Sidebar: hide Assistants by default with a Show Assistants in Sidebar toggle in Settings → General
+- Chat: native MyGo Chat View, Dock, Composer, and clipped-viewport TUI Composer overlay with clipboard images, file drop, prompt history, and draft stash
+- Chat: separate Thinking folds from tool calls, Fork in New Tab, and Antigravity CLI 1.5.20 transcript and quota support
+- Terminal: solco CLI, local IPC, macOS default terminal integration, split/zoom/navigate shortcuts, and Tab/Pane drag-and-drop merge and split
+- Runtime: herdr-core default runtime support with history replay, OSC 7501 rich agent status, and native in-view find highlights
+- Feedback: built-in Feedback broker, external web entry, phone notifications with message preview, and webhook notification channels
+- Remote Desktop: isolated Stage virtual display, per-app text zoom, and Snug-aligned scroll and touch interaction
+
+### Fixed
+
+- Sidebar: clicking a closed history session opens its detail view so you can browse transcripts before choosing to continue
+- Sidebar: push workspace filtering into history queries, key popover filter rows, and fix keyboard left/right folding with both sub-agents and servers
+- Chat: guard async draft, queue, attachment, and interaction updates against pane or conversation switches and IME composition
+- Terminal: keep live find highlights, scroll-to-bottom snap, SGR wheel handling, and Finder launch environment intact
+- Agents: avoid duplicate launch focus steals, honor resume capability, and prune stale entries on session or instance switches
+
+### Improved
+
+- Chat: auto-focus composer, float popovers without shifting the log, and add round icon-only Latest scroll button
+- Quota: full-size model group cards and Antigravity quota refresh via the agy CLI
+- Files: native Markdown preview up to 2 MiB with find, SVG, Quick Look, math, and Mermaid rendering
+- Shell: responsive sidebar folding, cleaner Tab labels with running script/app prefix, and native Assistants and Feedback pages
+
+### Internal
+
+- Retired the legacy web SPA bundle in favor of the native MyGo UI and removed Solco Vault from the phone surface
+
 ## v0.14.0 — 2026-11-08
 
 First release of the squashed public history; installed 0.13.x copies update to it as usual.
