@@ -130,15 +130,15 @@ func TestAgentsSortMenuChecksTheCurrentMode(t *testing.T) {
 	}
 }
 
-// TestAgentsSortOrders pins each mode's list shape: grouped by Workspace by
-// default, grouped by Time, or grouped by Status.
+// TestAgentsSortOrders pins each mode's list shape: grouped by Time by
+// default (chronological newest-first), by Workspace, or by Status.
 func TestAgentsSortOrders(t *testing.T) {
 	for _, tc := range []struct {
 		mode     agentSortMode
 		sequence []string
 	}{
 		{agentSortWorkspace, []string{"Toggle core", "core-agent", "Toggle site", "site-agent"}},
-		{agentSortTime, []string{"Toggle Today", "core-agent", "site-agent"}},
+		{agentSortTime, []string{"Toggle Today", "site-agent", "core-agent"}},
 		{agentSortStatus, []string{"Toggle Needs Attention", "core-agent", "Toggle Idle", "site-agent"}},
 	} {
 		s, tester := agentsSortShell(t)
@@ -160,12 +160,12 @@ func TestAgentsSortOrders(t *testing.T) {
 }
 
 // TestAgentsSortByTimeToggle tests the orthogonal "Sort by Updated Time"
-// checkbox: when enabled, newer cards precede older cards; when toggled to
-// Oldest First, older cards precede newer cards; when toggled off, cards revert
-// to default Pane order.
+// checkbox under Workspace mode: when enabled, newer cards precede older cards;
+// when toggled to Oldest First, older cards precede newer cards; when toggled
+// off, cards revert to default Pane order.
 func TestAgentsSortByTimeToggle(t *testing.T) {
 	s, tester := agentsSortShell(t)
-	s.setAgentsSort(agentSortTime)
+	s.setAgentsSort(agentSortWorkspace)
 	tester.Frame()
 
 	// Default: Pane order (core-agent in p1 leads site-agent in p2)
@@ -231,11 +231,13 @@ func TestAgentsSortByTimeToggle(t *testing.T) {
 // starts that kind in that Workspace, with no fold toggle from the same press.
 func TestGroupPlusOpensTheKindMenu(t *testing.T) {
 	s, tester := agentsSortShell(t)
+	s.setAgentsSort(agentSortWorkspace)
 	s.activeInstance = "main" // startNewTab refuses to launch without one
 	fake := &fakeStarter{kinds: testKinds}
 	s.newTabStarter = fake
 	s.launchKinds = testKinds
 	s.recentLaunchKinds = []string{"codex"}
+	tester.Frame()
 	head, ok := tester.Find("Toggle core")
 	if !ok {
 		t.Fatal("no group row")
@@ -289,6 +291,7 @@ func TestAgentsSortPersistsAcrossLaunch(t *testing.T) {
 	first.setAgentsSort(agentSortStatus)
 	first.agentsSortByTime = true
 	first.agentsSortAscending = true
+	first.setSidebarWorkspace("/core")
 	first.SaveSession()
 
 	second := NewShell(WithSettings(app.NewSettingsService(store)))
@@ -301,10 +304,137 @@ func TestAgentsSortPersistsAcrossLaunch(t *testing.T) {
 	if !second.agentsSortAscending {
 		t.Fatal("restored agentsSortAscending = false, want true")
 	}
-	if got := normalizeAgentSort("bogus"); got != agentSortWorkspace {
-		t.Fatalf("normalizeAgentSort(%q) = %q, want the workspace default", "bogus", got)
+	if second.sidebarWorkspace != "/core" {
+		t.Fatalf("restored sidebarWorkspace = %q, want /core", second.sidebarWorkspace)
 	}
-	if got := normalizeAgentSort(""); got != agentSortWorkspace {
-		t.Fatalf("normalizeAgentSort(\"\") = %q, want the workspace default", got)
+	if got := normalizeAgentSort("bogus"); got != agentSortTime {
+		t.Fatalf("normalizeAgentSort(%q) = %q, want the time default", "bogus", got)
+	}
+	if got := normalizeAgentSort(""); got != agentSortTime {
+		t.Fatalf("normalizeAgentSort(\"\") = %q, want the time default", got)
+	}
+}
+
+// TestSidebarTimelineWorkingFirstAndClosedHistory verifies that By Time is the
+// default mode, Working pins only actively running cards first, closed history
+// sessions merge into Today/Yesterday/Last 7 Days/Earlier with live sessions
+// deduplicated, and clicking a closed session triggers the continue confirm.
+func TestSidebarTimelineWorkingFirstAndClosedHistory(t *testing.T) {
+	now := time.Date(2026, 12, 5, 15, 0, 0, 0, time.UTC)
+	s := NewShell()
+	s.loading = false
+	s.activeInstance = "main"
+	s.clockFn = func() time.Time { return now }
+	s.workbench.markers = agent.NewMarkerStore()
+	s.workbench.directory = agent.NewAgentDirectory()
+	s.projection.Projects = []herdr.Project{{ID: "w1", Label: "solco", CWD: "/work/solco"}}
+	s.projection.Panes = []herdr.Pane{
+		{ID: "p-work", ProjectID: "w1", CWD: "/work/solco"},
+		{ID: "p-idle", ProjectID: "w1", CWD: "/work/solco"},
+	}
+	s.projection.Agents = []herdr.Agent{
+		{PaneID: "p-work", AgentSession: &herdr.AgentSessionIdentity{Agent: "claude-code", Kind: "id", Value: "live-1"}},
+		{PaneID: "p-idle"},
+	}
+	s.workbench.directory.Replace([]agent.AgentCardModel{
+		{
+			Key: agent.AgentKey{TerminalID: "t-work"}, Provider: history.AgentClaudeCode,
+			Title: "active-run", ProjectID: "w1", ProjectName: "solco", PaneID: "p-work",
+			RuntimePhase: agent.PhaseWorking, Attention: agent.OpWorking, LastActive: now.Add(-5 * time.Minute),
+		},
+		{
+			Key: agent.AgentKey{TerminalID: "t-idle"}, Provider: history.AgentCodex,
+			Title: "idle-today", ProjectID: "w1", ProjectName: "solco", PaneID: "p-idle",
+			RuntimePhase: agent.PhaseIdle, Attention: agent.OpIdle, LastActive: now.Add(-1 * time.Hour),
+		},
+	})
+	s.hist.service = staticHistory{rows: []history.SessionSummary{
+		// Duplicate of the live session — must be deduplicated out.
+		{Meta: history.SessionMeta{Key: "claude-code:live-1", ID: "live-1", Agent: history.AgentClaudeCode, Title: "dup-live-title", ProjectPath: "/work/solco", ProjectName: "solco", UpdatedAt: now.Add(-1 * time.Minute).UnixMilli()}},
+		// Closed session from yesterday.
+		{Meta: history.SessionMeta{Key: "codex:closed-1", ID: "closed-1", Agent: history.AgentCodex, Title: "closed-yesterday", ProjectPath: "/work/solco", ProjectName: "solco", UpdatedAt: now.Add(-26 * time.Hour).UnixMilli()}},
+	}}
+	s.hist.continuation = &fakeContinuation{}
+
+	tester := ui.NewTester(s.View, 1200, 800)
+	tester.SetPreferences(ui.Preferences{ReduceMotion: true})
+	settleFrames(tester, 2)
+
+	texts := tester.Texts()
+	if firstIndex(texts, "dup-live-title") >= 0 {
+		t.Fatalf("running session must be deduplicated from history; texts=%q", texts)
+	}
+	wantSeq := []string{"Toggle Working", "active-run", "Toggle Today", "idle-today", "Toggle Yesterday", "closed-yesterday"}
+	last := -1
+	for _, want := range wantSeq {
+		at := firstIndex(texts, want)
+		if at < 0 {
+			t.Fatalf("missing %q in timeline; texts=%q", want, texts)
+		}
+		if at < last {
+			t.Fatalf("wrong order for %q; texts=%q", want, texts)
+		}
+		last = at
+	}
+
+	if err := tester.Click("closed-yesterday"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if !s.confirmOpen || s.confirmKind != "history-continue" || s.confirmTarget != "codex:closed-1" {
+		t.Fatalf("clicking closed history must prompt to reopen and continue; confirmOpen=%v kind=%q target=%q", s.confirmOpen, s.confirmKind, s.confirmTarget)
+	}
+}
+
+// TestGlobalSidebarWorkspaceSelector verifies that the global selector above
+// Agents hides the Workspace section and scopes Agents and Services when a
+// workspace is chosen, and restores all sections under All Workspaces.
+func TestGlobalSidebarWorkspaceSelector(t *testing.T) {
+	s, tester := agentsSortShell(t)
+	s.serviceIndex = sidebarServiceIndex{
+		Panes: map[string]paneServiceActivity{
+			"p1": {Proc: "node", Ports: []uint16{3000}},
+			"p2": {Proc: "python3", Ports: []uint16{8000}},
+		},
+	}
+	tester.Frame()
+	if !tester.HasText("Toggle Workspace") {
+		t.Fatalf("All Workspaces must show Workspace section; texts=%q", tester.Texts())
+	}
+	if !tester.HasText("core-agent") || !tester.HasText("site-agent") {
+		t.Fatalf("All Workspaces must show all agents; texts=%q", tester.Texts())
+	}
+
+	if err := tester.Click("Filter Workspace"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tester.ChooseMenuItem("core"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+
+	if s.sidebarWorkspace != "/core" {
+		t.Fatalf("sidebarWorkspace = %q, want /core", s.sidebarWorkspace)
+	}
+	if tester.HasText("Toggle Workspace") {
+		t.Fatalf("selecting a workspace must hide the Workspace section; texts=%q", tester.Texts())
+	}
+	if !tester.HasText("core-agent") || tester.HasText("site-agent") {
+		t.Fatalf("workspace filter must scope Agents to core; texts=%q", tester.Texts())
+	}
+	if !tester.HasText("Service node on :3000") || tester.HasText("Service python3 on :8000") {
+		t.Fatalf("workspace filter must scope Services to core; texts=%q", tester.Texts())
+	}
+
+	// Switching back to All Workspaces restores the Workspace section and all items.
+	if err := tester.Click("Filter Workspace"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tester.ChooseMenuItem("All Workspaces"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if !tester.HasText("Toggle Workspace") || !tester.HasText("site-agent") {
+		t.Fatalf("All Workspaces must restore Workspace section and all agents; texts=%q", tester.Texts())
 	}
 }

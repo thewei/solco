@@ -304,6 +304,74 @@ func (s *Shell) feedRecentFromHistory(summaries []history.SessionSummary) {
 	s.recentItems = items
 }
 
+const (
+	sidebarHistoryInitialLimit = 40
+	sidebarHistoryStep         = 30
+)
+
+// ensureSidebarHistory triggers the first background load of recent history
+// sessions for the sidebar Agents timeline. Render-safe: zero I/O on the UI
+// thread.
+func (s *Shell) ensureSidebarHistory() {
+	if s.hist.service == nil || s.sidebarHistoryLoaded || s.sidebarHistoryLoading {
+		return
+	}
+	s.requestSidebarHistory()
+}
+
+// loadMoreSidebarHistory widens the sidebar Agents timeline window and reloads
+// asynchronously.
+func (s *Shell) loadMoreSidebarHistory() {
+	if s.sidebarHistoryLimit < sidebarHistoryInitialLimit {
+		s.sidebarHistoryLimit = sidebarHistoryInitialLimit
+	}
+	s.sidebarHistoryLimit += sidebarHistoryStep
+	s.requestSidebarHistory()
+}
+
+// requestSidebarHistory fetches bounded read-only session summaries for the
+// sidebar Agents timeline on a background lane (latest-request-wins).
+func (s *Shell) requestSidebarHistory() {
+	service := s.hist.service
+	if service == nil {
+		return
+	}
+	if s.sidebarHistoryCancel != nil {
+		s.sidebarHistoryCancel()
+	}
+	limit := s.sidebarHistoryLimit
+	if limit <= 0 {
+		limit = sidebarHistoryInitialLimit
+		s.sidebarHistoryLimit = limit
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	s.sidebarHistoryCancel = cancel
+	s.sidebarHistoryLoading = true
+	gen := s.sidebarHistoryGen.Add(1)
+	query := history.HistoryQuery{
+		Limit: limit + 1,
+	}
+	s.dispatch(func() {
+		summaries, err := service.List(ctx, query)
+		s.applyOnWindow(func() {
+			if gen != s.sidebarHistoryGen.Load() {
+				return
+			}
+			s.sidebarHistoryLoading = false
+			if err != nil {
+				return
+			}
+			s.sidebarHistoryLoaded = true
+			hasMore := len(summaries) > limit
+			if hasMore {
+				summaries = summaries[:limit]
+			}
+			s.sidebarHistoryHasMore = hasMore
+			s.sidebarHistory = summaries
+		})
+	})
+}
+
 // refreshHistoryScan cancels any running scan, reconciles the catalog once,
 // and reloads the visible list.
 func (s *Shell) refreshHistoryScan() {
@@ -314,6 +382,7 @@ func (s *Shell) refreshHistoryScan() {
 	s.startHistoryScan()
 	s.hist.loaded = false
 	s.hist.loading = false
+	s.sidebarHistoryLoaded = false
 	s.requestHistoryList()
 }
 
@@ -324,6 +393,10 @@ func (s *Shell) stopHistory() {
 	if s.hist.listCancel != nil {
 		s.hist.listCancel()
 		s.hist.listCancel = nil
+	}
+	if s.sidebarHistoryCancel != nil {
+		s.sidebarHistoryCancel()
+		s.sidebarHistoryCancel = nil
 	}
 	s.closeHistoryPreview()
 }
@@ -369,6 +442,7 @@ func (s *Shell) runHistoryScan(ctx context.Context) {
 		result, err = progressive.ScanWithProgress(ctx, func() {
 			s.applyOnWindow(func() {
 				if ctx.Err() == nil {
+					s.sidebarHistoryLoaded = false
 					s.requestHistoryList()
 				}
 			})
@@ -398,6 +472,7 @@ func (s *Shell) runHistoryScan(ctx context.Context) {
 			s.hist.cancel = nil
 			s.hist.scanning = false
 			s.hist.loaded = false
+			s.sidebarHistoryLoaded = false
 			// The catalog just settled: re-resolve the History-meta
 			// projection now, so agent titles reflect the scan instead of
 			// waiting out the usage lane's one-minute throttle or the next

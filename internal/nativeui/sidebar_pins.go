@@ -63,13 +63,30 @@ func (s *Shell) togglePanePin(paneID string) {
 	})
 }
 
+// sidebarPinnedPaneIDs narrows pinnedPaneIDs to the global sidebar workspace
+// filter when one is selected.
+func (s *Shell) sidebarPinnedPaneIDs() []string {
+	ids := s.pinnedPaneIDs()
+	if s.sidebarWorkspace == "" || len(ids) == 0 {
+		return ids
+	}
+	filtered := make([]string, 0, len(ids))
+	for _, id := range ids {
+		pane := paneByID(s.projection, id)
+		if pane != nil && s.matchesSidebarWorkspace(pane.ProjectID, pane.CWD) {
+			filtered = append(filtered, id)
+		}
+	}
+	return filtered
+}
+
 // pinnedItemsView renders the Pin section: one two-line row per pinned
 // Pane with the Agent brand when one is bound. The caller renders the
 // section header only when this has rows.
 func (s *Shell) pinnedItemsView(c *ui.Context) {
 	t := c.Theme()
 	tokens := designTokens(t.Dark)
-	for _, paneID := range s.pinnedPaneIDs() {
+	for _, paneID := range s.sidebarPinnedPaneIDs() {
 		paneID := paneID
 		label := "Pane"
 		cwd := ""

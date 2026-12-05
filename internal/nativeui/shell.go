@@ -81,10 +81,28 @@ type Shell struct {
 	// group ("group:<project id>") and a parent's sub-agent rows
 	// ("sub:<terminal id>"). Absent = open; persisted with the session.
 	foldedAgents map[string]bool
+	// expandedAgentServices holds which Agent cards have their nested
+	// service row expanded ("svc:<terminal id>"). Absent = folded by default
+	// so multi-agent lists (e.g. agy cli servers) stay compact.
+	expandedAgentServices map[string]bool
+
+	// sidebarWorkspace is the global workspace filter selected above the
+	// sidebar Agents section (cleaned root path; "" = All Workspaces).
+	sidebarWorkspace string
+
+	// sidebarHistory caches recent read-only history sessions for the
+	// sidebar Agents timeline so closed sessions appear below live agents.
+	sidebarHistory        []history.SessionSummary
+	sidebarHistoryLimit   int
+	sidebarHistoryLoaded  bool
+	sidebarHistoryLoading bool
+	sidebarHistoryHasMore bool
+	sidebarHistoryGen     atomic.Uint64
+	sidebarHistoryCancel  context.CancelFunc
 
 	// agentsSort is the sidebar Agents list's grouping mode (settings.Session.
-	// AgentsSort): "" or "workspace" = by Workspace group, "time" = by time,
-	// "status" = by status.
+	// AgentsSort): "" or "time" = by time (Working pinned first), "workspace" =
+	// by Workspace group, "status" = by status.
 	agentsSort string
 	// agentsSortByTime toggles whether cards within groups are sorted by update time
 	// instead of the default Pane order.
@@ -760,22 +778,23 @@ func WithSessionTrash(store SessionTrashView) ShellOption {
 
 func NewShell(opts ...ShellOption) *Shell {
 	s := &Shell{
-		runtime:          herdr.NewManager(),
-		router:           ui.NewRouter("/workspace"),
-		visibleRoute:     routeWorkspace,
-		projectsOpen:     true,
-		agentsOpen:       true,
-		servicesOpen:     true,
-		pinsOpen:         true,
-		assistantsOpen:   true,
-		foldedAgents:     make(map[string]bool),
-		expandedProjects: make(map[string]bool),
-		expandedTabs:     make(map[string]bool),
-		loading:          true,
-		status:           "Loading Herdr workspaces…",
-		statusShown:      "Loading Herdr workspaces…",
-		terminals:        make(map[string]*terminalSurface),
-		statusStore:      agentstatus.NewStore(),
+		runtime:               herdr.NewManager(),
+		router:                ui.NewRouter("/workspace"),
+		visibleRoute:          routeWorkspace,
+		projectsOpen:          true,
+		agentsOpen:            true,
+		servicesOpen:          true,
+		pinsOpen:              true,
+		assistantsOpen:        true,
+		foldedAgents:          make(map[string]bool),
+		expandedAgentServices: make(map[string]bool),
+		expandedProjects:      make(map[string]bool),
+		expandedTabs:          make(map[string]bool),
+		loading:               true,
+		status:                "Loading Herdr workspaces…",
+		statusShown:           "Loading Herdr workspaces…",
+		terminals:             make(map[string]*terminalSurface),
+		statusStore:           agentstatus.NewStore(),
 
 		rightPanel: defaultRightPanelState(),
 	}

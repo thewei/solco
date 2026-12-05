@@ -95,10 +95,14 @@ func (s *Shell) agentCardRow(c *ui.Context, card agent.AgentCardModel, selected 
 			})
 			ui.Column(c).Grow(1).MinWidth(0).Gap(0).Children(func() {
 				// First line: the agent's own session title (2026-10-30
-				// user request); the project name and the git facts share
-				// the second line in the same muted style. Neither present
-				// keeps the card single-line.
-				tipped(c, ui.Text(c, card.Title).FontSize(Typography().Body).SingleLine(), card.Title)
+				// user request); working / needs-attention / unread /
+				// pending-review titles stay in primary text ink while
+				// reviewed/handled idle or resolved agents recede to muted.
+				titleColor := t.Text
+				if agentTitleMuted(card) {
+					titleColor = t.TextMuted
+				}
+				tipped(c, ui.Text(c, card.Title).FontSize(Typography().Body).TextColor(titleColor).SingleLine(), card.Title)
 				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 					if card.ProjectName != "" && !hideProject {
 						tipped(c, ui.Text(c, card.ProjectName).FontSize(Typography().Micro).TextColor(t.TextMuted).SingleLine(), card.ProjectName)
@@ -115,6 +119,11 @@ func (s *Shell) agentCardRow(c *ui.Context, card agent.AgentCardModel, selected 
 				// The disclosure of the rows nested under the card (the
 				// sidebar and the Header popover draw them alike).
 				s.subagentToggle(c, card)
+			}
+			if act, ok := s.hasCardService(card); ok {
+				// Nested services (e.g. agy cli servers) are folded by default
+				// with an inline disclosure toggle on the parent card.
+				s.serviceToggle(c, card, act)
 			}
 			// The row ends with when the Agent last worked and its state
 			// slot (2026-10-30): spinner, dot and ring are one indicator
@@ -369,11 +378,35 @@ func groupIndicatorState(cards []agent.AgentCardModel, now time.Time) agent.Oper
 	return state
 }
 
-// setAgentFolds folds or unfolds every Workspace group ("group") or every
-// parent's sub-agent rows ("sub") of the listing at once.
+// agentTitleMuted reports whether an active Agent card's title should render
+// in muted (gray) ink: working, needs-attention, blocked/failed, unread, and
+// pending-review cards stay in primary ink; reviewed/handled idle or resolved
+// cards recede to muted ink.
+func agentTitleMuted(card agent.AgentCardModel) bool {
+	if card.Working() {
+		return false
+	}
+	if card.Attention == agent.OpNeedsAttention ||
+		card.RuntimePhase == agent.PhaseBlocked ||
+		card.RuntimePhase == agent.PhaseFailed {
+		return false
+	}
+	if card.ReviewPending ||
+		card.Attention == agent.OpReadyForReview ||
+		card.Unread {
+		return false
+	}
+	return true
+}
+
+// setAgentFolds folds or unfolds every group ("group"), every parent's
+// sub-agent rows ("sub"), or every parent's nested service rows ("svc") at once.
 func (s *Shell) setAgentFolds(groups []agentGroup, kind string, fold bool) {
 	if s.foldedAgents == nil {
 		s.foldedAgents = map[string]bool{}
+	}
+	if s.expandedAgentServices == nil {
+		s.expandedAgentServices = map[string]bool{}
 	}
 	for _, group := range groups {
 		if kind == "group" && group.Name != "" {
@@ -384,11 +417,25 @@ func (s *Shell) setAgentFolds(groups []agentGroup, kind string, fold bool) {
 				delete(s.foldedAgents, key)
 			}
 		}
-		for _, card := range group.Cards {
+		for _, entry := range group.Entries {
+			if entry.Card == nil {
+				continue
+			}
+			card := *entry.Card
 			if kind == "sub" && len(card.Subagents) > 0 {
 				// Unfolding is a choice too: it keeps a long-finished
 				// parent open against the automatic fold.
 				s.foldedAgents[subagentFoldKey(card)] = fold
+			}
+			if kind == "svc" {
+				if _, ok := s.hasCardService(card); ok {
+					key := serviceFoldKey(card)
+					if fold {
+						delete(s.expandedAgentServices, key)
+					} else {
+						s.expandedAgentServices[key] = true
+					}
+				}
 			}
 		}
 	}
@@ -471,15 +518,92 @@ func (s *Shell) nestedSubagentRows(c *ui.Context, card agent.AgentCardModel, nav
 	}
 }
 
-// cardService is the service running in the card's pane (a dev server the
-// Agent started), shown nested like a sub-agent whenever the pane has live
-// listening ports (not auto-hidden by the 10-minute subagent fold timer).
-func (s *Shell) cardService(card agent.AgentCardModel) (paneServiceActivity, bool) {
-	if card.PaneID == "" || s.foldedAgents[subagentFoldKey(card)] {
+// serviceFoldKey names a card's nested service fold in s.expandedAgentServices.
+func serviceFoldKey(card agent.AgentCardModel) string {
+	id := card.Key.TerminalID
+	if id == "" {
+		id = card.PaneID
+	}
+	return agentFoldKey("svc", id)
+}
+
+// hasCardService reports whether the card's pane currently has live listening
+// ports (regardless of whether its nested service row is expanded).
+func (s *Shell) hasCardService(card agent.AgentCardModel) (paneServiceActivity, bool) {
+	if card.PaneID == "" {
 		return paneServiceActivity{}, false
 	}
 	act, ok := s.serviceIndex.Panes[card.PaneID]
 	return act, ok && len(act.Ports) > 0
+}
+
+// agentServiceExpanded reports whether the user expanded the card's nested
+// service row. Default is false (folded) to keep multi-agent lists compact.
+func (s *Shell) agentServiceExpanded(card agent.AgentCardModel) bool {
+	return s.expandedAgentServices[serviceFoldKey(card)]
+}
+
+// toggleAgentServiceFold flips a card's nested service disclosure.
+func (s *Shell) toggleAgentServiceFold(card agent.AgentCardModel) {
+	if s.expandedAgentServices == nil {
+		s.expandedAgentServices = map[string]bool{}
+	}
+	key := serviceFoldKey(card)
+	if s.expandedAgentServices[key] {
+		delete(s.expandedAgentServices, key)
+	} else {
+		s.expandedAgentServices[key] = true
+	}
+}
+
+// cardService is the visible nested service running in the card's pane (a dev
+// server or agy server the Agent started). Folded by default; shown only when
+// explicitly expanded via serviceToggle.
+func (s *Shell) cardService(card agent.AgentCardModel) (paneServiceActivity, bool) {
+	if !s.agentServiceExpanded(card) {
+		return paneServiceActivity{}, false
+	}
+	return s.hasCardService(card)
+}
+
+// serviceToggle is the parent card's compact disclosure for its nested server:
+// a chevron and port count/summary so multi-agent lists stay clean while still
+// letting the user expand the server row on demand.
+func (s *Shell) serviceToggle(c *ui.Context, card agent.AgentCardModel, act paneServiceActivity) {
+	t := c.Theme()
+	key := serviceFoldKey(card)
+	expanded := s.agentServiceExpanded(card)
+	detail := serviceActivityDetail(act)
+	tip := detail
+	if tip == "" {
+		tip = "Service"
+	}
+	if expanded {
+		tip += " — click to fold"
+	} else {
+		tip += " — click to show"
+	}
+	badge := ":" + itoa(int(act.Ports[0]))
+	if len(act.Ports) > 1 {
+		badge = itoa(len(act.Ports)) + " ports"
+	}
+	var btn ui.Element
+	ui.Box(c.Key("svcfold:" + key)).Shrink(0).Children(func() {
+		btn = tipped(c, ui.ButtonBase(c).Height(20).Padding(0, 4, 0, 0).Radius(treeRowRadius).Gap(2).AlignItems(ui.Center).
+			Label("Toggle service of "+card.Title), tip)
+		if btn.Hovered() {
+			btn.Background(t.SurfaceHover)
+		}
+		btn.Transition(rowFade)
+		btn.Children(func() {
+			treeChevron(c, true, expanded, t.TextMuted)
+			ui.Text(c, badge).FontSize(Typography().Micro).TextColor(t.TextMuted).SingleLine().Shrink(0).PassThrough()
+		})
+	})
+	if btn.Clicked() {
+		s.toggleAgentServiceFold(card)
+		s.fitQuickPanel()
+	}
 }
 
 // serviceRow is one nested service: the process in bold, its ports muted, the
@@ -598,6 +722,50 @@ func (s *Shell) subagentRow(c *ui.Context, parent agent.AgentCardModel, sub hist
 				statusIndicator(c, agent.OpWorking)
 			} else {
 				statusIndicator(c, agent.OpIdle)
+			}
+		})
+	})
+	return row
+}
+
+// historyAgentRow renders a closed historical conversation in the sidebar
+// Agents timeline: muted provider mark, gray title, optional project name, and
+// relative age. Clicking opens the continuation confirmation flow.
+func (s *Shell) historyAgentRow(c *ui.Context, summary history.SessionSummary, hideProject bool) ui.Element {
+	t := c.Theme()
+	tokens := designTokens(t.Dark)
+	meta := summary.Meta
+	title := fallbackText(strings.TrimSpace(meta.Title), history.Untitled)
+	projectName := fallbackText(strings.TrimSpace(meta.ProjectName), shortDir(meta.ProjectPath))
+	mark := agentMark(meta.Agent, t.Dark)
+	var row ui.Element
+	ui.Box(c.Key("hist:" + meta.Key)).FillWidth().Children(func() {
+		row = ui.ButtonBase(c).
+			FillWidth().
+			MinHeight(34).
+			Radius(6).
+			Padding(3, agentCardPadX).
+			Gap(agentCardGap).
+			AlignItems(ui.Center).
+			Label(title)
+		if tint, ok := rowTint(tokens, false, row.Hovered()); ok {
+			row.Background(tint)
+		}
+		row.Transition(rowFade)
+		row.Children(func() {
+			ui.Box(c).Size(agentCardMark, agentCardMark).Shrink(0).Opacity(0.55).Children(func() {
+				markView(c, mark, agentCardMark, t.TextMuted)
+			})
+			ui.Column(c).Grow(1).MinWidth(0).Gap(0).Children(func() {
+				tipped(c, ui.Text(c, title).FontSize(Typography().Body).TextColor(t.TextMuted).SingleLine().Ellipsis("…"), title)
+				if projectName != "" && !hideProject {
+					tipped(c, ui.Text(c, projectName).FontSize(Typography().Micro).TextColor(t.TextMuted.Alpha(0.75)).SingleLine().Ellipsis("…"), projectName)
+				}
+			})
+			if meta.UpdatedAt > 0 {
+				if ago := agentAgo(time.UnixMilli(meta.UpdatedAt), s.clock()); ago != "" {
+					ui.Text(c, ago).FontSize(Typography().Micro).TextColor(t.TextMuted.Alpha(0.75)).SingleLine().Shrink(0).PassThrough()
+				}
 			}
 		})
 	})

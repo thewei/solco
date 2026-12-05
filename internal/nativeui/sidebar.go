@@ -9,6 +9,7 @@ package nativeui
 
 import (
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -55,37 +56,44 @@ func (s *Shell) sidebar(c *ui.Context) {
 			s.historyNav(c)
 		} else if s.sidebarInnerPage() {
 			s.sidebarInnerNav(c)
-		} else if s.clearSidebarSelectionOnHostedPage(); ui.Sidebar(c, &s.selected, func() {
-			// The Agents/Pin/Workspace sections wear the same tree header as
-			// the Hosts groups. The Agents header's
-			// hover icon opens the list's sort menu (2026-11-02 user request):
-			// by Workspace group, by last activity, by state.
-			s.sidebarSection(c, sidebarSectionSpec{
-				Key: "section:agents", Title: "Agents", Count: len(s.workbenchCards()),
-				Action: &treeRowAction{Label: "Sort Agents", Glyph: iconSort, Menu: s.agentSortMenu},
-				Menu:   s.agentSortMenu,
-			}, &s.agentsOpen, func() {
-				s.agentItems(c)
-			})
-			s.servicesSection(c)
-			if pins := s.pinnedPaneIDs(); len(pins) > 0 {
-				s.sidebarSection(c, sidebarSectionSpec{Key: "section:pin", Title: "Pin", Count: len(pins)}, &s.pinsOpen, func() {
-					s.pinnedItemsView(c)
+		} else {
+			s.sidebarWorkspaceSelector(c)
+			if s.clearSidebarSelectionOnHostedPage(); ui.Sidebar(c, &s.selected, func() {
+				// The Agents/Pin/Workspace sections wear the same tree header as
+				// the Hosts groups. The Agents header's
+				// hover icon opens the list's sort menu (2026-11-02 user request):
+				// by time (Working first), by Workspace group, by state.
+				s.sidebarSection(c, sidebarSectionSpec{
+					Key: "section:agents", Title: "Agents", Count: len(s.filteredWorkbenchCards()),
+					Action: &treeRowAction{Label: "Sort Agents", Glyph: iconSort, Menu: s.agentSortMenu},
+					Menu:   s.agentSortMenu,
+				}, &s.agentsOpen, func() {
+					s.agentItems(c)
 				})
+				s.servicesSection(c)
+				if pins := s.sidebarPinnedPaneIDs(); len(pins) > 0 {
+					s.sidebarSection(c, sidebarSectionSpec{Key: "section:pin", Title: "Pin", Count: len(pins)}, &s.pinsOpen, func() {
+						s.pinnedItemsView(c)
+					})
+				}
+				if s.assistantsAvailable() {
+					s.assistantsSection(c)
+				}
+				// Hide the Workspace section when a specific global workspace
+				// is selected; show it only under All Workspaces.
+				if s.sidebarWorkspace == "" {
+					s.workspaceSection(c)
+				}
+				// The widget's own Surface fill is dropped (2026-10-06): the
+				// Agents/Workspace blocks sit on the window gradient like the
+				// rest of the chrome. Of the widget's uniform inset only the
+				// top is zeroed (2026-10-13 user report): the sections start
+				// flush under the band, while the sides and the foot keep the
+				// framework spacing.
+			}).Background(ui.Transparent).Padding(0, t.Space(2.5), t.Space(2.5)).
+				Grow(1).Label("Solco sidebar").Changed() {
+				s.handleSidebarSelection(s.selected)
 			}
-			if s.assistantsAvailable() {
-				s.assistantsSection(c)
-			}
-			s.workspaceSection(c)
-			// The widget's own Surface fill is dropped (2026-10-06): the
-			// Agents/Workspace blocks sit on the window gradient like the
-			// rest of the chrome. Of the widget's uniform inset only the
-			// top is zeroed (2026-10-13 user report): the sections start
-			// flush under the band, while the sides and the foot keep the
-			// framework spacing.
-		}).Background(ui.Transparent).Padding(0, t.Space(2.5), t.Space(2.5)).
-			Grow(1).Label("Solco sidebar").Changed() {
-			s.handleSidebarSelection(s.selected)
 		}
 
 		// The sidebar foot. On the workspace sidebar the Workspace is the
@@ -496,49 +504,407 @@ func (s *Shell) activeInstanceInfo() *herdr.Instance {
 	return nil
 }
 
-func (s *Shell) agentItems(c *ui.Context) {
-	// Two-line Agent cards (2026-10-05 round two) via the shared card
-	// builder (2026-10-07): the same rows the agent activity panel shows.
-	// The directory is reconcile-gated on measured agent liveness, so a
-	// dead binding never surfaces here (2026-10-30).
+// cleanWorkspaceFilter normalizes a stored workspace filter path.
+func cleanWorkspaceFilter(v string) string {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return ""
+	}
+	if strings.HasPrefix(v, "project:") {
+		return v
+	}
+	return filepath.Clean(v)
+}
+
+// sidebarWorkspaceOption is one selectable item in the global sidebar
+// workspace selector above the Agents section.
+type sidebarWorkspaceOption struct {
+	Key         string
+	Label       string
+	ActiveCount int
+	Latest      time.Time
+}
+
+// sidebarWorkspaceOptions collects distinct workspaces from the live Herdr
+// projection and the cached sidebar history, active workspaces first.
+func (s *Shell) sidebarWorkspaceOptions() []sidebarWorkspaceOption {
+	byKey := map[string]*sidebarWorkspaceOption{}
+	var order []string
+	add := func(key, label string, active int, latest time.Time) {
+		key = cleanWorkspaceFilter(key)
+		if key == "" {
+			return
+		}
+		opt, ok := byKey[key]
+		if !ok {
+			if label == "" {
+				label = shortDir(key)
+			}
+			opt = &sidebarWorkspaceOption{Key: key, Label: label}
+			byKey[key] = opt
+			order = append(order, key)
+		}
+		if opt.Label == "" && label != "" {
+			opt.Label = label
+		}
+		opt.ActiveCount += active
+		if latest.After(opt.Latest) {
+			opt.Latest = latest
+		}
+	}
 	cards := s.workbenchCards()
-	if len(cards) == 0 {
-		ui.Text(c, "No active agents").Padding(Spacing().M, Spacing().L).TextColor(c.Theme().TextMuted)
-		return
+	activeByProject := map[string]int{}
+	latestByProject := map[string]time.Time{}
+	for _, card := range cards {
+		activeByProject[card.ProjectID]++
+		if card.LastActive.After(latestByProject[card.ProjectID]) {
+			latestByProject[card.ProjectID] = card.LastActive
+		}
 	}
-	s.refreshSubagents() // throttled, background; keeps the nested rows live
-	dupProjects := duplicateAgentProjectLabels(cards)
-	paneOrder := s.paneOrderMap()
-
-	var groups []agentGroup
-	switch s.agentsSortMode() {
-	case agentSortTime:
-		groups = s.groupAgentCardsByTime(cards, paneOrder)
-	case agentSortStatus:
-		groups = s.groupAgentCardsByStatus(cards, paneOrder)
-	default:
-		groups = s.groupAgentCardsByWorkspace(cards, paneOrder)
+	for _, prj := range s.projection.Projects {
+		key := cleanWorkspaceFilter(prj.CWD)
+		if key == "" {
+			key = "project:" + prj.ID
+		}
+		label := strings.TrimSpace(prj.Label)
+		if label == "" {
+			label = shortDir(prj.CWD)
+		}
+		add(key, label, activeByProject[prj.ID], latestByProject[prj.ID])
 	}
+	for _, summary := range s.sidebarHistory {
+		meta := summary.Meta
+		if strings.TrimSpace(meta.ProjectPath) == "" {
+			continue
+		}
+		var at time.Time
+		if meta.UpdatedAt > 0 {
+			at = time.UnixMilli(meta.UpdatedAt)
+		}
+		add(meta.ProjectPath, strings.TrimSpace(meta.ProjectName), 0, at)
+	}
+	out := make([]sidebarWorkspaceOption, 0, len(order))
+	for _, key := range order {
+		out = append(out, *byKey[key])
+	}
+	slices.SortStableFunc(out, func(a, b sidebarWorkspaceOption) int {
+		aLive, bLive := a.ActiveCount > 0, b.ActiveCount > 0
+		if aLive != bLive {
+			if aLive {
+				return -1
+			}
+			return 1
+		}
+		if !a.Latest.Equal(b.Latest) {
+			if a.Latest.After(b.Latest) {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(strings.ToLower(a.Label), strings.ToLower(b.Label))
+	})
+	return out
+}
 
-	// One Tab stop for the whole list; ↑/↓ walk the rows, ←/→ fold and unfold
-	// a group or a parent's sub-agents (list_nav.go).
-	s.navList(c, &s.nav.agents, false, ui.Column(c).FillWidth(), func() {
-		s.agentGroupItems(c, groups, dupProjects)
+// sidebarWorkspaceLabel returns the display name for the current global
+// workspace selector.
+func (s *Shell) sidebarWorkspaceLabel() string {
+	if s.sidebarWorkspace == "" {
+		return "All Workspaces"
+	}
+	for _, opt := range s.sidebarWorkspaceOptions() {
+		if opt.Key == s.sidebarWorkspace {
+			return opt.Label
+		}
+	}
+	if strings.HasPrefix(s.sidebarWorkspace, "project:") {
+		id := strings.TrimPrefix(s.sidebarWorkspace, "project:")
+		for _, prj := range s.projection.Projects {
+			if prj.ID == id && prj.Label != "" {
+				return prj.Label
+			}
+		}
+		return id
+	}
+	return shortDir(s.sidebarWorkspace)
+}
+
+// setSidebarWorkspace updates the global sidebar workspace filter.
+func (s *Shell) setSidebarWorkspace(key string) {
+	s.sidebarWorkspace = cleanWorkspaceFilter(key)
+}
+
+// matchesSidebarWorkspace reports whether an item belonging to projectID /
+// dirPath passes the global sidebar workspace selector.
+func (s *Shell) matchesSidebarWorkspace(projectID, dirPath string) bool {
+	filter := s.sidebarWorkspace
+	if filter == "" {
+		return true
+	}
+	if strings.HasPrefix(filter, "project:") {
+		return projectID != "" && projectID == strings.TrimPrefix(filter, "project:")
+	}
+	if projectID != "" {
+		for _, prj := range s.projection.Projects {
+			if prj.ID == projectID {
+				if cwd := cleanWorkspaceFilter(prj.CWD); cwd != "" && (cwd == filter || dirContains(filter, cwd)) {
+					return true
+				}
+				break
+			}
+		}
+	}
+	if dirPath != "" {
+		cleanDir := cleanWorkspaceFilter(dirPath)
+		if cleanDir == filter || dirContains(filter, cleanDir) {
+			return true
+		}
+	}
+	return false
+}
+
+// sidebarWorkspaceSelector renders the global workspace dropdown above the
+// Agents section. Choosing All Workspaces shows all Agents, Services, and the
+// Workspace section; choosing a specific workspace hides the Workspace section
+// and scopes Agents, Services, and Pins to that workspace.
+func (s *Shell) sidebarWorkspaceSelector(c *ui.Context) {
+	t := c.Theme()
+	tokens := s.tokens(t.Dark)
+	typ := Typography()
+	sp := Spacing()
+	filtered := s.sidebarWorkspace != ""
+	label := s.sidebarWorkspaceLabel()
+	border := tokens.BorderSubtle
+	iconCol := t.TextMuted
+	textCol := t.TextMuted
+	if filtered {
+		border = t.Accent.Alpha(0.45)
+		iconCol = t.Accent
+		textCol = t.Text
+	}
+	ui.Row(c).FillWidth().Padding(0, sidebarGutter, sp.S).AlignItems(ui.Center).Children(func() {
+		btn := ui.ButtonBase(c.Key("sidebar-workspace-selector")).Grow(1).MinWidth(0).Height(26).
+			PaddingX(sp.M).Gap(sp.S).Radius(Radius().Control).Border(1, border).
+			AlignItems(ui.Center).FocusRing(false).Label("Filter Workspace")
+		if btn.Hovered() {
+			btn.Background(tokens.PanelHover)
+		}
+		btn.Transition(rowFade)
+		btn.Menu(s.sidebarWorkspaceMenu)
+		btn.Children(func() {
+			ui.Icon(c, iconFolder).Size(13, 13).TextColor(iconCol).Shrink(0)
+			ui.Text(c, label).FontSize(typ.BodySmall).FontWeight(WeightMedium).TextColor(textCol).
+				Grow(1).MinWidth(0).SingleLine().Ellipsis("…").PassThrough()
+			ui.Icon(c, iconChevronDown).Size(10, 10).TextColor(t.TextMuted).Shrink(0)
+		})
 	})
 }
 
-// agentGroupItems draws the grouped list: Workspace, Time, or Status headers,
-// with foldable sections. Under Workspace mode, hover on the group header shows
-// "+" to start a new Pane in that project (2026-11-02).
+// sidebarWorkspaceMenu populates the global workspace selector dropdown.
+func (s *Shell) sidebarWorkspaceMenu(m *ui.Menu) {
+	if m.Item("All Workspaces").Checked(s.sidebarWorkspace == "").Chosen() {
+		s.setSidebarWorkspace("")
+	}
+	opts := s.sidebarWorkspaceOptions()
+	if len(opts) > 0 {
+		m.Separator()
+		for _, opt := range opts {
+			opt := opt
+			if m.Item(opt.Label).Checked(s.sidebarWorkspace == opt.Key).Chosen() {
+				s.setSidebarWorkspace(opt.Key)
+			}
+		}
+	}
+	m.Separator()
+	if m.Item("New Workspace from Folder…").Chosen() {
+		s.createWorkspaceFromFolder()
+	}
+}
+
+// filteredWorkbenchCards returns active Agent cards matching the global
+// sidebar workspace selector.
+func (s *Shell) filteredWorkbenchCards() []agent.AgentCardModel {
+	cards := s.workbenchCards()
+	if s.sidebarWorkspace == "" {
+		return cards
+	}
+	out := make([]agent.AgentCardModel, 0, len(cards))
+	for _, card := range cards {
+		if s.matchesSidebarWorkspace(card.ProjectID, s.agentCWD(card)) {
+			out = append(out, card)
+		}
+	}
+	return out
+}
+
+// filteredSidebarHistory returns closed historical sessions matching the
+// global sidebar workspace selector, strictly deduplicated against live panes
+// via matchLiveSession.
+func (s *Shell) filteredSidebarHistory() []history.SessionSummary {
+	if len(s.sidebarHistory) == 0 {
+		return nil
+	}
+	live := s.liveAgentIdentities()
+	out := make([]history.SessionSummary, 0, len(s.sidebarHistory))
+	for _, summary := range s.sidebarHistory {
+		if summary.Meta.Archived {
+			continue
+		}
+		if _, running := matchLiveSession(summary.Meta, live); running {
+			continue
+		}
+		if !s.matchesSidebarWorkspace("", summary.Meta.ProjectPath) {
+			continue
+		}
+		out = append(out, summary)
+	}
+	return out
+}
+
+// sidebarAgentEntry is one row in the unified sidebar Agents list: either a
+// live Agent card or a closed historical session from the read-only catalog.
+type sidebarAgentEntry struct {
+	Card    *agent.AgentCardModel
+	History *history.SessionSummary
+}
+
+func (e sidebarAgentEntry) isLive() bool { return e.Card != nil }
+
+func (e sidebarAgentEntry) updatedAt() time.Time {
+	if e.Card != nil {
+		return e.Card.LastActive
+	}
+	if e.History != nil && e.History.Meta.UpdatedAt > 0 {
+		return time.UnixMilli(e.History.Meta.UpdatedAt)
+	}
+	return time.Time{}
+}
+
+func (e sidebarAgentEntry) title() string {
+	if e.Card != nil {
+		return e.Card.Title
+	}
+	if e.History != nil {
+		return fallbackText(strings.TrimSpace(e.History.Meta.Title), history.Untitled)
+	}
+	return ""
+}
+
+func (e sidebarAgentEntry) projectName() string {
+	if e.Card != nil {
+		return e.Card.ProjectName
+	}
+	if e.History != nil {
+		return fallbackText(strings.TrimSpace(e.History.Meta.ProjectName), shortDir(e.History.Meta.ProjectPath))
+	}
+	return ""
+}
+
+func (e sidebarAgentEntry) tieKey() string {
+	if e.Card != nil {
+		return "live:" + e.Card.Key.TerminalID + ":" + e.Card.PaneID
+	}
+	if e.History != nil {
+		return "hist:" + e.History.Meta.Key
+	}
+	return ""
+}
+
+func (s *Shell) agentItems(c *ui.Context) {
+	// Kick off the one-time background history fetch when a HistoryService is
+	// attached (zero I/O on the render path).
+	s.ensureSidebarHistory()
+
+	// Two-line Agent cards (2026-10-05 round two) via the shared card
+	// builder (2026-10-07), followed by deduplicated closed history sessions
+	// along the same timeline.
+	cards := s.filteredWorkbenchCards()
+	histRows := s.filteredSidebarHistory()
+	if len(cards) == 0 && len(histRows) == 0 {
+		if s.sidebarWorkspace != "" {
+			ui.Column(c).Padding(Spacing().M, Spacing().L).Gap(Spacing().S).Children(func() {
+				ui.Text(c, "No agents in this workspace").TextColor(c.Theme().TextMuted)
+				btn := ui.ButtonBase(c.Key("clear-workspace-filter")).Height(22).PaddingX(8).
+					Radius(Radius().Control).Border(1, s.tokens(c.Theme().Dark).BorderSubtle).
+					AlignItems(ui.Center).Label("Show All Workspaces")
+				if btn.Hovered() {
+					btn.Background(c.Theme().SurfaceHover)
+				}
+				btn.Children(func() {
+					ui.Text(c, "Show All Workspaces").FontSize(Typography().Micro).TextColor(c.Theme().TextMuted).SingleLine()
+				})
+				if btn.Clicked() {
+					s.setSidebarWorkspace("")
+				}
+			})
+			return
+		}
+		ui.Text(c, "No active agents").Padding(Spacing().M, Spacing().L).TextColor(c.Theme().TextMuted)
+		return
+	}
+	if len(cards) > 0 {
+		s.refreshSubagents() // throttled, background; keeps the nested rows live
+	}
+	dupProjects := duplicateAgentProjectLabels(cards)
+	paneOrder := s.paneOrderMap()
+
+	entries := make([]sidebarAgentEntry, 0, len(cards)+len(histRows))
+	for i := range cards {
+		card := cards[i]
+		entries = append(entries, sidebarAgentEntry{Card: &card})
+	}
+	for i := range histRows {
+		row := histRows[i]
+		entries = append(entries, sidebarAgentEntry{History: &row})
+	}
+
+	var groups []agentGroup
+	switch s.agentsSortMode() {
+	case agentSortWorkspace:
+		groups = s.groupAgentEntriesByWorkspace(entries, paneOrder)
+	case agentSortStatus:
+		groups = s.groupAgentEntriesByStatus(entries, paneOrder)
+	default:
+		groups = s.groupAgentEntriesByTime(entries, paneOrder)
+	}
+
+	// One Tab stop for the whole list; ↑/↓ walk the rows, ←/→ fold and unfold
+	// a group or a parent's sub-agents / nested server (list_nav.go).
+	s.navList(c, &s.nav.agents, false, ui.Column(c).FillWidth(), func() {
+		s.agentGroupItems(c, groups, dupProjects)
+	})
+	if s.sidebarHistoryHasMore {
+		more := ui.ButtonBase(c.Key("sidebar-history-more")).FillWidth().Height(24).Radius(6).
+			Padding(0, agentCardPadX).AlignItems(ui.Center).FocusRing(false).Label("Show more sessions")
+		if more.Hovered() {
+			more.Background(c.Theme().SurfaceHover)
+		}
+		more.Transition(rowFade)
+		more.Children(func() {
+			ui.Text(c, "Show more…").FontSize(Typography().Micro).TextColor(c.Theme().TextMuted).SingleLine().PassThrough()
+		})
+		if more.Clicked() {
+			s.loadMoreSidebarHistory()
+		}
+	}
+}
+
+// agentGroupItems draws the grouped list: Time (Working first), Workspace, or
+// Status headers, with foldable sections. Under Workspace mode, hover on the
+// group header shows "+" to start a new Pane in that project (2026-11-02).
 func (s *Shell) agentGroupItems(c *ui.Context, groups []agentGroup, dupProjects map[string]bool) {
 	s.ensureLaunchKinds() // the group "+" starts the kind last used, as ⌘T does
 	isWorkspaceMode := s.agentsSortMode() == agentSortWorkspace
+	hideProject := isWorkspaceMode || s.sidebarWorkspace != ""
 	for _, group := range groups {
 		groupRoot, groupCWD := "", ""
 		if isWorkspaceMode {
-			for _, card := range group.Cards {
-				if root := s.agentGitRoot(card); root != "" {
-					groupRoot, groupCWD = root, s.agentCWD(card)
+			for _, entry := range group.Entries {
+				if entry.Card == nil {
+					continue
+				}
+				if root := s.agentGitRoot(*entry.Card); root != "" {
+					groupRoot, groupCWD = root, s.agentCWD(*entry.Card)
 					break
 				}
 			}
@@ -548,6 +914,7 @@ func (s *Shell) agentGroupItems(c *ui.Context, groups []agentGroup, dupProjects 
 		if group.Name != "" {
 			t := c.Theme()
 			project := group.Project
+			groupCards := group.liveCards()
 			ui.Box(c.Key("agent-group-gap:" + group.Key)).Height(5).Shrink(0)
 			head := ui.ButtonBase(c.Key("agent-group:"+group.Key)).FillWidth().Height(24).Radius(treeRowRadius).
 				Padding(0, agentCardPadX, 0, 2).Gap(4).AlignItems(ui.Center).FocusRing(false).Label("Toggle " + group.Name)
@@ -568,21 +935,21 @@ func (s *Shell) agentGroupItems(c *ui.Context, groups []agentGroup, dupProjects 
 				resting := func() {
 					switch {
 					case groupFolded:
-						ui.Text(c, itoa(len(group.Cards))).FontSize(Typography().Micro).TextColor(t.TextMuted).SingleLine().Shrink(0).PassThrough()
+						ui.Text(c, itoa(len(group.Entries))).FontSize(Typography().Micro).TextColor(t.TextMuted).SingleLine().Shrink(0).PassThrough()
 						if group.State != agent.OpUnknown {
 							statusIndicator(c, group.State)
-						} else {
-							statusIndicator(c, groupIndicatorState(group.Cards, s.clock()))
+						} else if len(groupCards) > 0 {
+							statusIndicator(c, groupIndicatorState(groupCards, s.clock()))
 						}
 					case isWorkspaceMode && groupRoot != "":
 						branch, adds, dels, files, ok := s.gitMetaForCWD(groupCWD)
 						gitFactsView(c, branch, adds, dels, files, ok)
 					default:
-						ui.Text(c, itoa(len(group.Cards))).FontSize(Typography().Micro).TextColor(t.TextMuted).SingleLine().Shrink(0).PassThrough()
+						ui.Text(c, itoa(len(group.Entries))).FontSize(Typography().Micro).TextColor(t.TextMuted).SingleLine().Shrink(0).PassThrough()
 						if group.State != agent.OpUnknown {
 							statusIndicator(c, group.State)
-						} else {
-							statusIndicator(c, groupIndicatorState(group.Cards, s.clock()))
+						} else if len(groupCards) > 0 {
+							statusIndicator(c, groupIndicatorState(groupCards, s.clock()))
 						}
 					}
 				}
@@ -628,6 +995,13 @@ func (s *Shell) agentGroupItems(c *ui.Context, groups []agentGroup, dupProjects 
 				if m.Item("Unfold All Sub-agents").Chosen() {
 					s.setAgentFolds(groups, "sub", false)
 				}
+				m.Separator()
+				if m.Item("Fold All Services").Chosen() {
+					s.setAgentFolds(groups, "svc", true)
+				}
+				if m.Item("Unfold All Services").Chosen() {
+					s.setAgentFolds(groups, "svc", false)
+				}
 			})
 			if head.Clicked() {
 				s.toggleAgentFold(foldKey)
@@ -636,26 +1010,38 @@ func (s *Shell) agentGroupItems(c *ui.Context, groups []agentGroup, dupProjects 
 		if groupFolded {
 			continue
 		}
-		for _, card := range group.Cards {
-			s.agentCardItem(c, card, dupProjects, isWorkspaceMode, groupRoot)
+		for _, entry := range group.Entries {
+			if entry.Card != nil {
+				s.agentCardItem(c, *entry.Card, dupProjects, hideProject, groupRoot)
+			} else if entry.History != nil {
+				s.historyAgentItem(c, *entry.History, hideProject)
+			}
 		}
 	}
 }
 
 // agentCardItem draws one Agent card row and its wiring: keyboard row, click
-// (to the pane's remembered surface), context menu and the nested sub-agent
-// rows. grouped hides the project label under a Workspace group; groupRoot
-// is the group's shared repository root, whose git facts the group label
-// already carries.
-func (s *Shell) agentCardItem(c *ui.Context, card agent.AgentCardModel, dupProjects map[string]bool, grouped bool, groupRoot string) {
+// (to the pane's remembered surface), context menu and the nested sub-agent /
+// server rows. hideProject hides the project label under a Workspace group or
+// single-workspace filter; groupRoot is the group's shared repository root,
+// whose git facts the group label already carries.
+func (s *Shell) agentCardItem(c *ui.Context, card agent.AgentCardModel, dupProjects map[string]bool, hideProject bool, groupRoot string) {
 	label, _ := agentCardLabel(card, dupProjects)
 	selected := card.PaneID != "" && card.PaneID == s.selectedPaneID
-	row := s.agentCardRow(c, card, selected, dupProjects, grouped, grouped && groupRoot != "" && s.agentGitRoot(card) == groupRoot, func() {
+	row := s.agentCardRow(c, card, selected, dupProjects, hideProject, hideProject && groupRoot != "" && s.agentGitRoot(card) == groupRoot, func() {
 		s.agentReviewAction(c, card, nil)
 	})
 	subKey := subagentFoldKey(card)
-	if s.nav.agents.row(c, row, navRow{Key: "agent:" + strings.TrimPrefix(subKey, "sub:"), Folder: len(card.Subagents) > 0, Expanded: !s.subagentsFolded(card, time.Now())}) {
-		s.toggleSubagentFold(card)
+	_, hasSvc := s.hasCardService(card)
+	hasFolder := len(card.Subagents) > 0 || hasSvc
+	isExpanded := (len(card.Subagents) > 0 && !s.subagentsFolded(card, time.Now())) || (hasSvc && s.agentServiceExpanded(card))
+	if s.nav.agents.row(c, row, navRow{Key: "agent:" + strings.TrimPrefix(subKey, "sub:"), Folder: hasFolder, Expanded: isExpanded}) {
+		if len(card.Subagents) > 0 {
+			s.toggleSubagentFold(card)
+		}
+		if hasSvc {
+			s.toggleAgentServiceFold(card)
+		}
 	}
 	row.FocusRing(false)
 	if s.nav.agents.showsCursor(row) || row.Focused() {
@@ -675,6 +1061,16 @@ func (s *Shell) agentCardItem(c *ui.Context, card agent.AgentCardModel, dupProje
 		if card.PaneID != "" {
 			s.paneOverflowItems(m, card.PaneID, label)
 		}
+		if hasSvc {
+			m.Separator()
+			svcLabel := "Show Service"
+			if s.agentServiceExpanded(card) {
+				svcLabel = "Hide Service"
+			}
+			if m.Item(svcLabel).Chosen() {
+				s.toggleAgentServiceFold(card)
+			}
+		}
 		if card.ReviewPending {
 			m.Separator()
 			if m.Item("Mark Reviewed").Chosen() {
@@ -682,24 +1078,63 @@ func (s *Shell) agentCardItem(c *ui.Context, card agent.AgentCardModel, dupProje
 			}
 		}
 	})
-	// Sub-agents hang under the agent that spawned them, running or
-	// done; the card's chevron folds them. A row click opens the
-	// sub-agent's own drawer in Chat, like the page's cards do
-	// (2026-10-31 sub-agent views).
+	// Sub-agents and expanded servers hang under the agent that spawned them.
 	s.nestedSubagentRows(c, card, &s.nav.agents,
 		func(sub history.Subagent) { s.openSubagentDrawer(card, sub) },
 		func() { s.openChat(card) },
 		nil)
 }
 
-// agentGroup is one group of cards in the sidebar Agents list (grouped by
-// Workspace, Time, or Status).
+// historyAgentItem renders one closed historical conversation in the sidebar
+// Agents timeline. Left click prompts to reopen and continue via Herdr; the
+// context menu also offers Continue in another Agent, read-only transcript
+// view, and Move to Trash.
+func (s *Shell) historyAgentItem(c *ui.Context, summary history.SessionSummary, hideProject bool) {
+	meta := summary.Meta
+	row := s.historyAgentRow(c, summary, hideProject)
+	if s.nav.agents.row(c, row, navRow{Key: "hist:" + meta.Key}) {
+		s.requestContinue(meta, nil)
+	}
+	row.FocusRing(false)
+	if s.nav.agents.showsCursor(row) || row.Focused() {
+		row.Background(designTokens(c.Theme().Dark).SidebarSelect)
+	}
+	if row.Clicked() {
+		s.requestContinue(meta, nil)
+	}
+	row.ContextMenu(func(m *ui.Menu) {
+		s.continueMenuItems(m, meta)
+		m.Separator()
+		if m.Item("View Transcript").Chosen() {
+			s.router.Push("/history/" + meta.Key)
+		}
+		if s.hist.trash != nil {
+			m.Separator()
+			if m.Item("Move to Trash").Chosen() {
+				s.moveSessionsToTrash([]history.SessionMeta{meta})
+			}
+		}
+	})
+}
+
+// agentGroup is one group of entries in the sidebar Agents list (grouped by
+// Time with Working first, Workspace, or Status).
 type agentGroup struct {
 	Key     string
 	Name    string
-	Cards   []agent.AgentCardModel
+	Entries []sidebarAgentEntry
 	Project *herdr.Project
 	State   agent.OperationalState
+}
+
+func (g agentGroup) liveCards() []agent.AgentCardModel {
+	var cards []agent.AgentCardModel
+	for _, entry := range g.Entries {
+		if entry.Card != nil {
+			cards = append(cards, *entry.Card)
+		}
+	}
+	return cards
 }
 
 // groupAgentCards splits cards by Workspace; retained for backward compatibility.
@@ -707,6 +1142,7 @@ func groupAgentCards(cards []agent.AgentCardModel) []agentGroup {
 	var groups []agentGroup
 	at := map[string]int{}
 	for _, card := range cards {
+		c := card
 		key := card.ProjectID
 		i, ok := at[key]
 		if !ok {
@@ -714,7 +1150,7 @@ func groupAgentCards(cards []agent.AgentCardModel) []agentGroup {
 			at[key] = i
 			groups = append(groups, agentGroup{Key: key, Name: card.ProjectName})
 		}
-		groups[i].Cards = append(groups[i].Cards, card)
+		groups[i].Entries = append(groups[i].Entries, sidebarAgentEntry{Card: &c})
 	}
 	return groups
 }
@@ -724,9 +1160,9 @@ func groupAgentCards(cards []agent.AgentCardModel) []agentGroup {
 type agentSortMode string
 
 const (
-	agentSortWorkspace agentSortMode = "workspace"
-	agentSortGroup     agentSortMode = "" // alias / backward compatibility
 	agentSortTime      agentSortMode = "time"
+	agentSortWorkspace agentSortMode = "workspace"
+	agentSortGroup     agentSortMode = "group" // alias / backward compatibility
 	agentSortStatus    agentSortMode = "status"
 )
 
@@ -735,21 +1171,23 @@ var agentSortModes = []struct {
 	Mode  agentSortMode
 	Label string
 }{
-	{agentSortWorkspace, "By Workspace"},
 	{agentSortTime, "By Time"},
+	{agentSortWorkspace, "By Workspace"},
 	{agentSortStatus, "By Status"},
 }
 
-// normalizeAgentSort maps a stored sort onto a mode; anything unknown (an
-// old file, a typo) reads as the default (Workspace).
+// normalizeAgentSort maps a stored sort onto a mode; empty or unknown reads as
+// the default (By Time, with Working pinned first).
 func normalizeAgentSort(v string) agentSortMode {
 	switch agentSortMode(v) {
-	case agentSortTime, agentSortStatus:
-		return agentSortMode(v)
-	case agentSortWorkspace, "group", "":
+	case agentSortWorkspace, agentSortGroup:
 		return agentSortWorkspace
+	case agentSortStatus:
+		return agentSortStatus
+	case agentSortTime, "":
+		return agentSortTime
 	}
-	return agentSortWorkspace
+	return agentSortTime
 }
 
 func (s *Shell) agentsSortMode() agentSortMode { return normalizeAgentSort(s.agentsSort) }
@@ -874,33 +1312,102 @@ func compareCardsByTime(a, b agent.AgentCardModel, ascending bool) int {
 	}
 }
 
-// sortGroupCards orders cards within a single group according to the active
-// sort mode (update time or default pane order).
-func (s *Shell) sortGroupCards(cards []agent.AgentCardModel, paneOrder map[string]int) {
-	if s.agentsSortByTime {
-		slices.SortStableFunc(cards, func(a, b agent.AgentCardModel) int {
-			c := compareCardsByTime(a, b, s.agentsSortAscending)
-			if c != 0 {
+// compareEntriesByTime orders entries chronologically by updatedAt.
+func compareEntriesByTime(a, b sidebarAgentEntry, ascending bool) int {
+	atA, atB := a.updatedAt(), b.updatedAt()
+	if atA.IsZero() && atB.IsZero() {
+		return 0
+	}
+	if atA.IsZero() {
+		return 1
+	}
+	if atB.IsZero() {
+		return -1
+	}
+	if ascending {
+		switch {
+		case atA.Before(atB):
+			return -1
+		case atA.After(atB):
+			return 1
+		default:
+			return 0
+		}
+	}
+	switch {
+	case atA.After(atB):
+		return -1
+	case atA.Before(atB):
+		return 1
+	default:
+		return 0
+	}
+}
+
+// compareEntriesByPaneOrder orders live entries by their owning pane index
+// ahead of closed history entries (which fall back to newest-first time).
+func compareEntriesByPaneOrder(a, b sidebarAgentEntry, order map[string]int) int {
+	switch {
+	case a.Card != nil && b.Card != nil:
+		return compareCardsByPaneOrder(*a.Card, *b.Card, order)
+	case a.Card != nil && b.Card == nil:
+		return -1
+	case a.Card == nil && b.Card != nil:
+		return 1
+	}
+	if c := compareEntriesByTime(a, b, false); c != 0 {
+		return c
+	}
+	return strings.Compare(a.tieKey(), b.tieKey())
+}
+
+// sortGroupEntries orders entries within a single group according to the
+// active sort mode.
+func (s *Shell) sortGroupEntries(entries []sidebarAgentEntry, paneOrder map[string]int, defaultByTime bool) {
+	useTime := s.agentsSortByTime || defaultByTime
+	asc := s.agentsSortByTime && s.agentsSortAscending
+	if useTime {
+		slices.SortStableFunc(entries, func(a, b sidebarAgentEntry) int {
+			if c := compareEntriesByTime(a, b, asc); c != 0 {
 				return c
 			}
-			return compareCardsByPaneOrder(a, b, paneOrder)
+			return compareEntriesByPaneOrder(a, b, paneOrder)
 		})
 	} else {
-		slices.SortStableFunc(cards, func(a, b agent.AgentCardModel) int {
-			return compareCardsByPaneOrder(a, b, paneOrder)
+		slices.SortStableFunc(entries, func(a, b sidebarAgentEntry) int {
+			return compareEntriesByPaneOrder(a, b, paneOrder)
 		})
 	}
 }
 
-// groupAgentCardsByWorkspace partitions cards by their Workspace (ProjectID).
-func (s *Shell) groupAgentCardsByWorkspace(cards []agent.AgentCardModel, paneOrder map[string]int) []agentGroup {
+// groupAgentEntriesByWorkspace partitions live + history entries by Workspace.
+func (s *Shell) groupAgentEntriesByWorkspace(entries []sidebarAgentEntry, paneOrder map[string]int) []agentGroup {
 	groupsByKey := make(map[string]*agentGroup)
 	var keysInOrder []string
-	for _, card := range cards {
-		key := card.ProjectID
+	// Map cleaned project CWD -> ProjectID so history entries join their
+	// matching live workspace group.
+	cwdToProjectID := map[string]string{}
+	for _, prj := range s.projection.Projects {
+		if cwd := cleanWorkspaceFilter(prj.CWD); cwd != "" {
+			cwdToProjectID[cwd] = prj.ID
+		}
+	}
+	for _, entry := range entries {
+		var key, name string
+		if entry.Card != nil {
+			key = entry.Card.ProjectID
+			name = entry.Card.ProjectName
+		} else if entry.History != nil {
+			cleanPath := cleanWorkspaceFilter(entry.History.Meta.ProjectPath)
+			if pid, ok := cwdToProjectID[cleanPath]; ok {
+				key = pid
+			} else if cleanPath != "" {
+				key = "path:" + cleanPath
+			}
+			name = entry.projectName()
+		}
 		g, exists := groupsByKey[key]
 		if !exists {
-			name := card.ProjectName
 			if name == "" {
 				name = "Workspace"
 			}
@@ -908,11 +1415,11 @@ func (s *Shell) groupAgentCardsByWorkspace(cards []agent.AgentCardModel, paneOrd
 			groupsByKey[key] = g
 			keysInOrder = append(keysInOrder, key)
 		}
-		g.Cards = append(g.Cards, card)
+		g.Entries = append(g.Entries, entry)
 	}
 
 	for _, g := range groupsByKey {
-		s.sortGroupCards(g.Cards, paneOrder)
+		s.sortGroupEntries(g.Entries, paneOrder, false)
 	}
 
 	groups := make([]agentGroup, 0, len(keysInOrder))
@@ -924,54 +1431,72 @@ func (s *Shell) groupAgentCardsByWorkspace(cards []agent.AgentCardModel, paneOrd
 
 	if s.agentsSortByTime {
 		slices.SortStableFunc(groups, func(a, b agentGroup) int {
-			if len(a.Cards) == 0 || len(b.Cards) == 0 {
-				return len(b.Cards) - len(a.Cards)
+			if len(a.Entries) == 0 || len(b.Entries) == 0 {
+				return len(b.Entries) - len(a.Entries)
 			}
-			return compareCardsByTime(a.Cards[0], b.Cards[0], s.agentsSortAscending)
+			return compareEntriesByTime(a.Entries[0], b.Entries[0], s.agentsSortAscending)
 		})
 	} else {
 		slices.SortStableFunc(groups, func(a, b agentGroup) int {
-			if len(a.Cards) == 0 || len(b.Cards) == 0 {
-				return len(b.Cards) - len(a.Cards)
+			if len(a.Entries) == 0 || len(b.Entries) == 0 {
+				return len(b.Entries) - len(a.Entries)
 			}
-			return compareCardsByPaneOrder(a.Cards[0], b.Cards[0], paneOrder)
+			return compareEntriesByPaneOrder(a.Entries[0], b.Entries[0], paneOrder)
 		})
 	}
 
 	return groups
 }
 
-// groupAgentCardsByTime partitions cards into time buckets: Today, Yesterday,
-// Last 7 Days, Earlier.
-func (s *Shell) groupAgentCardsByTime(cards []agent.AgentCardModel, paneOrder map[string]int) []agentGroup {
+// groupAgentEntriesByTime partitions live + history entries into timeline
+// buckets: Working (strictly live cards where card.Working() is true, always
+// pinned first), followed by Today, Yesterday, Last 7 Days, Earlier.
+func (s *Shell) groupAgentEntriesByTime(entries []sidebarAgentEntry, paneOrder map[string]int) []agentGroup {
 	now := s.clock().Local()
 	day := func(t time.Time) time.Time { return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location()) }
 	nowDay := day(now)
 
-	buckets := map[string][]agent.AgentCardModel{
+	var working []sidebarAgentEntry
+	buckets := map[string][]sidebarAgentEntry{
 		"time:today":     nil,
 		"time:yesterday": nil,
 		"time:week":      nil,
 		"time:earlier":   nil,
 	}
 
-	for _, card := range cards {
-		if card.LastActive.IsZero() {
-			buckets["time:earlier"] = append(buckets["time:earlier"], card)
+	for _, entry := range entries {
+		if entry.Card != nil && entry.Card.Working() {
+			working = append(working, entry)
 			continue
 		}
-		at := card.LastActive.Local()
-		days := int(nowDay.Sub(day(at)).Hours()/24 + 0.5)
+		at := entry.updatedAt()
+		if at.IsZero() {
+			buckets["time:earlier"] = append(buckets["time:earlier"], entry)
+			continue
+		}
+		localAt := at.Local()
+		days := int(nowDay.Sub(day(localAt)).Hours()/24 + 0.5)
 		switch {
 		case days <= 0:
-			buckets["time:today"] = append(buckets["time:today"], card)
+			buckets["time:today"] = append(buckets["time:today"], entry)
 		case days == 1:
-			buckets["time:yesterday"] = append(buckets["time:yesterday"], card)
+			buckets["time:yesterday"] = append(buckets["time:yesterday"], entry)
 		case days < 7:
-			buckets["time:week"] = append(buckets["time:week"], card)
+			buckets["time:week"] = append(buckets["time:week"], entry)
 		default:
-			buckets["time:earlier"] = append(buckets["time:earlier"], card)
+			buckets["time:earlier"] = append(buckets["time:earlier"], entry)
 		}
+	}
+
+	var groups []agentGroup
+	if len(working) > 0 {
+		s.sortGroupEntries(working, paneOrder, true)
+		groups = append(groups, agentGroup{
+			Key:     "time:working",
+			Name:    "Working",
+			Entries: working,
+			State:   agent.OpWorking,
+		})
 	}
 
 	defs := []struct {
@@ -996,17 +1521,16 @@ func (s *Shell) groupAgentCardsByTime(cards []agent.AgentCardModel, paneOrder ma
 		}
 	}
 
-	var groups []agentGroup
 	for _, def := range defs {
-		bCards := buckets[def.Key]
-		if len(bCards) == 0 {
+		bEntries := buckets[def.Key]
+		if len(bEntries) == 0 {
 			continue
 		}
-		s.sortGroupCards(bCards, paneOrder)
+		s.sortGroupEntries(bEntries, paneOrder, true)
 		groups = append(groups, agentGroup{
-			Key:   def.Key,
-			Name:  def.Label,
-			Cards: bCards,
+			Key:     def.Key,
+			Name:    def.Label,
+			Entries: bEntries,
 		})
 	}
 	return groups
@@ -1028,13 +1552,17 @@ func agentCardStatusState(card agent.AgentCardModel) (key string, label string, 
 	}
 }
 
-// groupAgentCardsByStatus partitions cards by their operational state:
-// Needs Attention, Working, Ready for Review, Idle, Resolved.
-func (s *Shell) groupAgentCardsByStatus(cards []agent.AgentCardModel, paneOrder map[string]int) []agentGroup {
-	buckets := map[string][]agent.AgentCardModel{}
-	for _, card := range cards {
-		k, _, _ := agentCardStatusState(card)
-		buckets[k] = append(buckets[k], card)
+// groupAgentEntriesByStatus partitions live cards by their operational state
+// and places closed historical sessions in a trailing History bucket.
+func (s *Shell) groupAgentEntriesByStatus(entries []sidebarAgentEntry, paneOrder map[string]int) []agentGroup {
+	buckets := map[string][]sidebarAgentEntry{}
+	for _, entry := range entries {
+		if entry.Card != nil {
+			k, _, _ := agentCardStatusState(*entry.Card)
+			buckets[k] = append(buckets[k], entry)
+		} else {
+			buckets["status:history"] = append(buckets["status:history"], entry)
+		}
 	}
 
 	defs := []struct {
@@ -1047,20 +1575,21 @@ func (s *Shell) groupAgentCardsByStatus(cards []agent.AgentCardModel, paneOrder 
 		{"status:review", "Ready for Review", agent.OpReadyForReview},
 		{"status:idle", "Idle", agent.OpIdle},
 		{"status:resolved", "Resolved", agent.OpResolved},
+		{"status:history", "History", agent.OpUnknown},
 	}
 
 	var groups []agentGroup
 	for _, def := range defs {
-		bCards := buckets[def.Key]
-		if len(bCards) == 0 {
+		bEntries := buckets[def.Key]
+		if len(bEntries) == 0 {
 			continue
 		}
-		s.sortGroupCards(bCards, paneOrder)
+		s.sortGroupEntries(bEntries, paneOrder, def.Key == "status:history")
 		groups = append(groups, agentGroup{
-			Key:   def.Key,
-			Name:  def.Label,
-			Cards: bCards,
-			State: def.State,
+			Key:     def.Key,
+			Name:    def.Label,
+			Entries: bEntries,
+			State:   def.State,
 		})
 	}
 	return groups

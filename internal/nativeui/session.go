@@ -59,7 +59,7 @@ func restorableRoute(path string) bool {
 func sessionHasState(session settings.SessionSettings) bool {
 	return session.Route != "" || session.Instance != "" ||
 		session.ProjectID != "" || session.ExpandedProjects != nil ||
-		session.ExpandedTabs != nil
+		session.ExpandedTabs != nil || session.SidebarWorkspace != ""
 }
 
 // sortedSetKeys returns the true keys of an expansion map in stable order.
@@ -95,8 +95,8 @@ func (s *Shell) persistableAgentFolds() []string {
 		live[subagentFoldKey(card)] = true
 	}
 	for _, key := range []string{
-		"time:today", "time:yesterday", "time:week", "time:earlier",
-		"status:attention", "status:working", "status:review", "status:idle", "status:resolved",
+		"time:working", "time:today", "time:yesterday", "time:week", "time:earlier",
+		"status:attention", "status:working", "status:review", "status:idle", "status:resolved", "status:history",
 	} {
 		live[agentFoldKey("group", key)] = true
 	}
@@ -143,6 +143,7 @@ func (s *Shell) captureSession() settings.SessionSettings {
 		AgentsSort:          s.agentsSort,
 		AgentsSortByTime:    s.agentsSortByTime,
 		AgentsSortAscending: s.agentsSortAscending,
+		SidebarWorkspace:    s.sidebarWorkspace,
 		// The footer switcher's session order is saved the moment it changes
 		// (saveSessionOrder); the snapshot must carry it, not wipe it.
 		SessionOrder: s.settings.Session.SessionOrder,
@@ -247,6 +248,7 @@ func (s *Shell) restoreSession() {
 	s.agentsSort = string(normalizeAgentSort(session.AgentsSort))
 	s.agentsSortByTime = session.AgentsSortByTime
 	s.agentsSortAscending = session.AgentsSortAscending
+	s.sidebarWorkspace = cleanWorkspaceFilter(session.SidebarWorkspace)
 	s.restoreSessionHooks(session)
 	s.projectsOpen = session.ProjectsOpen
 	s.agentsOpen = session.AgentsOpen

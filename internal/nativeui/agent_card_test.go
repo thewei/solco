@@ -75,6 +75,7 @@ func TestSidebarAgentCardsShowTitleOverProject(t *testing.T) {
 		},
 	})
 
+	s.setAgentsSort(agentSortWorkspace)
 	tester := ui.NewTester(s.View, 1200, 800)
 	titles := map[string]int{}
 	projects := 0
@@ -130,7 +131,7 @@ func TestGroupAgentCardsKeepsUrgentWorkspaceFirst(t *testing.T) {
 		{ProjectID: "b", ProjectName: "core", Title: "3"},
 	}
 	groups := groupAgentCards(cards)
-	if len(groups) != 2 || groups[0].Name != "core" || len(groups[0].Cards) != 2 || groups[0].Cards[1].Title != "3" || groups[1].Name != "site" {
+	if len(groups) != 2 || groups[0].Name != "core" || len(groups[0].Entries) != 2 || groups[0].Entries[1].Card.Title != "3" || groups[1].Name != "site" {
 		t.Fatalf("groups = %+v", groups)
 	}
 }
@@ -221,6 +222,7 @@ func TestQuickPanelSubagentRowsFollowTheFold(t *testing.T) {
 // still tells the count and keeps the group's state visible.
 func TestSidebarAgentGroupFolds(t *testing.T) {
 	s := subagentSidebarShell(nil)
+	s.setAgentsSort(agentSortWorkspace)
 	tester := ui.NewTester(s.View, 1200, 800)
 	if !tester.HasText("pricing page") {
 		t.Fatalf("card missing before the fold; texts=%q", tester.Texts())
@@ -325,9 +327,11 @@ func TestSidebarShowsAnEarlierRowWhenSubagentsAreCut(t *testing.T) {
 // Fold All / Unfold All act on every group and every parent.
 func TestSetAgentFoldsFoldsEverything(t *testing.T) {
 	s := NewShell()
+	c1 := agent.AgentCardModel{Key: agent.AgentKey{TerminalID: "t1"}, Subagents: []history.Subagent{{ID: "a"}}}
+	c2 := agent.AgentCardModel{Key: agent.AgentKey{TerminalID: "t2"}}
 	groups := []agentGroup{
-		{Key: "w1", Name: "site", Cards: []agent.AgentCardModel{{Key: agent.AgentKey{TerminalID: "t1"}, Subagents: []history.Subagent{{ID: "a"}}}}},
-		{Key: "w2", Name: "core", Cards: []agent.AgentCardModel{{Key: agent.AgentKey{TerminalID: "t2"}}}},
+		{Key: "w1", Name: "site", Entries: []sidebarAgentEntry{{Card: &c1}}},
+		{Key: "w2", Name: "core", Entries: []sidebarAgentEntry{{Card: &c2}}},
 	}
 	s.setAgentFolds(groups, "group", true)
 	if !s.foldedAgents["group:w1"] || !s.foldedAgents["group:w2"] || len(s.foldedAgents) != 2 {
@@ -356,6 +360,7 @@ func TestSidebarAgentsListIsKeyboardDriven(t *testing.T) {
 	s := subagentSidebarShell([]history.Subagent{
 		{ID: "a", Type: "Explore", Description: "scan", UpdatedAt: time.Now().Add(-5 * time.Minute)},
 	})
+	s.setAgentsSort(agentSortWorkspace)
 	tester := ui.NewTester(s.View, 1200, 800)
 	tester.SetPreferences(ui.Preferences{ReduceMotion: true})
 	settleFrames(tester, 3)
@@ -432,5 +437,77 @@ func TestSubagentsFoldThemselvesWhenLongDone(t *testing.T) {
 	s.toggleSubagentFold(old)
 	if !s.subagentsFolded(old, now) {
 		t.Fatal("and fold again on the next toggle")
+	}
+}
+
+// TestAgentServiceFoldedByDefaultAndExpandable verifies that nested servers
+// (e.g. agy cli servers) stay folded by default and expand/collapse via the
+// card's inline service toggle without opening the Agent.
+func TestAgentServiceFoldedByDefaultAndExpandable(t *testing.T) {
+	s := subagentSidebarShell(nil)
+	s.serviceIndex = sidebarServiceIndex{
+		Panes: map[string]paneServiceActivity{
+			"p1": {Proc: "node", Ports: []uint16{3000}},
+		},
+	}
+	entries := []StatusCenterEntry{{Card: s.workbenchCards()[0]}}
+	if got := s.quickPanelSubagentRows(entries); got != 0 {
+		t.Fatalf("folded service must not add quick panel rows; got %d", got)
+	}
+	tester := ui.NewTester(s.View, 1200, 800)
+	if tester.HasText("Service node on :3000") {
+		t.Fatalf("service row must be folded by default; texts=%q", tester.Texts())
+	}
+	if err := tester.Click("Toggle service of pricing page"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if !tester.HasText("Service node on :3000") {
+		t.Fatalf("clicking service toggle must expand the nested server row; texts=%q", tester.Texts())
+	}
+	if s.selectedPaneID == "p1" {
+		t.Fatal("clicking the service toggle must not open the Agent pane")
+	}
+	if got := s.quickPanelSubagentRows(entries); got != 1 {
+		t.Fatalf("expanded service must count as 1 quick panel row; got %d", got)
+	}
+	if err := tester.Click("Toggle service of pricing page"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if tester.HasText("Service node on :3000") {
+		t.Fatalf("clicking service toggle again must fold the server row; texts=%q", tester.Texts())
+	}
+}
+
+// TestAgentTitleMutedSemantics pins white (primary) vs gray (muted) title ink:
+// working, needs-attention, blocked/failed, unread, and pending-review cards
+// stay unmuted; reviewed idle/resolved cards use muted ink.
+func TestAgentTitleMutedSemantics(t *testing.T) {
+	unmuted := []agent.AgentCardModel{
+		{RuntimePhase: agent.PhaseWorking},
+		{RuntimePhase: agent.PhaseLaunching},
+		{Attention: agent.OpWorking},
+		{Attention: agent.OpNeedsAttention},
+		{RuntimePhase: agent.PhaseBlocked},
+		{RuntimePhase: agent.PhaseFailed},
+		{ReviewPending: true, Attention: agent.OpIdle},
+		{Attention: agent.OpReadyForReview},
+		{Unread: true, Attention: agent.OpIdle},
+	}
+	for i, card := range unmuted {
+		if agentTitleMuted(card) {
+			t.Fatalf("case %d (%+v) should stay unmuted (white title)", i, card)
+		}
+	}
+	muted := []agent.AgentCardModel{
+		{Attention: agent.OpIdle, RuntimePhase: agent.PhaseIdle},
+		{Attention: agent.OpResolved, RuntimePhase: agent.PhaseDone},
+		{},
+	}
+	for i, card := range muted {
+		if !agentTitleMuted(card) {
+			t.Fatalf("case %d (%+v) should be muted (gray title)", i, card)
+		}
 	}
 }

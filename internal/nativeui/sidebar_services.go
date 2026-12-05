@@ -255,13 +255,29 @@ func (s *Shell) scriptTitleFor(scriptName, paneCWD string) string {
 	return scriptName
 }
 
+// sidebarServiceRowModels narrows serviceRowModels to the active global
+// sidebar workspace selector (all rows when All Workspaces is selected).
+func (s *Shell) sidebarServiceRowModels() []serviceRowModel {
+	rows := s.serviceRowModels()
+	if s.sidebarWorkspace == "" {
+		return rows
+	}
+	filtered := make([]serviceRowModel, 0, len(rows))
+	for _, row := range rows {
+		if s.matchesSidebarWorkspace(row.ProjectID, row.DirPath) {
+			filtered = append(filtered, row)
+		}
+	}
+	return filtered
+}
+
 // servicesSection is the sidebar's Services block, directly under Agents
 // (2026-11-02 designs/services-surfaces, Option A): the pane-attributed
 // detected services in the Agents section's two-line card anatomy —
 // colored brand mark, friendly name, ports, who started it, and the
 // service square.
 func (s *Shell) servicesSection(c *ui.Context) {
-	rows := s.serviceRowModels()
+	rows := s.sidebarServiceRowModels()
 	s.sidebarSection(c, sidebarSectionSpec{
 		Key:   "section:services",
 		Title: "Services",
@@ -274,12 +290,17 @@ func (s *Shell) servicesSection(c *ui.Context) {
 // serviceItems draws the section body: one foldable workspace group per
 // project, mirroring the Agents list's group headers (2026-11-03 user
 // request) — chevron + workspace label + service count, click toggles,
-// context menu folds/unfolds all. The fold reuses the Agents folds'
-// persistence (foldedAgents → Session.FoldedAgents) under "svc-group:"
-// keys; open is the default. No rows keeps the honest empty line.
+// context menu folds/unfolds all. When a single global workspace is selected,
+// the redundant workspace group header is omitted.
 func (s *Shell) serviceItems(c *ui.Context, rows []serviceRowModel) {
 	if len(rows) == 0 {
 		ui.Text(c, "No services running").Padding(Spacing().M, Spacing().L).TextColor(c.Theme().TextMuted)
+		return
+	}
+	if s.sidebarWorkspace != "" {
+		for _, row := range rows {
+			s.serviceCardItem(c, row)
+		}
 		return
 	}
 	groups := groupServiceRows(rows)
