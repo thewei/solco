@@ -31,6 +31,10 @@ type workbenchState struct {
 	// change phase; the sidebar's time tag takes the later of it and the
 	// session file's modification time (Shell.agentSessionMod).
 	lastActive map[agent.AgentKey]time.Time
+	// firstSeen records when this client first observed a live Agent so a
+	// newly opened panel that has not run a turn yet still groups under Today
+	// instead of falling into Earlier with a zero LastActive.
+	firstSeen map[agent.AgentKey]time.Time
 	// workingSince records when each currently working Agent entered
 	// PhaseWorking; cleared as soon as it leaves PhaseWorking.
 	workingSince map[agent.AgentKey]time.Time
@@ -73,6 +77,9 @@ func (s *Shell) reconcileWorkbench() {
 	if s.workbench.lastActive == nil {
 		s.workbench.lastActive = make(map[agent.AgentKey]time.Time)
 	}
+	if s.workbench.firstSeen == nil {
+		s.workbench.firstSeen = make(map[agent.AgentKey]time.Time)
+	}
 	if s.workbench.workingSince == nil {
 		s.workbench.workingSince = make(map[agent.AgentKey]time.Time)
 	}
@@ -107,6 +114,9 @@ func (s *Shell) reconcileWorkbench() {
 			}
 		} else {
 			delete(s.workbench.workingSince, key)
+		}
+		if _, seenBefore := s.workbench.firstSeen[key]; !seenBefore {
+			s.workbench.firstSeen[key] = now
 		}
 		if phase == agent.PhaseWorking || (transition != agent.TransitionNone && transition != agent.TransitionFirstObservation) {
 			s.workbench.lastActive[key] = now
@@ -166,6 +176,11 @@ func (s *Shell) reconcileWorkbench() {
 	for key := range s.workbench.lastActive {
 		if !live[key] {
 			delete(s.workbench.lastActive, key)
+		}
+	}
+	for key := range s.workbench.firstSeen {
+		if !live[key] {
+			delete(s.workbench.firstSeen, key)
 		}
 	}
 	for key := range s.workbench.workingSince {

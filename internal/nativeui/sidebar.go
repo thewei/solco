@@ -1536,9 +1536,19 @@ func compareCardsByTime(a, b agent.AgentCardModel, ascending bool) int {
 	}
 }
 
+func (s *Shell) entryUpdatedAt(e sidebarAgentEntry) time.Time {
+	if at := e.updatedAt(); !at.IsZero() {
+		return at
+	}
+	if e.Card != nil {
+		return s.workbench.firstSeen[e.Card.Key]
+	}
+	return time.Time{}
+}
+
 // compareEntriesByTime orders entries chronologically by updatedAt.
-func compareEntriesByTime(a, b sidebarAgentEntry, ascending bool) int {
-	atA, atB := a.updatedAt(), b.updatedAt()
+func compareEntriesByTime(a, b sidebarAgentEntry, ascending bool, atFn func(sidebarAgentEntry) time.Time) int {
+	atA, atB := atFn(a), atFn(b)
 	if atA.IsZero() && atB.IsZero() {
 		return 0
 	}
@@ -1579,7 +1589,7 @@ func compareEntriesByPaneOrder(a, b sidebarAgentEntry, order map[string]int) int
 	case a.Card == nil && b.Card != nil:
 		return 1
 	}
-	if c := compareEntriesByTime(a, b, false); c != 0 {
+	if c := compareEntriesByTime(a, b, false, sidebarAgentEntry.updatedAt); c != 0 {
 		return c
 	}
 	return strings.Compare(a.tieKey(), b.tieKey())
@@ -1592,7 +1602,7 @@ func (s *Shell) sortGroupEntries(entries []sidebarAgentEntry, paneOrder map[stri
 	asc := s.agentsSortByTime && s.agentsSortAscending
 	if useTime {
 		slices.SortStableFunc(entries, func(a, b sidebarAgentEntry) int {
-			if c := compareEntriesByTime(a, b, asc); c != 0 {
+			if c := compareEntriesByTime(a, b, asc, s.entryUpdatedAt); c != 0 {
 				return c
 			}
 			return compareEntriesByPaneOrder(a, b, paneOrder)
@@ -1658,7 +1668,7 @@ func (s *Shell) groupAgentEntriesByWorkspace(entries []sidebarAgentEntry, paneOr
 			if len(a.Entries) == 0 || len(b.Entries) == 0 {
 				return len(b.Entries) - len(a.Entries)
 			}
-			return compareEntriesByTime(a.Entries[0], b.Entries[0], s.agentsSortAscending)
+			return compareEntriesByTime(a.Entries[0], b.Entries[0], s.agentsSortAscending, s.entryUpdatedAt)
 		})
 	} else {
 		slices.SortStableFunc(groups, func(a, b agentGroup) int {
@@ -1693,7 +1703,10 @@ func (s *Shell) groupAgentEntriesByTime(entries []sidebarAgentEntry, paneOrder m
 			working = append(working, entry)
 			continue
 		}
-		at := entry.updatedAt()
+		at := s.entryUpdatedAt(entry)
+		if at.IsZero() && entry.isLive() {
+			at = now
+		}
 		if at.IsZero() {
 			buckets["time:earlier"] = append(buckets["time:earlier"], entry)
 			continue

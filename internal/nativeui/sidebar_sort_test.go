@@ -604,3 +604,35 @@ func TestShowMoreJumpsToSessionsAndKeepsEarlierLiveAgents(t *testing.T) {
 		t.Fatal("Show more… from a selected workspace should open Sessions scoped to that project")
 	}
 }
+
+// TestNewAgentPanelLandsInTodayNotEarlier verifies that a freshly created live
+// Agent panel (idle, zero LastActive, no transcript yet) appears in Today
+// rather than falling into Earlier.
+func TestNewAgentPanelLandsInTodayNotEarlier(t *testing.T) {
+	s := NewShell()
+	s.loading = false
+	s.activeInstance = "main"
+	s.agentsSort = string(agentSortTime)
+	s.projection = herdr.Projection{
+		Projects: []herdr.Project{{ID: "w1", Label: "solco", CWD: "/work/solco"}},
+		Tabs:     []herdr.Tab{{ID: "t1", ProjectID: "w1", Label: "New Agent", PaneCount: 1}},
+		Panes:    []herdr.Pane{{ID: "p-fresh", ProjectID: "w1", TabID: "t1", CWD: "/work/solco"}},
+		Agents:   []herdr.Agent{{PaneID: "p-fresh", ProjectID: "w1", TabID: "t1", TerminalID: "term-fresh", Kind: "claude", Status: "idle"}},
+	}
+	s.reconcileWorkbench()
+
+	tester := ui.NewTester(s.View, 1200, 800)
+	tester.SetPreferences(ui.Preferences{ReduceMotion: true})
+	settleFrames(tester, 2)
+
+	texts := tester.Texts()
+	todayIdx := firstIndex(texts, "Toggle Today")
+	earlierIdx := firstIndex(texts, "Toggle Earlier")
+	cardIdx := firstIndex(texts, "Claude Code")
+	if todayIdx < 0 || cardIdx < 0 || cardIdx < todayIdx {
+		t.Fatalf("fresh agent panel must appear under Today; texts=%q", texts)
+	}
+	if earlierIdx >= 0 && cardIdx > earlierIdx {
+		t.Fatalf("fresh agent panel must not appear under Earlier; texts=%q", texts)
+	}
+}
