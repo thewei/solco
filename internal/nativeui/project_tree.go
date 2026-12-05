@@ -81,119 +81,129 @@ func (s *Shell) projectItems(c *ui.Context) {
 			// With the Tab bar in the title bar the tree lists Workspaces only.
 			continue
 		}
-
-		for tabIndex, tab := range tabs {
-			tab := tab
-			lastTab := tabIndex == len(tabs)-1
-			selectedTab := tab.ID == s.selectedTabID && s.treeShowsSelection()
-			panes := panesForTab(s.projection, tab.ID)
-			sortPanesByLayout(s.projection, tab.ID, panes)
-			expandedTab := s.tabExpanded(tab.ID)
-			// A folded tab shows its pane tally; an expanded one (and a
-			// single-pane leaf) shows none.
-			tabCount := 0
-			if !expandedTab {
-				tabCount = len(panes)
-			}
-			disp := s.resolveTabDisplay(tab, panes, activity, dark, false)
-			tabAct := activity[tab.ID]
-			if disp.FromBusy {
-				tabAct = sidebarActivity{On: true, Tone: disp.Tone, Detail: disp.Detail, Service: disp.Service}
-			}
-			row := treeRow(c, treeRowSpec{
-				Height:     s.sidebarRowHeight(),
-				Key:        "tab:" + tab.ID,
-				Depth:      1,
-				Last:       lastTab,
-				Selected:   s.treeShowsSelection() && selectedTab && tab.PaneCount <= 1,
-				Expandable: len(panes) > 1,
-				Expanded:   expandedTab,
-				Mark:       disp.Mark,
-				Label:      disp.Label,
-				Status:     s.liveAgentStatus(tab.AgentStatus, panes),
-				StatusSlot: true,
-				Activity:   tabAct,
-				Count:      tabCount,
-				Drag:       s.treeDragFor(treeNodeDrag{s.activeInstance, "tab", project.ID, tab.ID}),
-			})
-			if row.Clicked() {
-				if selectedTab && len(panes) > 1 {
-					s.setTabExpanded(tab.ID, !expandedTab)
-				} else if !selectedTab {
-					s.setTabExpanded(tab.ID, true)
-					s.selectTab(tab.ID)
-				}
-			}
-			row.ContextMenu(func(m *ui.Menu) { s.tabMenuItems(m, tab) })
-			if !expandedTab || len(panes) <= 1 {
-				continue
-			}
-
-			for paneIndex, pane := range panes {
-				pane := pane
-				label := fallbackText(pane.Label, "Pane")
-				// A pane with a live Agent introduces itself by the same
-				// title the Agents section carries (session title first).
-				if title, ok := s.agentCardTitleForPane(pane.ID); ok {
-					label = title
-				}
-				mark, isAgent := s.agentMarkForPane(pane.ID, dark)
-				if !isAgent {
-					// A Pane running a recognizable program shows that
-					// program's brand (2026-10-06 A11); the rest keep the
-					// terminal glyph.
-					if brand, ok := s.procMarkForPaneWithTheme(pane.ID, dark); ok {
-						mark = brand
-					}
-				}
-				dot := agent.OpUnknown
-				if isAgent {
-					if a := s.paneAgent(pane.ID); a != nil {
-						dot = agent.ParseOperationalState(a.Status)
-					}
-				}
-				paneStatus := pane.AgentStatus
-				if s.paneShellIdle[pane.ID] {
-					// Measured at its shell prompt: Herdr's status belongs
-					// to a dead binding, not to anything running here.
-					paneStatus = ""
-				}
-				paneAct := activity[pane.ID]
-				if !isAgent {
-					if runName, runDetail, isBusy := s.paneRunningLabel(pane); runName != "" {
-						label = withDirSuffix(pane.CWD, runName)
-						if isBusy && !paneAct.On && runDetail != "" {
-							paneAct = sidebarActivity{On: true, Tone: ToneWorking, Detail: runDetail}
-						}
-					}
-				}
-				row := treeRow(c, treeRowSpec{
-					Height:            s.sidebarRowHeight(),
-					Key:               "pane:" + pane.ID,
-					Depth:             2,
-					AncestorContinues: []bool{!lastTab},
-					Last:              paneIndex == len(panes)-1,
-					Selected:          s.treeShowsSelection() && pane.ID == s.selectedPaneID,
-					Mark:              mark,
-					Dot:               dot,
-					StatusSlot:        true,
-					Label:             label,
-					Status:            paneStatus,
-					Activity:          paneAct,
-					Drag:              s.treeDragFor(treeNodeDrag{s.activeInstance, "pane", tab.ID, pane.ID}),
-				})
-				if row.Clicked() {
-					s.selectPane(pane.ID)
-				}
-				if row.Focused() {
-					s.markAgentReviewedForPane(pane.ID)
-				}
-				row.ContextMenu(func(m *ui.Menu) { s.paneOverflowItems(m, pane.ID, label) })
-			}
-		}
+		s.renderProjectTabs(c, project, tabs, activity, dark, 1)
 	}
 	if len(projects) == 0 && !s.loading {
 		ui.Text(c, "No Workspaces in this Session").Padding(8, 10).TextColor(c.Theme().TextMuted)
+	}
+}
+
+// renderProjectTabs renders a project's Tabs and (when expanded and split)
+// their child Panes starting at baseDepth (1 under a Workspace row, 0 inside
+// the workspace-scoped Panels section).
+func (s *Shell) renderProjectTabs(c *ui.Context, project herdr.Project, tabs []herdr.Tab, activity map[string]sidebarActivity, dark bool, baseDepth int) {
+	for tabIndex, tab := range tabs {
+		tab := tab
+		lastTab := tabIndex == len(tabs)-1
+		selectedTab := tab.ID == s.selectedTabID && s.treeShowsSelection()
+		panes := panesForTab(s.projection, tab.ID)
+		sortPanesByLayout(s.projection, tab.ID, panes)
+		expandedTab := s.tabExpanded(tab.ID)
+		// A folded tab shows its pane tally; an expanded one (and a
+		// single-pane leaf) shows none.
+		tabCount := 0
+		if !expandedTab {
+			tabCount = len(panes)
+		}
+		disp := s.resolveTabDisplay(tab, panes, activity, dark, false)
+		tabAct := activity[tab.ID]
+		if disp.FromBusy {
+			tabAct = sidebarActivity{On: true, Tone: disp.Tone, Detail: disp.Detail, Service: disp.Service}
+		}
+		row := treeRow(c, treeRowSpec{
+			Height:     s.sidebarRowHeight(),
+			Key:        "tab:" + tab.ID,
+			Depth:      baseDepth,
+			Last:       lastTab,
+			Selected:   s.treeShowsSelection() && selectedTab && tab.PaneCount <= 1,
+			Expandable: len(panes) > 1,
+			Expanded:   expandedTab,
+			Mark:       disp.Mark,
+			Label:      disp.Label,
+			Status:     s.liveAgentStatus(tab.AgentStatus, panes),
+			StatusSlot: true,
+			Activity:   tabAct,
+			Count:      tabCount,
+			Drag:       s.treeDragFor(treeNodeDrag{s.activeInstance, "tab", project.ID, tab.ID}),
+		})
+		if row.Clicked() {
+			if selectedTab && len(panes) > 1 {
+				s.setTabExpanded(tab.ID, !expandedTab)
+			} else if !selectedTab {
+				s.setTabExpanded(tab.ID, true)
+				s.selectTab(tab.ID)
+			}
+		}
+		row.ContextMenu(func(m *ui.Menu) { s.tabMenuItems(m, tab) })
+		if !expandedTab || len(panes) <= 1 {
+			continue
+		}
+
+		for paneIndex, pane := range panes {
+			pane := pane
+			label := fallbackText(pane.Label, "Pane")
+			// A pane with a live Agent introduces itself by the same
+			// title the Agents section carries (session title first).
+			if title, ok := s.agentCardTitleForPane(pane.ID); ok {
+				label = title
+			}
+			mark, isAgent := s.agentMarkForPane(pane.ID, dark)
+			if !isAgent {
+				// A Pane running a recognizable program shows that
+				// program's brand (2026-10-06 A11); the rest keep the
+				// terminal glyph.
+				if brand, ok := s.procMarkForPaneWithTheme(pane.ID, dark); ok {
+					mark = brand
+				}
+			}
+			dot := agent.OpUnknown
+			if isAgent {
+				if a := s.paneAgent(pane.ID); a != nil {
+					dot = agent.ParseOperationalState(a.Status)
+				}
+			}
+			paneStatus := pane.AgentStatus
+			if s.paneShellIdle[pane.ID] {
+				// Measured at its shell prompt: Herdr's status belongs
+				// to a dead binding, not to anything running here.
+				paneStatus = ""
+			}
+			paneAct := activity[pane.ID]
+			if !isAgent {
+				if runName, runDetail, isBusy := s.paneRunningLabel(pane); runName != "" {
+					label = withDirSuffix(pane.CWD, runName)
+					if isBusy && !paneAct.On && runDetail != "" {
+						paneAct = sidebarActivity{On: true, Tone: ToneWorking, Detail: runDetail}
+					}
+				}
+			}
+			var ancestors []bool
+			if baseDepth > 0 {
+				ancestors = []bool{!lastTab}
+			}
+			row := treeRow(c, treeRowSpec{
+				Height:            s.sidebarRowHeight(),
+				Key:               "pane:" + pane.ID,
+				Depth:             baseDepth + 1,
+				AncestorContinues: ancestors,
+				Last:              paneIndex == len(panes)-1,
+				Selected:          s.treeShowsSelection() && pane.ID == s.selectedPaneID,
+				Mark:              mark,
+				Dot:               dot,
+				StatusSlot:        true,
+				Label:             label,
+				Status:            paneStatus,
+				Activity:          paneAct,
+				Drag:              s.treeDragFor(treeNodeDrag{s.activeInstance, "pane", tab.ID, pane.ID}),
+			})
+			if row.Clicked() {
+				s.selectPane(pane.ID)
+			}
+			if row.Focused() {
+				s.markAgentReviewedForPane(pane.ID)
+			}
+			row.ContextMenu(func(m *ui.Menu) { s.paneOverflowItems(m, pane.ID, label) })
+		}
 	}
 }
 

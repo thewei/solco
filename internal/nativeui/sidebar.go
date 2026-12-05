@@ -74,6 +74,9 @@ func (s *Shell) sidebar(c *ui.Context) {
 				s.agentItems(c)
 			})
 			s.servicesSection(c)
+			if s.sidebarWorkspace != "" {
+				s.panelsSection(c)
+			}
 			if pins := s.sidebarPinnedPaneIDs(); len(pins) > 0 {
 				s.sidebarSection(c, sidebarSectionSpec{Key: "section:pin", Title: "Pin", Count: len(pins)}, &s.pinsOpen, func() {
 					s.pinnedItemsView(c)

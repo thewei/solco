@@ -390,10 +390,19 @@ func TestSidebarTimelineWorkingFirstAndClosedHistory(t *testing.T) {
 }
 
 // TestGlobalSidebarWorkspaceSelector verifies that the global selector above
-// Agents hides the Workspace section and scopes Agents and Services when a
-// workspace is chosen, and restores all sections under All Workspaces.
+// Agents hides the Workspace section, reveals the workspace-scoped Panels
+// section below Services, and scopes Agents and Services when a workspace is
+// chosen, then restores all sections under All Workspaces.
 func TestGlobalSidebarWorkspaceSelector(t *testing.T) {
 	s, tester := agentsSortShell(t)
+	s.projection.Tabs = []herdr.Tab{
+		{ID: "tab-core", ProjectID: "w-core", Label: "Core Shell", PaneCount: 1},
+		{ID: "tab-site", ProjectID: "w-site", Label: "Site Shell", PaneCount: 1},
+	}
+	s.projection.Panes = []herdr.Pane{
+		{ID: "p1", ProjectID: "w-core", TabID: "tab-core", CWD: "/core"},
+		{ID: "p2", ProjectID: "w-site", TabID: "tab-site", CWD: "/site"},
+	}
 	s.serviceIndex = sidebarServiceIndex{
 		Panes: map[string]paneServiceActivity{
 			"p1": {Proc: "node", Ports: []uint16{3000}},
@@ -401,8 +410,8 @@ func TestGlobalSidebarWorkspaceSelector(t *testing.T) {
 		},
 	}
 	tester.Frame()
-	if !tester.HasText("Toggle Workspace") {
-		t.Fatalf("All Workspaces must show Workspace section; texts=%q", tester.Texts())
+	if !tester.HasText("Toggle Workspace") || tester.HasText("Toggle Panels") {
+		t.Fatalf("All Workspaces must show Workspace and hide Panels; texts=%q", tester.Texts())
 	}
 	if !tester.HasText("core-agent") || !tester.HasText("site-agent") {
 		t.Fatalf("All Workspaces must show all agents; texts=%q", tester.Texts())
@@ -432,6 +441,9 @@ func TestGlobalSidebarWorkspaceSelector(t *testing.T) {
 	if tester.HasText("Toggle Workspace") {
 		t.Fatalf("selecting a workspace must hide the Workspace section; texts=%q", tester.Texts())
 	}
+	if !tester.HasText("Toggle Panels") {
+		t.Fatalf("selecting a workspace must show the Panels section below Services; texts=%q", tester.Texts())
+	}
 	if !tester.HasText("core-agent") || tester.HasText("site-agent") {
 		t.Fatalf("workspace filter must scope Agents to core; texts=%q", tester.Texts())
 	}
@@ -439,7 +451,7 @@ func TestGlobalSidebarWorkspaceSelector(t *testing.T) {
 		t.Fatalf("workspace filter must scope Services to core; texts=%q", tester.Texts())
 	}
 
-	// Switching back to All Workspaces restores the Workspace section and all items.
+	// Switching back to All Workspaces restores the Workspace section and hides Panels.
 	if err := tester.Click("Filter Workspace"); err != nil {
 		t.Fatal(err)
 	}
@@ -448,7 +460,7 @@ func TestGlobalSidebarWorkspaceSelector(t *testing.T) {
 		t.Fatal(err)
 	}
 	tester.Frame()
-	if !tester.HasText("Toggle Workspace") || !tester.HasText("site-agent") {
-		t.Fatalf("All Workspaces must restore Workspace section and all agents; texts=%q", tester.Texts())
+	if !tester.HasText("Toggle Workspace") || tester.HasText("Toggle Panels") || !tester.HasText("site-agent") {
+		t.Fatalf("All Workspaces must restore Workspace section, hide Panels, and show all agents; texts=%q", tester.Texts())
 	}
 }

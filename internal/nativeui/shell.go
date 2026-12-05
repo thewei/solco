@@ -73,6 +73,7 @@ type Shell struct {
 	selectedPaneID       string
 	selected             string
 	projectsOpen         bool
+	panelsOpen           bool
 	agentsOpen           bool
 	servicesOpen         bool
 	pinsOpen             bool
@@ -785,6 +786,7 @@ func NewShell(opts ...ShellOption) *Shell {
 		router:                ui.NewRouter("/workspace"),
 		visibleRoute:          routeWorkspace,
 		projectsOpen:          true,
+		panelsOpen:            true,
 		agentsOpen:            true,
 		servicesOpen:          true,
 		pinsOpen:              true,

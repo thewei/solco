@@ -9,6 +9,7 @@ package nativeui
 
 import (
 	"path/filepath"
+	"strings"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -46,6 +47,77 @@ func (s *Shell) workspaceSection(c *ui.Context) {
 		},
 	}, &s.projectsOpen, func() {
 		s.projectItems(c)
+	})
+}
+
+// sidebarWorkspaceProjects lists the live Herdr Workspaces matching the global
+// sidebar workspace selector.
+func (s *Shell) sidebarWorkspaceProjects() []herdr.Project {
+	var matched []herdr.Project
+	for _, project := range orderedProjects(s.projection) {
+		if s.matchesSidebarWorkspace(project.ID, project.CWD) {
+			matched = append(matched, project)
+		}
+	}
+	return matched
+}
+
+// panelsSection renders the Panels section directly under Services when a
+// specific global workspace is selected, listing that workspace's Tabs and
+// split Panes (complementary to workspaceSection under All Workspaces).
+func (s *Shell) panelsSection(c *ui.Context) {
+	projects := s.sidebarWorkspaceProjects()
+	totalTabs := 0
+	for _, prj := range projects {
+		totalTabs += len(tabsForProject(s.projection, prj.ID))
+	}
+	spec := sidebarSectionSpec{
+		Key:   "section:panels",
+		Title: "Panels",
+		Count: totalTabs,
+	}
+	if len(projects) > 0 {
+		primary := projects[0]
+		s.ensureLaunchKinds()
+		spec.Action = &treeRowAction{
+			Label: "New Panel",
+			Glyph: iconPlus,
+			Menu:  func(m *ui.Menu) { s.newTabMenu(m, primary) },
+		}
+		spec.Menu = func(m *ui.Menu) { s.newTabMenu(m, primary) }
+	}
+	s.sidebarSection(c, spec, &s.panelsOpen, func() {
+		if totalTabs == 0 {
+			ui.Column(c).Padding(Spacing().M, Spacing().L).Gap(Spacing().S).Children(func() {
+				ui.Text(c, "No open panels").TextColor(c.Theme().TextMuted)
+				if len(projects) == 0 && s.sidebarWorkspace != "" &&
+					!strings.HasPrefix(s.sidebarWorkspace, "project:") &&
+					s.activeInstance != "" && !s.activeIsRemote() {
+					btn := ui.ButtonBase(c.Key("open-filtered-workspace")).Height(22).PaddingX(8).
+						Radius(Radius().Control).Border(1, s.tokens(c.Theme().Dark).BorderSubtle).
+						AlignItems(ui.Center).Label("Open Workspace")
+					if btn.Hovered() {
+						btn.Background(c.Theme().SurfaceHover)
+					}
+					btn.Children(func() {
+						ui.Text(c, "Open Workspace").FontSize(Typography().Micro).TextColor(c.Theme().TextMuted).SingleLine()
+					})
+					if btn.Clicked() {
+						s.createWorkspaceAt(s.sidebarWorkspace)
+					}
+				}
+			})
+			return
+		}
+		dark := c.Theme().Dark
+		activity := buildSidebarActivity(s.projection, s.serviceIndex, s.paneShellIdle)
+		for _, prj := range projects {
+			tabs := tabsForProject(s.projection, prj.ID)
+			if len(tabs) == 0 {
+				continue
+			}
+			s.renderProjectTabs(c, prj, tabs, activity, dark, 0)
+		}
 	})
 }
 
