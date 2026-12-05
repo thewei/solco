@@ -81,23 +81,67 @@ func (s *Shell) projectItems(c *ui.Context) {
 			// With the Tab bar in the title bar the tree lists Workspaces only.
 			continue
 		}
-		s.renderProjectTabs(c, project, tabs, activity, dark, 1)
+		s.renderProjectTabs(c, project, tabs, activity, dark, 1, nil)
 	}
 	if len(projects) == 0 && !s.loading {
 		ui.Text(c, "No Workspaces in this Session").Padding(8, 10).TextColor(c.Theme().TextMuted)
 	}
 }
 
+// tabMatchesPaneFilter reports whether tab has at least one pane matching
+// paneFilter (or, when a fixture seeds no panes, has no live Agent bound to it).
+func (s *Shell) tabMatchesPaneFilter(tab herdr.Tab, paneFilter func(herdr.Pane) bool) bool {
+	if paneFilter == nil {
+		return true
+	}
+	panes := panesForTab(s.projection, tab.ID)
+	if len(panes) == 0 {
+		for _, a := range s.projection.Agents {
+			if a.TabID == tab.ID && !s.paneShellIdle[a.PaneID] {
+				return false
+			}
+		}
+		return true
+	}
+	for _, p := range panes {
+		if paneFilter(p) {
+			return true
+		}
+	}
+	return false
+}
+
 // renderProjectTabs renders a project's Tabs and (when expanded and split)
 // their child Panes starting at baseDepth (1 under a Workspace row, 0 inside
-// the workspace-scoped Panels section).
-func (s *Shell) renderProjectTabs(c *ui.Context, project herdr.Project, tabs []herdr.Tab, activity map[string]sidebarActivity, dark bool, baseDepth int) {
-	for tabIndex, tab := range tabs {
+// the workspace-scoped Terminal section). When paneFilter is non-nil, only
+// panes passing it (and Tabs owning at least one such pane) are shown.
+func (s *Shell) renderProjectTabs(c *ui.Context, project herdr.Project, tabs []herdr.Tab, activity map[string]sidebarActivity, dark bool, baseDepth int, paneFilter func(herdr.Pane) bool) {
+	var filteredTabs []herdr.Tab
+	if paneFilter == nil {
+		filteredTabs = tabs
+	} else {
+		filteredTabs = make([]herdr.Tab, 0, len(tabs))
+		for _, tab := range tabs {
+			if s.tabMatchesPaneFilter(tab, paneFilter) {
+				filteredTabs = append(filteredTabs, tab)
+			}
+		}
+	}
+	for tabIndex, tab := range filteredTabs {
 		tab := tab
-		lastTab := tabIndex == len(tabs)-1
+		lastTab := tabIndex == len(filteredTabs)-1
 		selectedTab := tab.ID == s.selectedTabID && s.treeShowsSelection()
-		panes := panesForTab(s.projection, tab.ID)
-		sortPanesByLayout(s.projection, tab.ID, panes)
+		allPanes := panesForTab(s.projection, tab.ID)
+		sortPanesByLayout(s.projection, tab.ID, allPanes)
+		panes := allPanes
+		if paneFilter != nil && len(allPanes) > 0 {
+			panes = make([]herdr.Pane, 0, len(allPanes))
+			for _, p := range allPanes {
+				if paneFilter(p) {
+					panes = append(panes, p)
+				}
+			}
+		}
 		expandedTab := s.tabExpanded(tab.ID)
 		// A folded tab shows its pane tally; an expanded one (and a
 		// single-pane leaf) shows none.
@@ -110,16 +154,25 @@ func (s *Shell) renderProjectTabs(c *ui.Context, project herdr.Project, tabs []h
 		if disp.FromBusy {
 			tabAct = sidebarActivity{On: true, Tone: disp.Tone, Detail: disp.Detail, Service: disp.Service}
 		}
+		singleFilteredPane := paneFilter != nil && len(panes) == 1 && len(allPanes) > 1
+		rowSelected := s.treeShowsSelection() && selectedTab && tab.PaneCount <= 1
+		rowLabel := disp.Label
+		if singleFilteredPane {
+			rowSelected = s.treeShowsSelection() && panes[0].ID == s.selectedPaneID
+			if runName, _, _ := s.paneRunningLabel(panes[0]); runName == "" && !isDefaultPaneLabel(panes[0]) {
+				rowLabel = panes[0].Label
+			}
+		}
 		row := treeRow(c, treeRowSpec{
 			Height:     s.sidebarRowHeight(),
 			Key:        "tab:" + tab.ID,
 			Depth:      baseDepth,
 			Last:       lastTab,
-			Selected:   s.treeShowsSelection() && selectedTab && tab.PaneCount <= 1,
+			Selected:   rowSelected,
 			Expandable: len(panes) > 1,
 			Expanded:   expandedTab,
 			Mark:       disp.Mark,
-			Label:      disp.Label,
+			Label:      rowLabel,
 			Status:     s.liveAgentStatus(tab.AgentStatus, panes),
 			StatusSlot: true,
 			Activity:   tabAct,
@@ -127,14 +180,22 @@ func (s *Shell) renderProjectTabs(c *ui.Context, project herdr.Project, tabs []h
 			Drag:       s.treeDragFor(treeNodeDrag{s.activeInstance, "tab", project.ID, tab.ID}),
 		})
 		if row.Clicked() {
-			if selectedTab && len(panes) > 1 {
+			if singleFilteredPane {
+				s.selectPane(panes[0].ID)
+			} else if selectedTab && len(panes) > 1 {
 				s.setTabExpanded(tab.ID, !expandedTab)
 			} else if !selectedTab {
 				s.setTabExpanded(tab.ID, true)
 				s.selectTab(tab.ID)
 			}
 		}
-		row.ContextMenu(func(m *ui.Menu) { s.tabMenuItems(m, tab) })
+		row.ContextMenu(func(m *ui.Menu) {
+			if singleFilteredPane {
+				s.paneOverflowItems(m, panes[0].ID, disp.Label)
+				return
+			}
+			s.tabMenuItems(m, tab)
+		})
 		if !expandedTab || len(panes) <= 1 {
 			continue
 		}

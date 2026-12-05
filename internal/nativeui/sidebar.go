@@ -75,7 +75,7 @@ func (s *Shell) sidebar(c *ui.Context) {
 			})
 			s.servicesSection(c)
 			if s.sidebarWorkspace != "" {
-				s.panelsSection(c)
+				s.terminalSection(c)
 			}
 			if pins := s.sidebarPinnedPaneIDs(); len(pins) > 0 {
 				s.sidebarSection(c, sidebarSectionSpec{Key: "section:pin", Title: "Pin", Count: len(pins)}, &s.pinsOpen, func() {
@@ -207,7 +207,51 @@ func (s *Shell) sidebarSearchRow(c *ui.Context) {
 		if gorexIconButton(c, k, iconHistory, "History view", historyTip, onHistory, gorexIconBtn, gorexIconGlyph).Clicked() {
 			s.showViewHistory()
 		}
-		s.sidebarBell(c, k)
+		s.sidebarNewTabButton(c, k)
+	})
+}
+
+// sidebarNewTabButton renders the "+" button at the right end of the sidebar's
+// top row, opening the kind menu (Terminal + Agents) for the active/filtered
+// workspace.
+func (s *Shell) sidebarNewTabButton(c *ui.Context, k *gorexColors) {
+	projects := s.sidebarWorkspaceProjects()
+	var target *herdr.Project
+	switch {
+	case s.sidebarWorkspace != "":
+		if len(projects) > 0 {
+			p := projects[0]
+			target = &p
+		}
+	default:
+		if p := s.selectedProject(); p != nil {
+			target = p
+		} else if len(s.projection.Projects) > 0 {
+			p := s.projection.Projects[0]
+			target = &p
+		}
+	}
+	if target != nil {
+		s.ensureLaunchKinds()
+	}
+	btn := gorexIconButton(c, k, iconPlus, "New Agent or Terminal", "New Agent or Terminal", false, gorexIconBtn, gorexIconGlyph)
+	btn.Menu(func(m *ui.Menu) {
+		if target != nil {
+			s.newTabMenu(m, *target)
+			return
+		}
+		if s.sidebarWorkspace != "" && !strings.HasPrefix(s.sidebarWorkspace, "project:") &&
+			s.activeInstance != "" && !s.activeIsRemote() {
+			if m.Item("Open Workspace").Chosen() {
+				s.createWorkspaceAt(s.sidebarWorkspace)
+			}
+			return
+		}
+		if s.activeInstance != "" && !s.activeIsRemote() {
+			if m.Item("New Workspace from Folder…").Chosen() {
+				s.createWorkspaceFromFolder()
+			}
+		}
 	})
 }
 
@@ -660,6 +704,24 @@ func (s *Shell) sidebarWorkspaceOptions() []sidebarWorkspaceOption {
 	return out
 }
 
+// sidebarWorkspaceRoot returns the local folder path corresponding to the
+// global sidebar workspace filter, or "" when All Workspaces is selected.
+func (s *Shell) sidebarWorkspaceRoot() string {
+	if s.sidebarWorkspace == "" {
+		return ""
+	}
+	if strings.HasPrefix(s.sidebarWorkspace, "project:") {
+		id := strings.TrimPrefix(s.sidebarWorkspace, "project:")
+		for _, prj := range s.projection.Projects {
+			if prj.ID == id {
+				return cleanWorkspaceFilter(prj.CWD)
+			}
+		}
+		return ""
+	}
+	return s.sidebarWorkspace
+}
+
 // sidebarWorkspaceLabel returns the display name for the current global
 // workspace selector.
 func (s *Shell) sidebarWorkspaceLabel() string {
@@ -1012,7 +1074,11 @@ func (s *Shell) agentItems(c *ui.Context) {
 			ui.Text(c, "Show more…").FontSize(Typography().Micro).TextColor(c.Theme().TextMuted).SingleLine().PassThrough()
 		})
 		if more.Clicked() {
-			s.loadMoreSidebarHistory()
+			if s.sidebarWorkspace != "" {
+				s.showHistoryScope(false)
+			} else {
+				s.showHistoryScope(true)
+			}
 		}
 	}
 }
@@ -1685,6 +1751,20 @@ func (s *Shell) groupAgentEntriesByTime(entries []sidebarAgentEntry, paneOrder m
 			continue
 		}
 		s.sortGroupEntries(bEntries, paneOrder, true)
+		if def.Key == "time:earlier" {
+			// Keep still-open (live) Agents ahead of closed history sessions
+			// inside Earlier so older active Agents are never buried below
+			// closed history rows.
+			slices.SortStableFunc(bEntries, func(a, b sidebarAgentEntry) int {
+				if a.isLive() != b.isLive() {
+					if a.isLive() {
+						return -1
+					}
+					return 1
+				}
+				return 0
+			})
+		}
 		groups = append(groups, agentGroup{
 			Key:     def.Key,
 			Name:    def.Label,

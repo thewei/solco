@@ -3,7 +3,7 @@ package nativeui
 /**
  * [INPUT]: 依赖 Shell.BuildStatusCenterSnapshot / waitingExtras（含 Feedback 待答数）、quick_panel.go 的 toggleQuickPanelAt、gorexIconButtonCount（角标图标按钮）、iconBell
  * [OUTPUT]: 对外提供 Shell.waitingTotal（托盘标题、Dock 角标与侧栏铃铛共用的那一个「等你」数字）、Shell.sidebarBell（搜索行里的铃铛：角标 = 该数字，点击打开与菜单栏图标同一个 Agent 浮层）
- * [POS]: 侧栏搜索行右端的入口（2026-11-09 决策）：不另造浮层与计数，只是同一个等待数字与同一个 quick panel 的第二个锚点
+ * [POS]: 侧栏顶带折叠钮旁的通知入口（2026-11-09 决策，2026-12-05 移至折叠钮旁）：不另造浮层与计数，只是同一个等待数字与同一个 quick panel 的第二个锚点
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 

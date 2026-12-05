@@ -87,10 +87,10 @@ func sidebarToggleX(bar ui.TitleBar) float32 { return max(bar.Left, 12) + 4 }
 // pair and between them when the sidebar is shut.
 const sidebarNavGap = 4
 
-// sidebarLeftGroupWidth is the left-aligned pair floating after the traffic
-// lights: the sidebar toggle with the Search button (the Command Center
-// palette, ⌘K) beside it (2026-10-29 user request).
-func sidebarLeftGroupWidth() float32 { return 2*gorexIconBtn + sidebarNavGap }
+// sidebarLeftGroupWidth is the left-aligned cluster floating after the traffic
+// lights: the sidebar toggle, the notification bell beside it, and (when the
+// sidebar's own search row is absent) the Search button into Command Center.
+func sidebarLeftGroupWidth() float32 { return 3*gorexIconBtn + 2*sidebarNavGap }
 
 // sidebarRightGroupWidth is the right-aligned pair: the router's Back and
 // Forward holding the sidebar band's right edge (2026-10-29 user request).
@@ -142,10 +142,10 @@ func (s *Shell) sidebarToggle(c *ui.Context) {
 		if toggle.Clicked() {
 			s.toggleSidebar()
 		}
+		s.sidebarBell(c, k)
 		// The sidebar's own search row (2026-11-08) replaces this button
 		// wherever it is on screen; the button stays for a shut sidebar and
-		// for Settings. The pair's footprint stays the same either way, so
-		// the history pair does not move.
+		// for Settings.
 		if !s.sidebarSearchRowShown() {
 			search := gorexIconButton(c, k, iconSearch, "Search", "", false, gorexIconBtn, gorexIconGlyph)
 			tipped(c, search, "Search", tipKeys(s.shortcutKeycaps(shortcutSearch)))

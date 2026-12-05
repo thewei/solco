@@ -23,6 +23,9 @@ func (s *Shell) historyProjectRoot() string {
 	if s.activeIsRemote() {
 		return ""
 	}
+	if root := s.sidebarWorkspaceRoot(); root != "" {
+		return root
+	}
 	if s.git != nil && s.git.root != "" {
 		return s.git.root
 	}

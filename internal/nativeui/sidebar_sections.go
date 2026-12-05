@@ -2,7 +2,7 @@ package nativeui
 
 /**
  * [INPUT]: 依赖 sidebar_tree 的 sidebarSectionHeader 共享树网格与 components 的 treeRowAction、mygo.Dialog 的系统文件夹选择器、Herdr 的 CreateProject
- * [OUTPUT]: 对外提供 sidebarSection（Workspace 侧栏一个可折叠分区壳）、workspaceSection（Workspace 分区 + 标题 “+” 从文件夹新建）、createWorkspaceFromFolder
+ * [OUTPUT]: 对外提供 sidebarSection（Workspace 侧栏一个可折叠分区壳）、workspaceSection（Workspace 分区 + 标题 “+” 从文件夹新建）、terminalSection（选中单工作区时在 Services 下展示非 Agent 的 Terminal 标签/窗格，+ 新建终端）、createWorkspaceFromFolder
  * [POS]: Workspace 侧栏的分区呈现；原 session_selector.go 的页脚会话芯片已被 device_switcher.go 的设备/会话切换器取代，分区壳留在这里
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -62,34 +62,42 @@ func (s *Shell) sidebarWorkspaceProjects() []herdr.Project {
 	return matched
 }
 
-// panelsSection renders the Panels section directly under Services when a
-// specific global workspace is selected, listing that workspace's Tabs and
-// split Panes (complementary to workspaceSection under All Workspaces).
-func (s *Shell) panelsSection(c *ui.Context) {
+// terminalSection renders the Terminal section directly under Services when a
+// specific global workspace is selected, listing that workspace's non-Agent
+// Terminal Tabs and split Panes.
+func (s *Shell) terminalSection(c *ui.Context) {
 	projects := s.sidebarWorkspaceProjects()
+	isTerminalPane := func(p herdr.Pane) bool { return s.paneAgent(p.ID) == nil }
 	totalTabs := 0
 	for _, prj := range projects {
-		totalTabs += len(tabsForProject(s.projection, prj.ID))
+		for _, tab := range tabsForProject(s.projection, prj.ID) {
+			if s.tabMatchesPaneFilter(tab, isTerminalPane) {
+				totalTabs++
+			}
+		}
 	}
 	spec := sidebarSectionSpec{
-		Key:   "section:panels",
-		Title: "Panels",
+		Key:   "section:terminal",
+		Title: "Terminal",
 		Count: totalTabs,
 	}
 	if len(projects) > 0 {
 		primary := projects[0]
-		s.ensureLaunchKinds()
 		spec.Action = &treeRowAction{
-			Label: "New Panel",
+			Label: "New Terminal",
 			Glyph: iconPlus,
-			Menu:  func(m *ui.Menu) { s.newTabMenu(m, primary) },
+			Run:   func() { s.newProjectTab(primary) },
 		}
-		spec.Menu = func(m *ui.Menu) { s.newTabMenu(m, primary) }
+		spec.Menu = func(m *ui.Menu) {
+			if m.Item("New Terminal").Chosen() {
+				s.newProjectTab(primary)
+			}
+		}
 	}
 	s.sidebarSection(c, spec, &s.panelsOpen, func() {
 		if totalTabs == 0 {
 			ui.Column(c).Padding(Spacing().M, Spacing().L).Gap(Spacing().S).Children(func() {
-				ui.Text(c, "No open panels").TextColor(c.Theme().TextMuted)
+				ui.Text(c, "No open terminals").TextColor(c.Theme().TextMuted)
 				if len(projects) == 0 && s.sidebarWorkspace != "" &&
 					!strings.HasPrefix(s.sidebarWorkspace, "project:") &&
 					s.activeInstance != "" && !s.activeIsRemote() {
@@ -116,7 +124,7 @@ func (s *Shell) panelsSection(c *ui.Context) {
 			if len(tabs) == 0 {
 				continue
 			}
-			s.renderProjectTabs(c, prj, tabs, activity, dark, 0)
+			s.renderProjectTabs(c, prj, tabs, activity, dark, 0, isTerminalPane)
 		}
 	})
 }

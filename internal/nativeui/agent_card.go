@@ -96,10 +96,10 @@ func (s *Shell) agentCardRow(c *ui.Context, card agent.AgentCardModel, selected 
 			ui.Column(c).Grow(1).MinWidth(0).Gap(0).Children(func() {
 				// First line: the agent's own session title (2026-10-30
 				// user request); working / needs-attention / unread /
-				// pending-review titles stay in primary text ink while
-				// reviewed/handled idle or resolved agents recede to muted.
+				// pending-review titles and active-workspace Agents stay in
+				// primary text ink while other idle/resolved agents recede.
 				titleColor := t.Text
-				if agentTitleMuted(card) {
+				if agentTitleMuted(card) && !s.isCurrentWorkspaceAgent(card) {
 					titleColor = t.TextMuted
 				}
 				tipped(c, ui.Text(c, card.Title).FontSize(Typography().Body).TextColor(titleColor).SingleLine(), card.Title)
@@ -376,6 +376,16 @@ func groupIndicatorState(cards []agent.AgentCardModel, now time.Time) agent.Oper
 		}
 	}
 	return state
+}
+
+// isCurrentWorkspaceAgent reports whether card belongs to the workspace
+// currently active or filtered in the sidebar, so live Agents in the active
+// workspace stay bright even when idle.
+func (s *Shell) isCurrentWorkspaceAgent(card agent.AgentCardModel) bool {
+	if s.sidebarWorkspace != "" {
+		return s.matchesSidebarWorkspace(card.ProjectID, s.agentCWD(card))
+	}
+	return s.selectedProjectID != "" && card.ProjectID == s.selectedProjectID
 }
 
 // agentTitleMuted reports whether an active Agent card's title should render

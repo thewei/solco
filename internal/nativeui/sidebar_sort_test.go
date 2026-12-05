@@ -390,19 +390,26 @@ func TestSidebarTimelineWorkingFirstAndClosedHistory(t *testing.T) {
 }
 
 // TestGlobalSidebarWorkspaceSelector verifies that the global selector above
-// Agents hides the Workspace section, reveals the workspace-scoped Panels
-// section below Services, and scopes Agents and Services when a workspace is
-// chosen, then restores all sections under All Workspaces.
+// Agents hides the Workspace section, reveals the workspace-scoped Terminal
+// section below Services (excluding Agent panes), and scopes Agents and
+// Services when a workspace is chosen, then restores all sections under All
+// Workspaces.
 func TestGlobalSidebarWorkspaceSelector(t *testing.T) {
 	s, tester := agentsSortShell(t)
 	s.projection.Tabs = []herdr.Tab{
-		{ID: "tab-core", ProjectID: "w-core", Label: "Core Shell", PaneCount: 1},
+		{ID: "tab-core-agent", ProjectID: "w-core", Label: "Core Agent Tab", PaneCount: 1},
+		{ID: "tab-core-term", ProjectID: "w-core", Label: "Core Shell", PaneCount: 1},
+		{ID: "tab-core-mixed", ProjectID: "w-core", Label: "Mixed Tab", PaneCount: 2},
 		{ID: "tab-site", ProjectID: "w-site", Label: "Site Shell", PaneCount: 1},
 	}
 	s.projection.Panes = []herdr.Pane{
-		{ID: "p1", ProjectID: "w-core", TabID: "tab-core", CWD: "/core"},
+		{ID: "p1", ProjectID: "w-core", TabID: "tab-core-agent", CWD: "/core"},
+		{ID: "p3", ProjectID: "w-core", TabID: "tab-core-term", CWD: "/core", Label: "Core Terminal"},
+		{ID: "p4", ProjectID: "w-core", TabID: "tab-core-mixed", CWD: "/core", Label: "Mixed Agent"},
+		{ID: "p5", ProjectID: "w-core", TabID: "tab-core-mixed", CWD: "/core", Label: "Mixed Terminal"},
 		{ID: "p2", ProjectID: "w-site", TabID: "tab-site", CWD: "/site"},
 	}
+	s.projection.Agents = append(s.projection.Agents, herdr.Agent{PaneID: "p4"})
 	s.serviceIndex = sidebarServiceIndex{
 		Panes: map[string]paneServiceActivity{
 			"p1": {Proc: "node", Ports: []uint16{3000}},
@@ -410,8 +417,8 @@ func TestGlobalSidebarWorkspaceSelector(t *testing.T) {
 		},
 	}
 	tester.Frame()
-	if !tester.HasText("Toggle Workspace") || tester.HasText("Toggle Panels") {
-		t.Fatalf("All Workspaces must show Workspace and hide Panels; texts=%q", tester.Texts())
+	if !tester.HasText("Toggle Workspace") || tester.HasText("Toggle Terminal") {
+		t.Fatalf("All Workspaces must show Workspace and hide Terminal; texts=%q", tester.Texts())
 	}
 	if !tester.HasText("core-agent") || !tester.HasText("site-agent") {
 		t.Fatalf("All Workspaces must show all agents; texts=%q", tester.Texts())
@@ -441,8 +448,14 @@ func TestGlobalSidebarWorkspaceSelector(t *testing.T) {
 	if tester.HasText("Toggle Workspace") {
 		t.Fatalf("selecting a workspace must hide the Workspace section; texts=%q", tester.Texts())
 	}
-	if !tester.HasText("Toggle Panels") {
-		t.Fatalf("selecting a workspace must show the Panels section below Services; texts=%q", tester.Texts())
+	if !tester.HasText("Toggle Terminal") {
+		t.Fatalf("selecting a workspace must show the Terminal section below Services; texts=%q", tester.Texts())
+	}
+	if !tester.HasText("Core Shell") || !tester.HasText("Mixed Terminal") {
+		t.Fatalf("Terminal section must show non-Agent terminal tabs/panes; texts=%q", tester.Texts())
+	}
+	if tester.HasText("Core Agent Tab") || tester.HasText("Mixed Agent") {
+		t.Fatalf("Terminal section must exclude Agent panes/tabs; texts=%q", tester.Texts())
 	}
 	if !tester.HasText("core-agent") || tester.HasText("site-agent") {
 		t.Fatalf("workspace filter must scope Agents to core; texts=%q", tester.Texts())
@@ -451,7 +464,7 @@ func TestGlobalSidebarWorkspaceSelector(t *testing.T) {
 		t.Fatalf("workspace filter must scope Services to core; texts=%q", tester.Texts())
 	}
 
-	// Switching back to All Workspaces restores the Workspace section and hides Panels.
+	// Switching back to All Workspaces restores the Workspace section and hides Terminal.
 	if err := tester.Click("Filter Workspace"); err != nil {
 		t.Fatal(err)
 	}
@@ -460,7 +473,134 @@ func TestGlobalSidebarWorkspaceSelector(t *testing.T) {
 		t.Fatal(err)
 	}
 	tester.Frame()
-	if !tester.HasText("Toggle Workspace") || tester.HasText("Toggle Panels") || !tester.HasText("site-agent") {
-		t.Fatalf("All Workspaces must restore Workspace section, hide Panels, and show all agents; texts=%q", tester.Texts())
+	if !tester.HasText("Toggle Workspace") || tester.HasText("Toggle Terminal") || !tester.HasText("site-agent") {
+		t.Fatalf("All Workspaces must restore Workspace section, hide Terminal, and show all agents; texts=%q", tester.Texts())
+	}
+}
+
+// TestSidebarBellBesideToggleAndNewButtonInTopRow pins the relocated bell next
+// to the sidebar toggle and the "+" button in the sidebar's top row opening the
+// Agent/Terminal menu for the active workspace.
+func TestSidebarBellBesideToggleAndNewButtonInTopRow(t *testing.T) {
+	s, tester := agentsSortShell(t)
+	s.activeInstance = "main"
+	s.selectedProjectID = "w-core"
+	fake := &fakeStarter{kinds: testKinds}
+	s.newTabStarter = fake
+	s.launchKinds = testKinds
+	tester.Frame()
+
+	toggle, ok := tester.Find("Hide Sidebar")
+	if !ok {
+		t.Fatalf("missing Hide Sidebar; texts=%q", tester.Texts())
+	}
+	bell, ok := tester.Find("Notifications")
+	if !ok {
+		t.Fatalf("missing Notifications bell; texts=%q", tester.Texts())
+	}
+	if bell.Y >= 38 || bell.X < toggle.X+toggle.W-0.5 {
+		t.Fatalf("bell at %+v should sit right of Hide Sidebar %+v in the top band", bell, toggle)
+	}
+
+	hist, ok := tester.Find("History view")
+	if !ok {
+		t.Fatalf("missing History view; texts=%q", tester.Texts())
+	}
+	add, ok := tester.Find("New Agent or Terminal")
+	if !ok {
+		t.Fatalf("missing + button in sidebar top row; texts=%q", tester.Texts())
+	}
+	if add.Y < 38 || add.X < hist.X+hist.W-0.5 || add.X+add.W > sidebarWidth {
+		t.Fatalf("+ button at %+v should sit right of History view %+v inside sidebar", add, hist)
+	}
+	if err := tester.Click("New Agent or Terminal"); err != nil {
+		t.Fatal(err)
+	}
+	menu := tester.Menu()
+	if len(menu) == 0 || menu[0] != "Terminal" {
+		t.Fatalf("+ menu = %q, want Terminal first", menu)
+	}
+}
+
+// TestCurrentWorkspaceAgentTitleIsUnmuted verifies that idle live Agents in the
+// current workspace stay bright while other workspaces' idle Agents stay muted.
+func TestCurrentWorkspaceAgentTitleIsUnmuted(t *testing.T) {
+	s, _ := agentsSortShell(t)
+	coreCard := agent.AgentCardModel{ProjectID: "w-core", RuntimePhase: agent.PhaseIdle, Attention: agent.OpIdle}
+	siteCard := agent.AgentCardModel{ProjectID: "w-site", RuntimePhase: agent.PhaseIdle, Attention: agent.OpIdle}
+
+	s.selectedProjectID = "w-core"
+	s.sidebarWorkspace = ""
+	if !s.isCurrentWorkspaceAgent(coreCard) || s.isCurrentWorkspaceAgent(siteCard) {
+		t.Fatal("All Workspaces must mark only selectedProjectID live agents as current workspace")
+	}
+
+	s.sidebarWorkspace = "/site"
+	if s.isCurrentWorkspaceAgent(coreCard) || !s.isCurrentWorkspaceAgent(siteCard) {
+		t.Fatal("filtered workspace must mark only matching workspace live agents as current workspace")
+	}
+}
+
+// TestShowMoreJumpsToSessionsAndKeepsEarlierLiveAgents verifies that clicking
+// Show more… navigates to Sessions (scoped to the filtered workspace when one
+// is set) while still-in-use live Agents older than 7 days remain visible in
+// Earlier ahead of closed history sessions.
+func TestShowMoreJumpsToSessionsAndKeepsEarlierLiveAgents(t *testing.T) {
+	now := time.Date(2026, 12, 5, 15, 0, 0, 0, time.UTC)
+	s := NewShell()
+	s.loading = false
+	s.activeInstance = "main"
+	s.clockFn = func() time.Time { return now }
+	s.workbench.markers = agent.NewMarkerStore()
+	s.workbench.directory = agent.NewAgentDirectory()
+	s.projection.Projects = []herdr.Project{{ID: "w1", Label: "solco", CWD: "/work/solco"}}
+	s.projection.Panes = []herdr.Pane{{ID: "p-old-live", ProjectID: "w1", CWD: "/work/solco"}}
+	s.projection.Agents = []herdr.Agent{{PaneID: "p-old-live"}}
+	s.workbench.directory.Replace([]agent.AgentCardModel{
+		{
+			Key: agent.AgentKey{TerminalID: "t-old-live"}, Provider: history.AgentClaudeCode,
+			Title: "still-open-10d-ago", ProjectID: "w1", ProjectName: "solco", PaneID: "p-old-live",
+			RuntimePhase: agent.PhaseIdle, Attention: agent.OpIdle, LastActive: now.Add(-10 * 24 * time.Hour),
+		},
+	})
+	rows := make([]history.SessionSummary, 0, 16)
+	for i := 0; i < 16; i++ {
+		rows = append(rows, history.SessionSummary{
+			Meta: history.SessionMeta{
+				Key:         "codex:old-" + itoa(i),
+				ID:          "old-" + itoa(i),
+				Agent:       history.AgentCodex,
+				Title:       "closed-hist-" + itoa(i),
+				ProjectPath: "/work/solco",
+				ProjectName: "solco",
+				UpdatedAt:   now.Add(-time.Duration(8+i) * 24 * time.Hour).UnixMilli(),
+			},
+		})
+	}
+	s.hist.service = staticHistory{rows: rows}
+	s.setSidebarWorkspace("/work/solco")
+
+	tester := ui.NewTester(s.View, 1200, 800)
+	tester.SetPreferences(ui.Preferences{ReduceMotion: true})
+	settleFrames(tester, 3)
+
+	texts := tester.Texts()
+	liveIdx := firstIndex(texts, "still-open-10d-ago")
+	histIdx := firstIndex(texts, "closed-hist-0")
+	if liveIdx < 0 || histIdx < 0 || liveIdx > histIdx {
+		t.Fatalf("live earlier agent must appear in Earlier ahead of closed history; live=%d hist=%d texts=%q", liveIdx, histIdx, texts)
+	}
+	if !tester.HasText("Show more…") {
+		t.Fatalf("expected Show more… button; texts=%q", texts)
+	}
+	if err := tester.Click("Show more sessions"); err != nil {
+		t.Fatal(err)
+	}
+	settleFrames(tester, 2)
+	if got := s.router.Path(); got != routeHistory {
+		t.Fatalf("Show more… navigated to %q, want %q", got, routeHistory)
+	}
+	if s.hist.scopeAll {
+		t.Fatal("Show more… from a selected workspace should open Sessions scoped to that project")
 	}
 }
