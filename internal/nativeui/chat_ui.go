@@ -90,7 +90,8 @@ func (s *Shell) workspaceChatSurface(c *ui.Context) {
 		return
 	}
 	card, hasCard := s.agentCardForSelectedPane()
-	if hasCard && (s.chatPaneID != card.PaneID || (s.chatConversationID == "" && !s.chatLoading)) {
+	if (hasCard && (s.chatPaneID != card.PaneID || (s.chatConversationID == "" && !s.chatLoading))) ||
+		(!hasCard && s.selectedPaneID != "" && s.selectedPaneID != s.chatPaneID) {
 		s.rebindWorkspaceChat()
 	}
 

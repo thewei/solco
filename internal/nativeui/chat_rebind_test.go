@@ -453,3 +453,93 @@ func TestRebindSourcelessAfterDroppedHydrationNeverSticksLoading(t *testing.T) {
 		t.Fatal("a sourceless pane must project the invitation (Waiting)")
 	}
 }
+
+// TestOpenChatToFreshSameProviderAgentClearsPreviousTranscript pins the
+// cross-pane Chat View bleed (2026-12-05): opening Chat on a newly created,
+// session-less agy pane while another agy pane's live conversation is bound
+// must drop the previous pane's transcript and live binding rather than
+// mistaking the new pane for the active conversation.
+func TestOpenChatToFreshSameProviderAgentClearsPreviousTranscript(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	convID := "11111111-1111-1111-1111-111111111111"
+	transcriptPath := filepath.Join(home, ".gemini", "antigravity-cli", "brain", convID, ".system_generated", "logs", "transcript_full.jsonl")
+	if err := os.MkdirAll(filepath.Dir(transcriptPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	line := "{\"step_index\":0,\"source\":\"USER_EXPLICIT\",\"type\":\"USER_INPUT\",\"status\":\"DONE\",\"created_at\":\"2026-12-05T13:00:00Z\",\"content\":\"<USER_REQUEST>\\nagent one prompt\\n</USER_REQUEST>\"}\n"
+	if err := os.WriteFile(transcriptPath, []byte(line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	shell := NewShell()
+	shell.loading = false
+	shell.activeInstance = "default"
+	shell.settings.General.AgentView = "chat"
+	shell.projection = herdr.Projection{
+		Projects: []herdr.Project{{ID: "w1", Label: "demo", CWD: "/tmp"}},
+		Tabs: []herdr.Tab{
+			{ID: "t1", ProjectID: "w1", Label: "1"},
+			{ID: "t2", ProjectID: "w1", Label: "2"},
+		},
+		Panes: []herdr.Pane{
+			{ID: "p1", ProjectID: "w1", TabID: "t1", TerminalID: "term-1"},
+			{ID: "p2", ProjectID: "w1", TabID: "t2", TerminalID: "term-2"},
+		},
+		Agents: []herdr.Agent{
+			{
+				TerminalID:   "term-1",
+				PaneID:       "p1",
+				TabID:        "t1",
+				ProjectID:    "w1",
+				Status:       "idle",
+				Kind:         "agy",
+				AgentSession: &herdr.AgentSessionIdentity{Agent: "agy", Kind: "id", Source: "herdr:antigravity_cli", Value: convID},
+			},
+			{
+				TerminalID: "term-2",
+				PaneID:     "p2",
+				TabID:      "t2",
+				ProjectID:  "w1",
+				Status:     "idle",
+				Kind:       "agy",
+			},
+		},
+	}
+
+	card1, ok := shell.agentCardForPane("p1")
+	if !ok {
+		t.Fatal("missing card1")
+	}
+	card2, ok := shell.agentCardForPane("p2")
+	if !ok {
+		t.Fatal("missing card2")
+	}
+
+	shell.openChat(card1)
+	defer shell.stopLiveTail()
+	if shell.chatPaneID != "p1" || shell.chatConversationID == "" || len(shell.chatTurns) == 0 {
+		t.Fatalf("setup failed: pane=%q conv=%q turns=%d", shell.chatPaneID, shell.chatConversationID, len(shell.chatTurns))
+	}
+
+	// Open Chat on the brand-new, session-less agy pane p2 (both via sidebar
+	// openChat and subsequent workspaceChatSurface / rebindWorkspaceChat checks).
+	shell.openChat(card2)
+
+	if shell.chatPaneID != "p2" {
+		t.Fatalf("chatPaneID = %q, want p2", shell.chatPaneID)
+	}
+	if shell.chatConversationID != "" {
+		t.Fatalf("stale conversation leaked onto fresh agy pane: %q", shell.chatConversationID)
+	}
+	if len(shell.chatTurns) != 0 {
+		t.Fatalf("stale turns leaked onto fresh agy pane: %+v", shell.chatTurns)
+	}
+	if !shell.chatPaneSourceless() {
+		t.Fatal("fresh agy pane must latch sourceless instead of inheriting previous agent chat")
+	}
+	state := shell.chatBridgeState()
+	if !state.Waiting || len(state.Turns) != 0 || state.ConversationID != "" {
+		t.Fatalf("bridge state leaked previous agent: Waiting=%v conv=%q turns=%d", state.Waiting, state.ConversationID, len(state.Turns))
+	}
+}

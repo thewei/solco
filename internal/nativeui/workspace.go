@@ -8,6 +8,7 @@ package nativeui
 
 import (
 	"log/slog"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/thewei/solco/internal/agent"
@@ -251,7 +252,7 @@ func (s *Shell) openWorkspaceChat() bool {
 // pane's card, an embedding page (Assistants) passes its own, so binding a
 // Chat never has to move the Mac user's navigation.
 func (s *Shell) rebindChatForCard(card agent.AgentCardModel) {
-	if s.chatPaneID == card.PaneID && s.chatConversationID != "" {
+	if !s.chatReadOnly && s.chatPaneID == card.PaneID && s.chatConversationID != "" {
 		// The bound live transcript yields when the pane's occupant has
 		// moved on: another agent took the pane over (the provider
 		// changed) or the same agent restarted into a new session (the
@@ -262,9 +263,12 @@ func (s *Shell) rebindChatForCard(card agent.AgentCardModel) {
 		// view (no live fingerprint) only obeys the linked-yield rule.
 		current := s.liveFingerprintForPane(card.PaneID)
 		occupant := agentProvider(s.paneAgent(card.PaneID))
-		stale := s.chatLiveFingerprint != "" &&
+		liveMismatch := s.chatLiveProvider != "" && card.Key.TerminalID != "" &&
+			strings.HasPrefix(s.chatConversationID, "live:") &&
+			s.chatConversationID != liveConversationKey(s.chatLiveProvider, card.Key.TerminalID)
+		stale := liveMismatch || (s.chatLiveFingerprint != "" &&
 			((current != "" && current != s.chatLiveFingerprint) ||
-				(occupant != "" && occupant != s.chatLiveProvider))
+				(occupant != "" && occupant != s.chatLiveProvider)))
 		if !stale {
 			// A hand-linked session (chat_link.go) yields once the
 			// agent's measured identity arrives; anything else stays

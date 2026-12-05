@@ -56,44 +56,24 @@ func (s *Shell) openChat(card agent.AgentCardModel) {
 		return
 	}
 	s.markAgentReviewedIfPending(card.Key)
-	s.chatPaneID = card.PaneID
 	if card.PaneID != "" {
-		// The selection sync may land the remembered surface; Chat itself is
-		// recorded only where it really opens below — an unconditional stamp
-		// here wrote a Chat pin for panes that ended on the Terminal
-		// fallback (2026-11-03 unification).
+		// The selection sync may land the remembered surface; never stamp
+		// chatPaneID before selectPane/rebindChatForCard reconciles the
+		// previous pane's binding (otherwise switching to a session-less
+		// same-provider agent tricks rebindChatForCard into keeping the old
+		// agent's conversation).
 		s.selectPane(card.PaneID)
 	}
 	s.checkTerminalDialog()
-	if s.bindLiveAgent(card.Key) {
+	_, _, _, liveReady := s.resolveLiveAgentSource(card.Key)
+	hasInteraction := s.interactionBroker != nil && card.PaneID != "" && len(s.interactionBroker.PendingForPane(card.PaneID)) > 0
+	if liveReady || card.ConversationID != "" || s.liveSourcePending(card.Key) || s.panePrefersChat(card.PaneID) || hasInteraction {
 		if s.router.Path() != routeWorkspace {
 			s.router.Push(routeWorkspace)
 		}
 		s.surface.openChat(s.workspaceContext())
 		s.rememberPaneSurface(card.PaneID, WorkspaceSurfaceChat)
-		return
-	}
-	if card.ConversationID != "" {
-		s.bindChatConversation(card.ConversationID)
-		if s.router.Path() != routeWorkspace {
-			s.router.Push(routeWorkspace)
-		}
-		s.surface.openChat(s.workspaceContext())
-		s.rememberPaneSurface(card.PaneID, WorkspaceSurfaceChat)
-		return
-	}
-	// A fresh agent whose session file is not written yet opens Chat on its
-	// own invitation: the first prompt is what creates the session — for a
-	// launch still pending and for any pane that prefers Chat (2026-10-31
-	// invitation state; the same pane answered Terminal or invitation by
-	// entry path before the 2026-11-03 unification).
-	if s.liveSourcePending(card.Key) || s.panePrefersChat(card.PaneID) {
-		if s.router.Path() != routeWorkspace {
-			s.router.Push(routeWorkspace)
-		}
-		s.surface.openChat(s.workspaceContext())
-		s.rememberPaneSurface(card.PaneID, WorkspaceSurfaceChat)
-		s.rebindWorkspaceChat()
+		s.rebindChatForCard(card)
 		return
 	}
 	// Nothing to read and no Chat preference: land the Terminal with a hint
@@ -109,16 +89,27 @@ func (s *Shell) openChat(card agent.AgentCardModel) {
 	s.showPaneSurface(card.PaneID)
 }
 
-// bindLiveAgent streams one live Agent's provider-owned transcript into the
-// Chat timeline (CONV-08, CONV-11..19): the measured session identity
-// resolves to the exact source file and the incremental decoder pump owns
-// the tail until the conversation switches. It reports whether the live
-// binding took over; unresolvable or unsupported identities fall back to the
-// history bind path instead of guessing a source.
-func (s *Shell) bindLiveAgent(key agent.AgentKey) bool {
+// resolveLiveAgentSource resolves the live transcript path and identity
+// fingerprint for one live Agent without mutating any binding state.
+func (s *Shell) resolveLiveAgentSource(key agent.AgentKey) (history.AgentID, string, string, bool) {
 	provider, identity := s.agentSessionIdentity(key)
 	if provider == "" || identity == nil {
-		return false
+		return "", "", "", false
+	}
+	cap, ok := history.LiveCapabilityFor(provider)
+	if !ok || cap.Mode == history.LiveModeNone || !cap.DecoderReady {
+		return "", "", "", false
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", "", "", false
+	}
+	path, err := history.ResolveLiveSource(home, provider, identity.Kind, identity.Source, identity.Value)
+	if err != nil {
+		return "", "", "", false
+	}
+	if _, err := os.Stat(path); err != nil {
+		return "", "", "", false
 	}
 	fingerprint := conversation.SessionIdentity{
 		Provider: string(provider),
@@ -126,26 +117,26 @@ func (s *Shell) bindLiveAgent(key agent.AgentKey) bool {
 		Source:   identity.Source,
 		Value:    identity.Value,
 	}.Fingerprint()
-	if s.chatLiveCancel != nil && s.chatLiveFingerprint == fingerprint {
+	return provider, path, fingerprint, true
+}
+
+// bindLiveAgent streams one live Agent's provider-owned transcript into the
+// Chat timeline (CONV-08, CONV-11..19): the measured session identity
+// resolves to the exact source file and the incremental decoder pump owns
+// the tail until the conversation switches. It reports whether the live
+// binding took over; unresolvable or unsupported identities fall back to the
+// history bind path instead of guessing a source.
+func (s *Shell) bindLiveAgent(key agent.AgentKey) bool {
+	provider, path, fingerprint, ok := s.resolveLiveAgentSource(key)
+	if !ok {
+		return false
+	}
+	if s.chatLiveCancel != nil && s.chatLiveFingerprint == fingerprint &&
+		s.chatConversationID == liveConversationKey(provider, key.TerminalID) {
 		// Already bound to this exact session; the pane rule still decides
 		// whether the pending submission survives the rebind (0.6 §12).
 		s.retainPendingEchoForPane(s.chatPaneID)
 		return true
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return false
-	}
-	path, err := history.ResolveLiveSource(home, provider, identity.Kind, identity.Source, identity.Value)
-	if err != nil {
-		return false
-	}
-	// A fresh omp/pi reports the session file it is about to write; the file
-	// appears with the first prompt. Binding a tail to a file that is not
-	// there would wait on it forever (Loading conversation…), so the pane
-	// stays sourceless until it exists.
-	if _, err := os.Stat(path); err != nil {
-		return false
 	}
 	return s.bindLiveFile(key, provider, path, fingerprint)
 }
