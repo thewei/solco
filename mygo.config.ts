@@ -3,7 +3,7 @@
 export default {
   name: "Solco",
   identifier: "com.whstudio.solco",
-  version: "0.14.0",
+  version: "0.15.0",
   // solco://reveal?session=&workspace=&tab= — see internal/nativeui/external_reveal.go.
   urlSchemes: ["solco"],
   out: "build",
