@@ -221,7 +221,7 @@ func TestSidebarRendersServiceActivity(t *testing.T) {
 			{ID: "p1", ProjectID: "w1", TabID: "t1", Label: "Pane A1", CWD: "/repo"},
 			{ID: "p2", ProjectID: "w1", TabID: "t1", Label: "Pane A2"},
 		},
-		Agents: []herdr.Agent{{PaneID: "p1", Status: "working"}},
+		Agents: []herdr.Agent{{PaneID: "p1", Status: "working", Name: "Pane A1"}},
 	}
 	s.selectedProjectID = "w1"
 	s.selectedTabID = "t1"
@@ -230,6 +230,7 @@ func TestSidebarRendersServiceActivity(t *testing.T) {
 		Panes:    map[string]paneServiceActivity{"p1": {Proc: "node", Ports: []uint16{3000}}},
 		Projects: map[string]paneServiceActivity{},
 	}
+	s.reconcileWorkbench()
 
 	tester := ui.NewTester(s.View, 1200, 800)
 	for _, want := range []string{"Agents", "Workspace", "Project A", "Tab A", "Pane A1"} {

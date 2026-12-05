@@ -9,7 +9,6 @@ package nativeui
 
 import (
 	"path/filepath"
-	"strings"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -76,6 +75,9 @@ func (s *Shell) terminalSection(c *ui.Context) {
 			}
 		}
 	}
+	if totalTabs == 0 {
+		return
+	}
 	spec := sidebarSectionSpec{
 		Key:   "section:terminal",
 		Title: "Terminal",
@@ -95,28 +97,6 @@ func (s *Shell) terminalSection(c *ui.Context) {
 		}
 	}
 	s.sidebarSection(c, spec, &s.panelsOpen, func() {
-		if totalTabs == 0 {
-			ui.Column(c).Padding(Spacing().M, Spacing().L).Gap(Spacing().S).Children(func() {
-				ui.Text(c, "No open terminals").TextColor(c.Theme().TextMuted)
-				if len(projects) == 0 && s.sidebarWorkspace != "" &&
-					!strings.HasPrefix(s.sidebarWorkspace, "project:") &&
-					s.activeInstance != "" && !s.activeIsRemote() {
-					btn := ui.ButtonBase(c.Key("open-filtered-workspace")).Height(22).PaddingX(8).
-						Radius(Radius().Control).Border(1, s.tokens(c.Theme().Dark).BorderSubtle).
-						AlignItems(ui.Center).Label("Open Workspace")
-					if btn.Hovered() {
-						btn.Background(c.Theme().SurfaceHover)
-					}
-					btn.Children(func() {
-						ui.Text(c, "Open Workspace").FontSize(Typography().Micro).TextColor(c.Theme().TextMuted).SingleLine()
-					})
-					if btn.Clicked() {
-						s.createWorkspaceAt(s.sidebarWorkspace)
-					}
-				}
-			})
-			return
-		}
 		dark := c.Theme().Dark
 		activity := buildSidebarActivity(s.projection, s.serviceIndex, s.paneShellIdle)
 		for _, prj := range projects {

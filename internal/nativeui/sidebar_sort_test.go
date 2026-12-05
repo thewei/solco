@@ -605,6 +605,37 @@ func TestShowMoreJumpsToSessionsAndKeepsEarlierLiveAgents(t *testing.T) {
 	}
 }
 
+// TestSidebarHidesEmptySections verifies that Agents, Services, and Terminal
+// sections stay hidden whenever their respective lists are empty.
+func TestSidebarHidesEmptySections(t *testing.T) {
+	s := NewShell()
+	s.loading = false
+	s.activeInstance = "main"
+	s.projection = herdr.Projection{
+		Projects: []herdr.Project{{ID: "w1", Label: "core", CWD: "/core"}},
+		Tabs:     []herdr.Tab{{ID: "tab-agent", ProjectID: "w1", Label: "Agent Tab", PaneCount: 1}},
+		Panes:    []herdr.Pane{{ID: "p1", ProjectID: "w1", TabID: "tab-agent", CWD: "/core"}},
+		Agents:   []herdr.Agent{{PaneID: "p1", ProjectID: "w1", TabID: "tab-agent", TerminalID: "t1"}},
+	}
+	tester := ui.NewTester(s.View, 1200, 800)
+	tester.Frame()
+
+	// All Workspaces with no Agents cards and no Services: both Agents and Services stay hidden.
+	if tester.HasText("Toggle Agents") || tester.HasText("Toggle Services") {
+		t.Fatalf("empty Agents and Services sections must stay hidden; texts=%q", tester.Texts())
+	}
+
+	// Selecting a workspace whose only tab is an Agent tab leaves Terminal empty too -> Terminal hidden.
+	s.setSidebarWorkspace("/core")
+	tester.Frame()
+	if tester.HasText("Toggle Terminal") || tester.HasText("No open terminals") {
+		t.Fatalf("empty Terminal section must stay hidden; texts=%q", tester.Texts())
+	}
+	if tester.HasText("Toggle Services") || tester.HasText("No services running") {
+		t.Fatalf("empty Services section must stay hidden when workspace selected; texts=%q", tester.Texts())
+	}
+}
+
 // TestNewAgentPanelLandsInTodayNotEarlier verifies that a freshly created live
 // Agent panel (idle, zero LastActive, no transcript yet) appears in Today
 // rather than falling into Earlier.

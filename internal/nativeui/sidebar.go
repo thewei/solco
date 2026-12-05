@@ -2,7 +2,7 @@ package nativeui
 
 /**
  * [INPUT]: 依赖 Shell 当前 Router/Workspace/Agent 投影、共享 agentCardRow/agentReviewAction 和 native Quick Panel
- * [OUTPUT]: 提供 Sidebar 的顶部搜索行（sidebarSearchRow：Workspace 侧栏与 Sessions 内页统一为工作区选择器 + Search 图标钮 + Sessions 切换钮 + 新建 `+` 菜单钮；Hosts 保留搜索框，Settings 不渲染）、Workspace 树、Sessions（范围行 historyNav，无旧项目/分支头）/Settings/Hosts 导航、Settings/Sessions（含 Quota）/Hosts 的底部 Back（sidebarBackFoot；Sessions 与 Hosts 落到 landSelectedPane）与其余路由的底部标准页脚（设备/会话切换芯片 deviceSwitcher + Settings 钮）、右侧面板 Changes 页复用的 sidebarFilesView 文件列表与 Agent 行点击/聚焦取消 Review/右键动作（含 Mark Reviewed）；Agents 区排序（头部悬停排序图标 → By Workspace/By Time/By Status 分组菜单，下附 Sort by Updated Time 勾选与升降序切换，默认按 Pane 顺序排序，随 settings.Session.AgentsSort/AgentsSortByTime/AgentsSortAscending 持久；Workspace 分组模式组行悬停 "+" 走 Tab 条同款 startNewTab；时间分组中未运行过回合的活 Agent 依 firstSeen/当前时间归入 Today 而非 Earlier）
+ * [OUTPUT]: 提供 Sidebar 的顶部搜索行（sidebarSearchRow：Workspace 侧栏与 Sessions 内页统一为工作区选择器 + Search 图标钮 + Sessions 切换钮 + 新建 `+` 菜单钮；Hosts 保留搜索框，Settings 不渲染）、Workspace/Agent/Terminal/Pin 树、Sessions（范围行 historyNav，无旧项目/分支头）/Settings/Hosts 导航、Settings/Sessions（含 Quota）/Hosts 的底部 Back（sidebarBackFoot；Sessions 与 Hosts 落到 landSelectedPane）与其余路由的底部标准页脚（设备/会话切换芯片 deviceSwitcher + Settings 钮）、右侧面板 Changes 页复用的 sidebarFilesView 文件列表与 Agent 行点击/聚焦取消 Review/右键动作（含 Mark Reviewed）；Agents 区排序（时间分组中未运行过回合的活 Agent 依 firstSeen/当前时间归入 Today 而非 Earlier）
  * [POS]: 唯一左栏宿主，Agent 详情复用 Quick Panel；搜索与 Sessions 切换在栏顶搜索行（Settings 无），Workspace/Automations/Assistants 共用标准页脚
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -51,21 +51,24 @@ func (s *Shell) sidebar(c *ui.Context) {
 		} else if s.sidebarInnerPage() {
 			s.sidebarInnerNav(c)
 		} else if s.clearSidebarSelectionOnHostedPage(); ui.Sidebar(c, &s.selected, func() {
-			// The Agents/Pin/Workspace sections wear the same tree header as
-			// the Hosts groups. The Agents header's
-			// hover icon opens the list's sort menu (2026-11-02 user request):
-			// by time (Working first), by Workspace group, by state.
-			agentsCount := len(s.filteredWorkbenchCards())
+			// Kick off the one-time background history fetch before checking
+			// whether Agents is empty so closed sessions can populate it.
+			s.ensureSidebarHistory()
+			cards := s.filteredWorkbenchCards()
+			histRows := s.filteredSidebarHistory()
+			agentsCount := len(cards)
 			if agentsCount == 0 {
-				agentsCount = len(s.filteredSidebarHistory())
+				agentsCount = len(histRows)
 			}
-			s.sidebarSection(c, sidebarSectionSpec{
-				Key: "section:agents", Title: "Agents", Count: agentsCount,
-				Action: &treeRowAction{Label: "Sort Agents", Glyph: iconSort, Menu: s.agentSortMenu},
-				Menu:   s.agentSortMenu,
-			}, &s.agentsOpen, func() {
-				s.agentItems(c)
-			})
+			if agentsCount > 0 {
+				s.sidebarSection(c, sidebarSectionSpec{
+					Key: "section:agents", Title: "Agents", Count: agentsCount,
+					Action: &treeRowAction{Label: "Sort Agents", Glyph: iconSort, Menu: s.agentSortMenu},
+					Menu:   s.agentSortMenu,
+				}, &s.agentsOpen, func() {
+					s.agentItemsWith(c, cards, histRows)
+				})
+			}
 			s.servicesSection(c)
 			if s.sidebarWorkspace != "" {
 				s.terminalSection(c)
@@ -1012,36 +1015,8 @@ func (e sidebarAgentEntry) tieKey() string {
 	return ""
 }
 
-func (s *Shell) agentItems(c *ui.Context) {
-	// Kick off the one-time background history fetch when a HistoryService is
-	// attached (zero I/O on the render path).
-	s.ensureSidebarHistory()
-
-	// Two-line Agent cards (2026-10-05 round two) via the shared card
-	// builder (2026-10-07), followed by deduplicated closed history sessions
-	// along the same timeline.
-	cards := s.filteredWorkbenchCards()
-	histRows := s.filteredSidebarHistory()
+func (s *Shell) agentItemsWith(c *ui.Context, cards []agent.AgentCardModel, histRows []history.SessionSummary) {
 	if len(cards) == 0 && len(histRows) == 0 {
-		if s.sidebarWorkspace != "" {
-			ui.Column(c).Padding(Spacing().M, Spacing().L).Gap(Spacing().S).Children(func() {
-				ui.Text(c, "No agents in this workspace").TextColor(c.Theme().TextMuted)
-				btn := ui.ButtonBase(c.Key("clear-workspace-filter")).Height(22).PaddingX(8).
-					Radius(Radius().Control).Border(1, s.tokens(c.Theme().Dark).BorderSubtle).
-					AlignItems(ui.Center).Label("Show All Workspaces")
-				if btn.Hovered() {
-					btn.Background(c.Theme().SurfaceHover)
-				}
-				btn.Children(func() {
-					ui.Text(c, "Show All Workspaces").FontSize(Typography().Micro).TextColor(c.Theme().TextMuted).SingleLine()
-				})
-				if btn.Clicked() {
-					s.setSidebarWorkspace("")
-				}
-			})
-			return
-		}
-		ui.Text(c, "No active agents").Padding(Spacing().M, Spacing().L).TextColor(c.Theme().TextMuted)
 		return
 	}
 	if len(cards) > 0 {

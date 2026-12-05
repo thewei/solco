@@ -203,7 +203,7 @@ func TestChangesPanelSplitPanesAndCommitBar(t *testing.T) {
 		}
 	}
 	// The sidebar keeps its runtime navigator beside the panel.
-	if !tester.HasText("Agents") || !tester.HasText("Workspace") {
+	if !tester.HasText("Workspace") {
 		t.Fatalf("sidebar lost the runtime navigator beside the panel; texts=%q", tester.Texts())
 	}
 

@@ -278,6 +278,9 @@ func (s *Shell) sidebarServiceRowModels() []serviceRowModel {
 // service square.
 func (s *Shell) servicesSection(c *ui.Context) {
 	rows := s.sidebarServiceRowModels()
+	if len(rows) == 0 {
+		return
+	}
 	s.sidebarSection(c, sidebarSectionSpec{
 		Key:   "section:services",
 		Title: "Services",

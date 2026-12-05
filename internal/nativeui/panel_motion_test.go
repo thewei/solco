@@ -34,12 +34,12 @@ func slideWithoutMotion(s *Shell) *ui.Tester {
 func TestSidebarSlideKeepsContentWhileAnimating(t *testing.T) {
 	s := slideTestShell(t)
 	tt := ui.NewTester(s.View, 1200, 800)
-	if !tt.HasText("No active agents") {
+	if !tt.HasText("Toggle Workspace") {
 		t.Fatal("no original sidebar")
 	}
 	s.toggleSidebar()
 	tt.Frame()
-	if !tt.HasText("No active agents") {
+	if !tt.HasText("Toggle Workspace") {
 		t.Fatal("sidebar disappeared before width animation finished")
 	}
 }
@@ -48,12 +48,12 @@ func TestSidebarSlideUnmountsWhenSettled(t *testing.T) {
 	tt := slideWithoutMotion(s)
 	s.toggleSidebar()
 	tt.Frame()
-	if tt.HasText("No active agents") {
+	if tt.HasText("Toggle Workspace") {
 		t.Fatal("collapsed rail should not build")
 	}
 	s.toggleSidebar()
 	tt.Frame()
-	if !tt.HasText("No active agents") {
+	if !tt.HasText("Toggle Workspace") {
 		t.Fatal("expanded rail missing")
 	}
 }
@@ -93,13 +93,13 @@ func TestNarrowWindowFoldsTheSidebarAndWideningRestoresIt(t *testing.T) {
 	tt.SetSize(760, 800)
 	tt.Frame()
 	tt.Frame()
-	if !s.sidebarCollapsed || tt.HasText("No active agents") {
+	if !s.sidebarCollapsed || tt.HasText("Toggle Workspace") {
 		t.Fatal("a narrow window must fold the sidebar")
 	}
 	tt.SetSize(1280, 800)
 	tt.Frame()
 	tt.Frame()
-	if s.sidebarCollapsed || !tt.HasText("No active agents") {
+	if s.sidebarCollapsed || !tt.HasText("Toggle Workspace") {
 		t.Fatal("widening must restore the sidebar the window folded")
 	}
 

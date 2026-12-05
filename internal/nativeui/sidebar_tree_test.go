@@ -462,7 +462,10 @@ func TestTitleBarNewTabNeedsAProjectTheRuntimeStillHas(t *testing.T) {
 // after the chevron slot, one title size.
 func TestSectionHeadersWearOneGrammar(t *testing.T) {
 	_, git, _ := treeTestShell(t)
-	ws := ui.NewTester(rightPanelTestShell(t, t.TempDir()).View, 1200, 800)
+	wsShell := rightPanelTestShell(t, t.TempDir())
+	wsShell.projection.Agents = []herdr.Agent{{PaneID: "p1", ProjectID: "w1", TabID: "t1", TerminalID: "term-1"}}
+	wsShell.reconcileWorkbench()
+	ws := ui.NewTester(wsShell.View, 1200, 800)
 	settleFrames(ws, 3)
 	probes := []struct {
 		name   string
