@@ -101,15 +101,39 @@ func TestStartNewTabAgentRemembersKind(t *testing.T) {
 	}
 }
 
-func TestCmdTFollowsTheLastKind(t *testing.T) {
+func TestCmdTOpensTerminalDirectlyEvenAfterAgentLaunch(t *testing.T) {
 	fake := &fakeStarter{kinds: testKinds}
 	s := tabBarShell(1, "t1")
 	s.newTabStarter = fake
 	s.launchKinds = testKinds
-	s.recentLaunchKinds = []string{"claude-code"}
+	s.recentLaunchKinds = []string{"omp", "claude-code"}
 	s.NewTabFromMenu()
-	if len(fake.specs) != 1 || fake.specs[0].Agent != history.AgentClaudeCode {
-		t.Fatalf("⌘T specs = %+v, want one Claude Code launch", fake.specs)
+	if len(fake.specs) != 0 {
+		t.Fatalf("⌘T must open Terminal directly without starting an Agent, got specs=%+v", fake.specs)
+	}
+	if s.surface.current() != WorkspaceSurfaceTerminal {
+		t.Fatalf("surface = %v, want Terminal", s.surface.current())
+	}
+}
+
+func TestPendingAgentOpenTimeoutReturnsToTerminal(t *testing.T) {
+	s := tabBarShell(1, "t1")
+	s.settings.General.AgentView = "chat"
+	s.projection.Panes = append(s.projection.Panes, herdr.Pane{ID: "p-late", ProjectID: "w1", TabID: "t1"})
+	s.selectedPaneID = "p-late"
+	s.surface.openChat(s.workspaceContext())
+	s.pendingAgentOpen = &pendingAgentOpen{
+		PaneID: "p-late",
+		Kind:   app.SessionKind{ID: "omp", Label: "Oh My Pi"},
+		At:     time.Now().Add(-agentOpenPatience - time.Second),
+	}
+
+	s.expirePendingAgentOpen("p-late")
+	if s.pendingAgentOpen != nil {
+		t.Fatal("expired pendingAgentOpen must be cleared")
+	}
+	if s.surface.current() != WorkspaceSurfaceTerminal {
+		t.Fatalf("surface = %v, want fallback to Terminal after timeout", s.surface.current())
 	}
 }
 

@@ -1,6 +1,8 @@
 package nativeui
 
 import (
+	"time"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/thewei/solco/internal/agent"
 	"github.com/thewei/solco/internal/history"
@@ -103,7 +105,7 @@ func (s *Shell) chatSurfaceHeader(c *ui.Context, k *gorexColors) {
 					break
 				}
 			}
-		} else if p := s.pendingAgentOpen; p != nil && p.PaneID == s.selectedPaneID && p.Kind.ID != "" {
+		} else if p := s.pendingAgentOpen; p != nil && p.PaneID == s.selectedPaneID && p.Kind.ID != "" && time.Since(p.At) <= agentOpenPatience {
 			if _, hasCard := s.agentCardForPane(p.PaneID); !hasCard {
 				if provider, ok := history.ParseAgentID(p.Kind.ID); ok {
 					mark = agentMark(provider, dark)

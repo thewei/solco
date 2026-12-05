@@ -2,7 +2,7 @@ package nativeui
 
 /**
  * [INPUT]: 依赖 shell.go 的 Shell（setWindowTitle/windowTitleShown/selectedTabID/settings/win）、dialogs.go 的 openConfirm 通道、router.go 的 currentRouteTitle
- * [OUTPUT]: 对外提供 syncWindowTitle、CloseTabFromMenu、KeepWindowOnTopFromMenu、activateWindow
+ * [OUTPUT]: 对外提供 syncWindowTitle、NewTabFromMenu（⌘T 直接开 Terminal Tab）、CloseTabFromMenu、KeepWindowOnTopFromMenu、activateWindow
  * [POS]: window_actions 的原生窗口行为补齐层，处理原生窗口标题同步、窗口置顶、窗口激活与聚焦及菜单关闭 Tab
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -52,13 +52,11 @@ func (s *Shell) CloseTabFromMenu() {
 	})
 }
 
-// NewTabFromMenu opens a Tab in the selected Workspace (⌘T) with the kind
-// the Tab bar's "+" would start (the one used last, Terminal by default);
-// the Workspace row's "+" stays a Terminal Tab.
+// NewTabFromMenu opens a new Terminal Tab in the selected Workspace (⌘T).
 func (s *Shell) NewTabFromMenu() {
 	s.applyOnWindow(func() {
 		if project := s.selectedProject(); project != nil && !s.loading {
-			s.startNewTab(*project, s.lastLaunchKind(s.launchKinds))
+			s.newProjectTab(*project)
 		}
 	})
 }

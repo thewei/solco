@@ -2,7 +2,7 @@ package nativeui
 
 /**
  * [INPUT]: app.SessionStarter（桌面与手机共用的「启动新会话」服务层：Kinds / StartSession）、agent.PermissionFullAccess、Shell.recentLaunchKinds（MRU，随 settings.Session 持久）、herdr.Manager.Projection
- * [OUTPUT]: 提供 Tab 条与侧栏的「+」菜单按钮（newTabControl / newTabMenu）：点 + 总是弹菜单（Terminal 在前，其后 MRU 排序的 Agent，上次用的标 last used；Antigravity CLI 默认传参全部权限）；⌘T/侧栏行 + 仍用 lastLaunchKind；选 Agent 直接经 SessionStarter 默认参数启动，Settings 默认 Chat 时待新 pane 的 Agent 卡出现即进入 Chat（空会话邀请态，会话身份由 Chat 渲染路径/hook 之后补绑；completeAgentOpen，不再经空白 draft）；orderLaunchKinds / rememberLaunchKind / startNewTab
+ * [OUTPUT]: 提供 Tab 条与侧栏的「+」菜单按钮（newTabControl / newTabMenu）：点 + 总是弹菜单（Terminal 在前，其后 MRU 排序的 Agent，上次用的标 last used；Antigravity CLI 默认传参全部权限）；选 Agent 直接经 SessionStarter 默认参数启动，Settings 默认 Chat 时待新 pane 的 Agent 卡出现即进入 Chat（空会话邀请态，会话身份由 Chat 渲染路径/hook 之后补绑；completeAgentOpen 与 setPendingAgentOpen/expirePendingAgentOpen 超时回退 Terminal）；orderLaunchKinds / rememberLaunchKind / startNewTab
  * [POS]: 新建 Tab/Pane 选 Agent 的唯一入口（2026-11-01 用户拍板，design: designs/ux-audit-4 议题 7，v1 不含 split-with-Agent；2026-11-02 增 Antigravity CLI 默认全权限）；Agent 走既有 launch transaction（与 Continue、手机 launch 同一个 SessionStarter），不造第二条启动路径；种类清单在后台读取，渲染路径不做 IO
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -238,7 +238,7 @@ func (s *Shell) startNewTab(project herdr.Project, kind app.SessionKind) {
 				// intent (see landLaunchedPane).
 				s.landLaunchedPane(result.PaneID)
 				if _, ok := s.agentCardForPane(result.PaneID); !ok {
-					s.pendingAgentOpen = &pendingAgentOpen{PaneID: result.PaneID, Kind: kind, At: time.Now()}
+					s.setPendingAgentOpen(result.PaneID, kind)
 				}
 				s.finishLaunch()
 				return
@@ -280,6 +280,35 @@ type pendingAgentOpen struct {
 // card before the pane simply stays on its Terminal.
 const agentOpenPatience = 15 * time.Second
 
+// setPendingAgentOpen holds the Chat launching state for a freshly opened
+// Agent pane until its card arrives or agentOpenPatience elapses.
+func (s *Shell) setPendingAgentOpen(paneID string, kind app.SessionKind) {
+	if paneID == "" {
+		return
+	}
+	s.pendingAgentOpen = &pendingAgentOpen{PaneID: paneID, Kind: kind, At: time.Now()}
+	time.AfterFunc(agentOpenPatience, func() {
+		s.applyOnWindow(func() { s.expirePendingAgentOpen(paneID) })
+	})
+}
+
+// expirePendingAgentOpen returns the pane to its Terminal when the launched
+// Agent did not register a card within agentOpenPatience.
+func (s *Shell) expirePendingAgentOpen(paneID string) {
+	p := s.pendingAgentOpen
+	if p == nil || p.PaneID != paneID || time.Since(p.At) < agentOpenPatience {
+		return
+	}
+	s.pendingAgentOpen = nil
+	if _, ok := s.agentCardForPane(paneID); ok {
+		s.completeAgentOpen()
+		return
+	}
+	if s.selectedPaneID == paneID && s.surface.current() == WorkspaceSurfaceChat {
+		s.enterTerminalSurface()
+	}
+}
+
 // completeAgentOpen runs after every Agent-card rebuild (workbench.go): the
 // moment the new pane's card exists, Chat opens on it. A session identity is
 // not awaited — the page starts on its empty-session invitation and the Chat
@@ -298,6 +327,9 @@ func (s *Shell) completeAgentOpen() {
 	if _, ok := s.agentCardForPane(p.PaneID); !ok {
 		if time.Since(p.At) > agentOpenPatience {
 			s.pendingAgentOpen = nil
+			if s.surface.current() == WorkspaceSurfaceChat {
+				s.enterTerminalSurface()
+			}
 		}
 		return
 	}

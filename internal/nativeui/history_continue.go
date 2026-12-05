@@ -11,7 +11,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/thewei/solco/internal/agent"
@@ -252,11 +251,7 @@ func (s *Shell) runContinue(key string) {
 					s.rememberPaneSurface(pane, WorkspaceSurfaceChat)
 				}
 				if _, ok := s.agentCardForPane(pane); !ok {
-					s.pendingAgentOpen = &pendingAgentOpen{
-						PaneID: pane,
-						Kind:   app.SessionKind{ID: string(target), Label: target.DisplayName()},
-						At:     time.Now(),
-					}
+					s.setPendingAgentOpen(pane, app.SessionKind{ID: string(target), Label: target.DisplayName()})
 				}
 				return
 			}
