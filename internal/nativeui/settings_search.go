@@ -28,6 +28,7 @@ var settingsLabels = map[string][][2]string{
 	"/settings/general": {
 		{"Appearance", "Theme"}, {"Appearance", "Sidebar density"},
 		{"Window", "Show Tabs in Sidebar"},
+		{"Window", "Show Assistants in Sidebar"},
 		{"System & CLI", "Command-line tool (solco)"}, {"System & CLI", "Default Terminal for scripts"},
 		{"Advanced", "Increase contrast"}, {"Advanced", "Serif chat text"},
 		{"Advanced", "Chat outline (TOC)"}, {"Advanced", "TOC"},

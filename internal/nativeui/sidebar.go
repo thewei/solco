@@ -56,44 +56,41 @@ func (s *Shell) sidebar(c *ui.Context) {
 			s.historyNav(c)
 		} else if s.sidebarInnerPage() {
 			s.sidebarInnerNav(c)
-		} else {
-			s.sidebarWorkspaceSelector(c)
-			if s.clearSidebarSelectionOnHostedPage(); ui.Sidebar(c, &s.selected, func() {
-				// The Agents/Pin/Workspace sections wear the same tree header as
-				// the Hosts groups. The Agents header's
-				// hover icon opens the list's sort menu (2026-11-02 user request):
-				// by time (Working first), by Workspace group, by state.
-				s.sidebarSection(c, sidebarSectionSpec{
-					Key: "section:agents", Title: "Agents", Count: len(s.filteredWorkbenchCards()),
-					Action: &treeRowAction{Label: "Sort Agents", Glyph: iconSort, Menu: s.agentSortMenu},
-					Menu:   s.agentSortMenu,
-				}, &s.agentsOpen, func() {
-					s.agentItems(c)
+		} else if s.clearSidebarSelectionOnHostedPage(); ui.Sidebar(c, &s.selected, func() {
+			// The Agents/Pin/Workspace sections wear the same tree header as
+			// the Hosts groups. The Agents header's
+			// hover icon opens the list's sort menu (2026-11-02 user request):
+			// by time (Working first), by Workspace group, by state.
+			s.sidebarSection(c, sidebarSectionSpec{
+				Key: "section:agents", Title: "Agents", Count: len(s.filteredWorkbenchCards()),
+				Action: &treeRowAction{Label: "Sort Agents", Glyph: iconSort, Menu: s.agentSortMenu},
+				Menu:   s.agentSortMenu,
+			}, &s.agentsOpen, func() {
+				s.agentItems(c)
+			})
+			s.servicesSection(c)
+			if pins := s.sidebarPinnedPaneIDs(); len(pins) > 0 {
+				s.sidebarSection(c, sidebarSectionSpec{Key: "section:pin", Title: "Pin", Count: len(pins)}, &s.pinsOpen, func() {
+					s.pinnedItemsView(c)
 				})
-				s.servicesSection(c)
-				if pins := s.sidebarPinnedPaneIDs(); len(pins) > 0 {
-					s.sidebarSection(c, sidebarSectionSpec{Key: "section:pin", Title: "Pin", Count: len(pins)}, &s.pinsOpen, func() {
-						s.pinnedItemsView(c)
-					})
-				}
-				if s.assistantsAvailable() {
-					s.assistantsSection(c)
-				}
-				// Hide the Workspace section when a specific global workspace
-				// is selected; show it only under All Workspaces.
-				if s.sidebarWorkspace == "" {
-					s.workspaceSection(c)
-				}
-				// The widget's own Surface fill is dropped (2026-10-06): the
-				// Agents/Workspace blocks sit on the window gradient like the
-				// rest of the chrome. Of the widget's uniform inset only the
-				// top is zeroed (2026-10-13 user report): the sections start
-				// flush under the band, while the sides and the foot keep the
-				// framework spacing.
-			}).Background(ui.Transparent).Padding(0, t.Space(2.5), t.Space(2.5)).
-				Grow(1).Label("Solco sidebar").Changed() {
-				s.handleSidebarSelection(s.selected)
 			}
+			if s.settings.General.ShowAssistants && s.assistantsAvailable() {
+				s.assistantsSection(c)
+			}
+			// Hide the Workspace section when a specific global workspace
+			// is selected; show it only under All Workspaces.
+			if s.sidebarWorkspace == "" {
+				s.workspaceSection(c)
+			}
+			// The widget's own Surface fill is dropped (2026-10-06): the
+			// Agents/Workspace blocks sit on the window gradient like the
+			// rest of the chrome. Of the widget's uniform inset only the
+			// top is zeroed (2026-10-13 user report): the sections start
+			// flush under the band, while the sides and the foot keep the
+			// framework spacing.
+		}).Background(ui.Transparent).Padding(0, t.Space(2.5), t.Space(2.5)).
+			Grow(1).Label("Solco sidebar").Changed() {
+			s.handleSidebarSelection(s.selected)
 		}
 
 		// The sidebar foot. On the workspace sidebar the Workspace is the
@@ -172,21 +169,32 @@ func (s *Shell) sidebarSearchRow(c *ui.Context) {
 		}
 	}
 	ui.Row(c).FillWidth().Padding(0, sidebarGutter, sp.S).Gap(sp.S).AlignItems(ui.Center).Children(func() {
-		field := ui.ButtonBase(c).Grow(1).MinWidth(0).Height(gorexIconBtn).PaddingX(sp.M).Gap(sp.M).
-			Radius(Radius().Control).Border(1, tokens.BorderSubtle).Label("Search")
-		if field.Hovered() {
-			field.Background(tokens.PanelHover)
+		searchTip := "Search"
+		if keys := strings.Join(s.shortcutKeycaps(shortcutSearch), ""); keys != "" {
+			searchTip = "Search (" + keys + ")"
 		}
-		field.Transition(rowFade)
-		field.Children(func() {
-			ui.Icon(c, iconSearch).Size(14, 14).TextColor(t.TextMuted)
-			ui.Text(c, "Search").FontSize(typ.Body).TextColor(t.TextMuted).Grow(1).SingleLine()
-			if keys := strings.Join(s.shortcutKeycaps(shortcutSearch), ""); keys != "" {
-				ui.Text(c, keys).FontSize(typ.Micro).TextColor(t.TextMuted).SingleLine()
+		if !s.sidebarInnerPage() {
+			s.sidebarWorkspaceTrigger(c)
+			if gorexIconButton(c, k, iconSearch, "Search", searchTip, false, gorexIconBtn, gorexIconGlyph).Clicked() {
+				s.openCommandCenter(commandcenter.ScopeAll)
 			}
-		})
-		if field.Clicked() {
-			s.openCommandCenter(commandcenter.ScopeAll)
+		} else {
+			field := ui.ButtonBase(c).Grow(1).MinWidth(0).Height(gorexIconBtn).PaddingX(sp.M).Gap(sp.M).
+				Radius(Radius().Control).Border(1, tokens.BorderSubtle).Label("Search")
+			if field.Hovered() {
+				field.Background(tokens.PanelHover)
+			}
+			field.Transition(rowFade)
+			field.Children(func() {
+				ui.Icon(c, iconSearch).Size(14, 14).TextColor(t.TextMuted)
+				ui.Text(c, "Search").FontSize(typ.Body).TextColor(t.TextMuted).Grow(1).SingleLine()
+				if keys := strings.Join(s.shortcutKeycaps(shortcutSearch), ""); keys != "" {
+					ui.Text(c, keys).FontSize(typ.Micro).TextColor(t.TextMuted).SingleLine()
+				}
+			})
+			if field.Clicked() {
+				s.openCommandCenter(commandcenter.ScopeAll)
+			}
 		}
 		if gorexIconButton(c, k, iconHistory, "History view", historyTip, onHistory, gorexIconBtn, gorexIconGlyph).Clicked() {
 			s.showViewHistory()
@@ -663,11 +671,10 @@ func (s *Shell) matchesSidebarWorkspace(projectID, dirPath string) bool {
 	return false
 }
 
-// sidebarWorkspaceSelector renders the global workspace dropdown above the
-// Agents section. Choosing All Workspaces shows all Agents, Services, and the
-// Workspace section; choosing a specific workspace hides the Workspace section
-// and scopes Agents, Services, and Pins to that workspace.
-func (s *Shell) sidebarWorkspaceSelector(c *ui.Context) {
+// sidebarWorkspaceTrigger renders the global workspace selector button in the
+// sidebar's top row (taking the search bar's slot while Search becomes a
+// compact icon button beside it). Clicking opens a searchable popover.
+func (s *Shell) sidebarWorkspaceTrigger(c *ui.Context) {
 	t := c.Theme()
 	tokens := s.tokens(t.Dark)
 	typ := Typography()
@@ -682,43 +689,87 @@ func (s *Shell) sidebarWorkspaceSelector(c *ui.Context) {
 		iconCol = t.Accent
 		textCol = t.Text
 	}
-	ui.Row(c).FillWidth().Padding(0, sidebarGutter, sp.S).AlignItems(ui.Center).Children(func() {
-		btn := ui.ButtonBase(c.Key("sidebar-workspace-selector")).Grow(1).MinWidth(0).Height(26).
-			PaddingX(sp.M).Gap(sp.S).Radius(Radius().Control).Border(1, border).
-			AlignItems(ui.Center).FocusRing(false).Label("Filter Workspace")
-		if btn.Hovered() {
-			btn.Background(tokens.PanelHover)
-		}
-		btn.Transition(rowFade)
-		btn.Menu(s.sidebarWorkspaceMenu)
-		btn.Children(func() {
-			ui.Icon(c, iconFolder).Size(13, 13).TextColor(iconCol).Shrink(0)
-			ui.Text(c, label).FontSize(typ.BodySmall).FontWeight(WeightMedium).TextColor(textCol).
-				Grow(1).MinWidth(0).SingleLine().Ellipsis("…").PassThrough()
-			ui.Icon(c, iconChevronDown).Size(10, 10).TextColor(t.TextMuted).Shrink(0)
-		})
+	btn := ui.ButtonBase(c.Key("sidebar-workspace-selector")).Grow(1).MinWidth(0).Height(gorexIconBtn).
+		PaddingX(sp.M).Gap(sp.S).Radius(Radius().Control).Border(1, border).
+		AlignItems(ui.Center).FocusRing(false).Label("Filter Workspace")
+	if btn.Hovered() || s.workspaceSelectorOpen {
+		btn.Background(tokens.PanelHover)
+	}
+	btn.Transition(rowFade)
+	btn.Children(func() {
+		ui.Icon(c, iconFolder).Size(13, 13).TextColor(iconCol).Shrink(0)
+		ui.Text(c, label).FontSize(typ.BodySmall).FontWeight(WeightMedium).TextColor(textCol).
+			Grow(1).MinWidth(0).SingleLine().Ellipsis("…").PassThrough()
+		ui.Icon(c, iconChevronDown).Size(10, 10).TextColor(t.TextMuted).Shrink(0)
 	})
+	wasOpen := s.workspaceSelectorOpen
+	toggleMenu(&s.workspaceSelectorOpen, btn)
+	if s.workspaceSelectorOpen && !wasOpen {
+		s.workspaceSelectorFilter = ""
+	}
+	if s.workspaceSelectorOpen {
+		ui.Popover(c, btn, &s.workspaceSelectorOpen, func() { s.sidebarWorkspacePanel(c) })
+	}
 }
 
-// sidebarWorkspaceMenu populates the global workspace selector dropdown.
-func (s *Shell) sidebarWorkspaceMenu(m *ui.Menu) {
-	if m.Item("All Workspaces").Checked(s.sidebarWorkspace == "").Chosen() {
-		s.setSidebarWorkspace("")
-	}
+// sidebarWorkspacePanel is the searchable popover for the global sidebar
+// workspace selector: filter input at top, All Workspaces + matching
+// workspaces in the middle, and New Workspace from Folder at the foot.
+func (s *Shell) sidebarWorkspacePanel(c *ui.Context) {
+	t := c.Theme()
+	sp := Spacing()
 	opts := s.sidebarWorkspaceOptions()
-	if len(opts) > 0 {
-		m.Separator()
-		for _, opt := range opts {
-			opt := opt
-			if m.Item(opt.Label).Checked(s.sidebarWorkspace == opt.Key).Chosen() {
-				s.setSidebarWorkspace(opt.Key)
-			}
+	showAll := filterMatches(s.workspaceSelectorFilter, "All Workspaces")
+	var matches []sidebarWorkspaceOption
+	for _, opt := range opts {
+		if filterMatches(s.workspaceSelectorFilter, opt.Label) || filterMatches(s.workspaceSelectorFilter, opt.Key) {
+			matches = append(matches, opt)
 		}
 	}
-	m.Separator()
-	if m.Item("New Workspace from Folder…").Chosen() {
-		s.createWorkspaceFromFolder()
+	choose := func(key string) {
+		s.setSidebarWorkspace(key)
+		s.workspaceSelectorOpen = false
+		s.workspaceSelectorFilter = ""
 	}
+	ui.Column(c).Width(260).Padding(sp.S).Gap(sp.XS).Children(func() {
+		if switcherSearch(c, &s.workspaceSelectorFilter, "Filter workspaces") {
+			switch {
+			case len(matches) > 0 && (s.workspaceSelectorFilter != "" || !showAll):
+				choose(matches[0].Key)
+				return
+			case showAll:
+				choose("")
+				return
+			}
+		}
+		ui.Scroll(c).FillWidth().MaxHeight(switcherListMaxHeight).Children(func() {
+			ui.Column(c).FillWidth().Gap(1).Children(func() {
+				if showAll {
+					row := crumbItemRow(c, visualMark{svg: iconFolder}, "All Workspaces", agent.OpUnknown, s.sidebarWorkspace == "")
+					if row.Clicked() {
+						choose("")
+					}
+				}
+				if !showAll && len(matches) == 0 {
+					ui.Text(c, "No matching workspaces").FontSize(Typography().Caption).TextColor(t.TextMuted).Padding(sp.S)
+				}
+				for _, opt := range matches {
+					key := opt.Key
+					row := crumbItemRow(c, visualMark{svg: iconFolder}, opt.Label, agent.OpUnknown, s.sidebarWorkspace == key)
+					if row.Clicked() {
+						choose(key)
+					}
+				}
+			})
+		})
+		ui.Divider(c)
+		addRow := crumbItemRow(c, visualMark{svg: iconPlus}, "New Workspace from Folder…", agent.OpUnknown, false)
+		if addRow.Clicked() {
+			s.workspaceSelectorOpen = false
+			s.workspaceSelectorFilter = ""
+			s.createWorkspaceFromFolder()
+		}
+	})
 }
 
 // filteredWorkbenchCards returns active Agent cards matching the global

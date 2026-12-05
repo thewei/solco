@@ -230,6 +230,14 @@ func (s *Shell) settingsGeneral(c *ui.Context) {
 				})
 			}
 		}),
+		row("Show Assistants in Sidebar", "On shows the Assistants section in the sidebar when available. Off (default) keeps it hidden.", func() {
+			if on, changed := settingSwitch(c, "Show Assistants in Sidebar", s.settings.General.ShowAssistants); changed {
+				s.applySettings(func(v *settings.Settings) error {
+					v.General.ShowAssistants = on
+					return nil
+				})
+			}
+		}),
 	)
 	settingsGroup(c, "System & CLI",
 		row("Command-line tool (solco)", "Installs the `solco` command in /usr/local/bin (or ~/.local/bin) to open folders and manage Solco from any terminal.", func() {

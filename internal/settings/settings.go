@@ -293,6 +293,9 @@ type GeneralSettings struct {
 	// sidebar tree lists only Workspaces) or "sidebar" (the tree lists Tabs
 	// and Panes too). Stored as a word so an absent key means the default.
 	TabsPlacement string `json:"tabs_placement,omitempty"`
+	// ShowAssistants controls whether the Assistants section appears in the
+	// sidebar when available. Off by default.
+	ShowAssistants bool `json:"show_assistants,omitempty"`
 	// AgentView is the view an Agent pane opens in when it has no remembered
 	// one of its own: "" or "tui" (the terminal, the default) or "chat" (the
 	// Chat page). A pane the user has switched keeps its own choice.

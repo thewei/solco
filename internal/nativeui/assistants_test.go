@@ -181,8 +181,14 @@ func TestAssistantsSectionAppearsAndOpensThePage(t *testing.T) {
 	stubAssistants(t, false)
 	s := openAssistantsShell(t)
 	tt := ui.NewTester(s.View, 1200, 800)
+	// Assistants is hidden by default until enabled in Settings -> General.
+	if tt.HasText("Assistants") {
+		t.Fatalf("sidebar should hide Assistants by default: %q", tt.Texts())
+	}
+	s.settings.General.ShowAssistants = true
+	tt.Frame()
 	if !tt.HasText("Assistants") || !tt.HasText("Ada") {
-		t.Fatalf("sidebar missing the Assistants section: %q", tt.Texts())
+		t.Fatalf("sidebar missing the Assistants section once enabled: %q", tt.Texts())
 	}
 	if err := tt.Click("Ada"); err != nil {
 		t.Fatal(err)
@@ -594,6 +600,7 @@ func TestAssistantsGroupsLiveUnderThePrimaryNotTheSidebar(t *testing.T) {
 	assistantsOverviewOverride = assistantsOverviewWithGroup
 	stubAssistants(t, false)
 	s := openAssistantsShell(t)
+	s.settings.General.ShowAssistants = true
 	tt := ui.NewTester(s.View, 1200, 800)
 	if tt.HasText("Launch crew") {
 		t.Fatalf("the sidebar must not list a Group row: %q", tt.Texts())
@@ -673,6 +680,7 @@ func TestAssistantsMemoryAndBehaviorBridge(t *testing.T) {
 func TestAssistantsPageLeavesThroughAWorkspaceRow(t *testing.T) {
 	stubAssistants(t, false)
 	s := openAssistantsShell(t)
+	s.settings.General.ShowAssistants = true
 	s.projection = herdr.Projection{
 		FocusedProjectID: "w1",
 		Projects:         []herdr.Project{{ID: "w1", Label: "Project A", TabCount: 1}},

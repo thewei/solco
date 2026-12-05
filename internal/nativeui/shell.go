@@ -86,9 +86,11 @@ type Shell struct {
 	// so multi-agent lists (e.g. agy cli servers) stay compact.
 	expandedAgentServices map[string]bool
 
-	// sidebarWorkspace is the global workspace filter selected above the
-	// sidebar Agents section (cleaned root path; "" = All Workspaces).
-	sidebarWorkspace string
+	// sidebarWorkspace is the global workspace filter selected in the
+	// sidebar's top row (cleaned root path; "" = All Workspaces).
+	sidebarWorkspace        string
+	workspaceSelectorOpen   bool
+	workspaceSelectorFilter string
 
 	// sidebarHistory caches recent read-only history sessions for the
 	// sidebar Agents timeline so closed sessions appear below live agents.

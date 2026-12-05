@@ -408,9 +408,19 @@ func TestGlobalSidebarWorkspaceSelector(t *testing.T) {
 	if err := tester.Click("Filter Workspace"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tester.ChooseMenuItem("core"); err != nil {
+	tester.Frame()
+	if !s.workspaceSelectorOpen {
+		t.Fatal("clicking Filter Workspace must open the searchable popover")
+	}
+	if _, ok := tester.Find("Filter workspaces"); !ok {
+		t.Fatalf("workspace selector popover missing filter input; texts=%q", tester.Texts())
+	}
+	s.workspaceSelectorFilter = "cor"
+	tester.Frame()
+	if err := tester.Click("Filter workspaces"); err != nil {
 		t.Fatal(err)
 	}
+	pressKey(tester, 0, ui.KeyEnter)
 	tester.Frame()
 
 	if s.sidebarWorkspace != "/core" {
@@ -430,7 +440,8 @@ func TestGlobalSidebarWorkspaceSelector(t *testing.T) {
 	if err := tester.Click("Filter Workspace"); err != nil {
 		t.Fatal(err)
 	}
-	if err := tester.ChooseMenuItem("All Workspaces"); err != nil {
+	tester.Frame()
+	if err := tester.Click("All Workspaces"); err != nil {
 		t.Fatal(err)
 	}
 	tester.Frame()
