@@ -5,6 +5,20 @@ Internal from the release's commits (see `.agents/skills/solco-release`). The
 current release's section is snapshotted into `internal/changelog/snapshot.md`
 at release time and shown in Settings → About.
 
+## v0.15.1 — 2026-12-05
+
+### New
+
+- Titlebar: show active Git branch and diff summary beside the header breadcrumb
+- Sidebar: hide empty Agents, Services, and Terminal sections and refine workspace Terminal layout, Agent contrast, bell/new controls, and Show more navigation
+
+### Fixed
+
+- Chat: submit Composer messages with Enter instead of inserting a newline while keeping Shift+Enter for line breaks, and restore autocomplete and prompt history navigation
+- Chat: prevent stale live conversations from bleeding across newly opened or switched Agent panes
+- Sidebar: group freshly created live Agents under Today instead of Earlier and unify the Sessions top bar with the workspace filter
+- Workspace: open Terminal directly when launching a new Tab and fall back cleanly on Agent launch timeout
+
 ## v0.15.0 — 2026-12-05
 
 ### New
