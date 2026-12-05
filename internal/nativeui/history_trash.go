@@ -278,6 +278,7 @@ func (s *Shell) afterSessionsTrashed(keys []string) {
 		s.releaseHistoryChat()
 	}
 	if path := s.router.Path(); strings.HasPrefix(path, routeHistory+"/") && gone[strings.TrimPrefix(path, routeHistory+"/")] {
+		s.hist.autoSelect = len(s.hist.sessions) > 0
 		s.showHistoryIndex()
 	}
 	s.requestHistoryList()

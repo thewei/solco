@@ -33,8 +33,10 @@ func TestToggleOnFaceIsTheSharedNeutralChip(t *testing.T) {
 				shell.hist.trash = &fakeTrash{items: []sessiontrash.Item{trashItemFixture("1700000000000-aaaaaaaa", "Old one")}} // Select and Trash only exist beside a Trash
 				toggle.turn(shell, on)
 				tester := ui.NewTester(shell.View, 1200, 700)
+				tester.SetPreferences(ui.Preferences{ReduceMotion: true})
 				tester.SetDark(dark)
-				settleFrames(tester, 3)
+				tester.Advance(2 * motionColor)
+				tester.Frame()
 				button, ok := tester.Find(toggle.label)
 				if !ok {
 					t.Fatalf("%q missing; texts=%q", toggle.label, tester.Texts())

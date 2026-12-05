@@ -97,26 +97,26 @@ func codexSnapshot() usage.Snapshot {
 	}}}
 }
 
-func TestUsageRoutesBelongToSessions(t *testing.T) {
-	if !isHistoryRoute(routeQuota) {
-		t.Fatal("/quota must keep the Sessions view tab lit")
-	}
-	if persistableRoute(routeQuota) != routeQuota {
-		t.Fatal("/quota should come back after a relaunch")
+func TestUsageRoutesBelongToSettings(t *testing.T) {
+	if isHistoryRoute(routeQuota) {
+		t.Fatal("/quota must no longer belong to Sessions")
 	}
 	if persistableRoute(usageSettingsPath) != usageSettingsPath {
 		t.Fatal("/settings/quota should come back after a relaunch")
 	}
+	if got := migrateRoute(routeQuota); got != usageSettingsPath {
+		t.Fatalf("migrateRoute(%q) = %q, want %q", routeQuota, got, usageSettingsPath)
+	}
 	s, _ := usageTestShell(t)
-	s.router.Replace(routeQuota)
+	s.router.Replace(usageSettingsPath)
 	spec, ok := s.routeHeader()
-	if !ok || spec.title != "Quota" || spec.parent != "Sessions" || spec.actions == nil {
-		t.Fatalf("header = %+v, want Sessions › Quota with an Actions menu", spec)
+	if !ok || spec.title != "Quota" || spec.parent != "Settings" || spec.tools == nil {
+		t.Fatalf("header = %+v, want Settings › Quota with Overview tools", spec)
 	}
 	if got := settingsSectionFor(usageSettingsPath).label; got != "Quota" {
 		t.Fatalf("settings section label = %q", got)
 	}
-	if got := s.currentRouteTitle(); got != "Quota" {
+	if got := s.currentRouteTitle(); got != "Settings" {
 		t.Fatalf("window title = %q", got)
 	}
 }
@@ -345,12 +345,27 @@ func TestUsageSettingsListEveryProvider(t *testing.T) {
 	}
 }
 
-func TestSessionsSidebarHasAUsageEntry(t *testing.T) {
+func TestSessionsSidebarOmitsQuotaAndSettingsHostsIt(t *testing.T) {
 	s := newMultiAgentHistoryShell(t)
 	tester := ui.NewTester(s.historyNav, 260, 600)
 	tester.Frame()
-	if !tester.HasText("Quota") {
-		t.Fatalf("Sessions sidebar lacks the Quota entry; texts=%q", tester.Texts())
+	if tester.HasText("Quota") {
+		t.Fatalf("Sessions sidebar must no longer show Quota; texts=%q", tester.Texts())
+	}
+	s.router.Replace(usageSettingsPath)
+	settingsTester := ui.NewTester(s.View, 1200, 800)
+	settleFrames(settingsTester, 3)
+	for _, want := range []string{"Quota", "Overview", "Sources"} {
+		if !settingsTester.HasText(want) {
+			t.Fatalf("Settings Quota view lacks %q; texts=%q", want, settingsTester.Texts())
+		}
+	}
+	if err := settingsTester.Click("Sources"); err != nil {
+		t.Fatal(err)
+	}
+	settleFrames(settingsTester, 2)
+	if s.usageQuotaTab() != 1 || !settingsTester.HasText("Show in Quota") {
+		t.Fatalf("Sources tab did not switch: tab=%d texts=%q", s.usageQuotaTab(), settingsTester.Texts())
 	}
 }
 

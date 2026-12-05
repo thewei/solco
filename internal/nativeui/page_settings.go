@@ -121,8 +121,11 @@ func (s *Shell) settingsLayout(c *ui.Context, r *ui.Route) {
 				r.Title("Settings · Git")
 				settingsPage(c, func() { s.settingsGit(c) })
 			case r.Match("/quota"), r.Match("/usage"):
+				if s.router.Path() == "/settings/usage" {
+					s.router.Replace(usageSettingsPath)
+				}
 				r.Title("Settings · Quota")
-				settingsPage(c, func() { s.settingsUsage(c) })
+				s.settingsQuotaPage(c)
 			case r.Match("/notifications"):
 				r.Title("Settings · Notifications")
 				settingsPage(c, func() { s.settingsNotifications(c) })

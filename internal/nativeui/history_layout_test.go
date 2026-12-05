@@ -45,110 +45,91 @@ func newMultiAgentHistoryShell(t *testing.T) *Shell {
 	return NewShell(WithHistory(history.NewHistoryService(catalog, nil)))
 }
 
-// TestHistoryAgentTabsCarryCounts pins the Sessions tab strip: "All" plus one
-// tab per catalog Provider, each with its session total, and a click that
-// scopes the list to that Provider.
+// TestHistoryAgentTabsCarryCounts pins Provider filtering inside the Sessions
+// sidebar's Filter & Sort menu: "All Agents" plus each catalog Provider with
+// its count, active filter chip dismissal, and scoping the list.
 func TestHistoryAgentTabsCarryCounts(t *testing.T) {
 	shell := newMultiAgentHistoryShell(t)
 	shell.router.Replace(routeHistory)
 	tester := ui.NewTester(shell.View, 1200, 800)
 	tester.Frame() // the first frame requests the list; this one renders it
-	for _, want := range []string{"All", "Pi", "Codex", "Claude Code"} {
-		if _, ok := tester.Find(want); !ok {
-			t.Fatalf("tab %q missing; texts=%q", want, tester.Texts())
-		}
-	}
 	for provider, want := range map[history.AgentID]int{history.AgentPi: 2, history.AgentCodex: 1, history.AgentClaudeCode: 1} {
 		if got := shell.historyTabCount(provider); got != want {
 			t.Fatalf("%s count = %d, want %d", provider, got, want)
 		}
 	}
-
-	if err := tester.Click("Pi"); err != nil {
+	if err := tester.Click("Filter and sort sessions"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	menu := tester.Menu()
+	for _, want := range []string{"All Agents (4)", "Pi (2)", "Codex (1)", "Claude Code (1)"} {
+		if !containsText(menu, want) {
+			t.Fatalf("Filter & Sort menu %q missing %q", menu, want)
+		}
+	}
+	if err := tester.ChooseMenuItem("Pi (2)"); err != nil {
 		t.Fatal(err)
 	}
 	tester.Frame()
 	if shell.hist.provider != string(history.AgentPi) {
-		t.Fatalf("Pi tab left provider = %q", shell.hist.provider)
+		t.Fatalf("Pi menu item left provider = %q", shell.hist.provider)
 	}
 	if !tester.HasText("Tighten sidebar spacing") || tester.HasText("Fix the flaky terminal test") {
-		t.Fatalf("Pi tab list is not scoped to Pi; texts=%q", tester.Texts())
+		t.Fatalf("Pi filter list is not scoped to Pi; texts=%q", tester.Texts())
 	}
-	// The scoped list drops the Agent name from each row; the tab names it.
-	if tester.HasText("Pi · ") {
-		t.Fatalf("scoped rows still repeat the Agent name; texts=%q", tester.Texts())
-	}
-	if err := tester.Click("All"); err != nil {
+	if err := tester.Click("Pi ×"); err != nil {
 		t.Fatal(err)
 	}
 	tester.Frame()
 	if shell.hist.provider != "" || !tester.HasText("Fix the flaky terminal test") {
-		t.Fatalf("All tab did not restore the list; provider=%q texts=%q", shell.hist.provider, tester.Texts())
+		t.Fatalf("clearing chip did not restore list; provider=%q texts=%q", shell.hist.provider, tester.Texts())
 	}
 }
 
-// TestHistoryRowShowsTokenTotalAndFacts pins the row's right-hand figure: the
-// token total has its own column (compact), the fact line carries the rest.
+// TestHistoryRowShowsTokenTotalAndFacts pins the Agent-spec closed sidebar row:
+// concise title + project subtitle without dumping token bloat into the rail.
 func TestHistoryRowShowsTokenTotalAndFacts(t *testing.T) {
 	shell := newMultiAgentHistoryShell(t)
 	shell.router.Replace(routeHistory)
 	tester := ui.NewTester(shell.View, 1200, 800)
 	tester.Frame()
-	if !tester.HasText("507k") || !tester.HasText("tokens") {
-		t.Fatalf("token column missing; texts=%q", tester.Texts())
+	if !tester.HasText("Tighten sidebar spacing") || !tester.HasText("alpha") {
+		t.Fatalf("sidebar row title/project missing; texts=%q", tester.Texts())
 	}
 	if tester.HasText("507000 tokens") {
-		t.Fatalf("token total leaked into the fact line; texts=%q", tester.Texts())
-	}
-	if !tester.HasText("Pi · 6 messages") {
-		t.Fatalf("mixed list must name the Agent in the fact line; texts=%q", tester.Texts())
+		t.Fatalf("token total leaked into the sidebar row; texts=%q", tester.Texts())
 	}
 }
 
-// TestHistoryRowHoverKeepsColumnsInPlace pins the stable trailing slot: the
-// row's Continue, ⓘ and ⋯ appear between the title and the figures, so the
-// token column and the date do not shift when the pointer enters the row.
+// TestHistoryRowHoverKeepsColumnsInPlace pins the Agent-spec trailing slot on
+// hover: the more-actions menu button appears without shifting the row title.
 func TestHistoryRowHoverKeepsColumnsInPlace(t *testing.T) {
 	shell := newMultiAgentHistoryShell(t)
 	shell.router.Replace(routeHistory)
 	tester := ui.NewTester(shell.View, 1200, 800)
 	tester.Frame()
-	stamp := historyShortDate(time.Date(2025, 3, 4, 9, 0, 0, 0, time.Local).UnixMilli(), time.Now())
-	date, ok := tester.Find(stamp)
-	if !ok {
-		t.Fatalf("date %q missing; texts=%q", stamp, tester.Texts())
-	}
-	tokens, ok := tester.Find("507k")
-	if !ok {
-		t.Fatalf("token total missing; texts=%q", tester.Texts())
-	}
 	title, ok := tester.Find("Tighten sidebar spacing")
 	if !ok {
 		t.Fatalf("row title missing; texts=%q", tester.Texts())
 	}
-	if tester.HasText("Session info") {
-		t.Fatalf("the row actions show before the pointer is on the row; texts=%q", tester.Texts())
+	pre, _ := tester.Find("More actions for Tighten sidebar spacing")
+	if pre.W != 0 {
+		t.Fatalf("the row action menu should keep zero width before hover, got %.0fx%.0f", pre.W, pre.H)
 	}
 	tester.Move(title.X+title.W/2, title.Y+title.H/2)
+	tester.Advance(2 * motionColor)
 	tester.Frame()
-	for _, want := range []string{"Continue", "Session info", "More actions for Tighten sidebar spacing"} {
-		if !tester.HasText(want) {
-			t.Fatalf("hovered row has no %q; texts=%q", want, tester.Texts())
-		}
-	}
-	more, _ := tester.Find("More actions for Tighten sidebar spacing")
-	if more.W != gorexRowBtn+4 || more.H != gorexRowBtn+4 {
-		t.Fatalf("⋯ is %.0fx%.0f, want the row tier %dx%d", more.W, more.H, gorexRowBtn+4, gorexRowBtn+4)
-	}
-	after, ok := tester.Find("507k")
+	more, ok := tester.Find("More actions for Tighten sidebar spacing")
 	if !ok {
-		t.Fatalf("token total vanished on hover; texts=%q", tester.Texts())
+		t.Fatalf("hovered row has no more-actions trigger; texts=%q", tester.Texts())
 	}
-	if after.X < tokens.X-0.5 || after.X > tokens.X+0.5 {
-		t.Fatalf("hover moved the token column from x=%.1f to x=%.1f", tokens.X, after.X)
+	if more.W != gorexRowBtn || more.H != gorexRowBtn {
+		t.Fatalf("⋯ is %.0fx%.0f, want %dx%d", more.W, more.H, gorexRowBtn, gorexRowBtn)
 	}
-	if now, ok := tester.Find(stamp); !ok || now.X < date.X-0.5 || now.X > date.X+0.5 {
-		t.Fatalf("hover moved the date from x=%.1f (found=%v, now %+v)", date.X, ok, now)
+	after, ok := tester.Find("Tighten sidebar spacing")
+	if !ok || after.Y != title.Y {
+		t.Fatalf("hover shifted row Y from %.1f to %.1f (found=%v)", title.Y, after.Y, ok)
 	}
 }
 
@@ -202,7 +183,7 @@ func TestHistoryCountCaptionIsHonestWhenBounded(t *testing.T) {
 	}
 	shell.hist.sessions = shell.hist.sessions[:3]
 	tester = ui.NewTester(shell.View, 1200, 800)
-	if !tester.HasText("3 sessions") || tester.HasText("Latest") {
+	if !tester.HasText("3 sessions") || tester.HasText("Latest 3") {
 		t.Fatalf("short list must show its plain count; texts=%q", tester.Texts())
 	}
 }
@@ -218,7 +199,12 @@ func TestHistoryToolbarWrapsInNarrowWindow(t *testing.T) {
 	tester := ui.NewTester(shell.View, width, 600)
 	tester.Frame()
 	tester.Frame() // the first frame requests the Trash list; this one lays it out
-	for _, label := range []string{"Claude Code", "Select", "Trash", "Search sessions"} {
+	if _, ok := tester.Find("Show Sidebar"); ok {
+		_ = tester.Click("Show Sidebar")
+		tester.Advance(time.Second)
+		tester.Frame()
+	}
+	for _, label := range []string{"Filter sessions", "Filter and sort sessions", "Select sessions", "Trash", "Refresh sessions"} {
 		rect, ok := tester.Find(label)
 		if !ok {
 			t.Fatalf("%q missing at %d wide; texts=%q", label, width, tester.Texts())

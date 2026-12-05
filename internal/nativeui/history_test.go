@@ -67,15 +67,15 @@ func TestHistoryListRendersRealSessionsWithFilters(t *testing.T) {
 	shell.router.Replace("/history")
 	tester := ui.NewTester(shell.View, 1200, 800)
 
-	// The provider filter rail is derived from the sessions actually in the
-	// catalog (F37): only Codex is seeded, so Claude Code must not appear.
-	for _, want := range []string{"Build history", "Codex", "codex-demo"} {
+	// In the Agent-spec sidebar row, project name appears beside session age
+	// (Codex is only shown in the Filter & Sort menu / detail view).
+	for _, want := range []string{"Build history", "codex-demo"} {
 		if !tester.HasText(want) {
 			t.Fatalf("history list missing %q; texts=%q", want, tester.Texts())
 		}
 	}
 	if tester.HasText("Claude Code") {
-		t.Fatalf("filter rail shows a provider absent from the catalog; texts=%q", tester.Texts())
+		t.Fatalf("filter shows a provider absent from the catalog; texts=%q", tester.Texts())
 	}
 
 	// The Sidebar Recent section is fed from the same metadata.
@@ -83,11 +83,8 @@ func TestHistoryListRendersRealSessionsWithFilters(t *testing.T) {
 		t.Fatalf("recent items = %+v", shell.recentItems)
 	}
 
-	// A single-agent catalog offers no agent filter: the rows already name
-	// their agent, and a one-option control is noise.
-	if tester.HasText("All") && shell.hist.provider != "" {
-		t.Fatalf("single-agent catalog shows a filter; texts=%q", tester.Texts())
-	}
+	// A single-agent catalog keeps provider choices uncluttered; applying a
+	// matching codex filter keeps the session visible.
 	shell.hist.provider = string(history.AgentCodex)
 	shell.applyHistoryFilters()
 	tester.Frame()

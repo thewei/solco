@@ -325,16 +325,20 @@ func (s *Shell) showHistoryIndex() {
 	s.router.Push(routeHistory)
 }
 
-// showViewHistory: from another page open the History index; from a nested
-// History route return to the index; only from the index itself toggle back
-// to Terminal (consistent with the header's "active view" toggle contract).
+func (s *Shell) enterHistoryView() {
+	s.hist.autoSelect = true
+	s.showHistoryIndex()
+}
+
+// showViewHistory: from another page open Sessions; while already on any
+// Sessions route (list or detail), exit back to the workspace pane.
 func (s *Shell) showViewHistory() {
 	if s.holdCommitNavigation() {
 		return
 	}
-	if s.router.Path() == routeHistory {
-		s.showViewTerminal()
+	if isHistoryRoute(s.router.Path()) {
+		s.landSelectedPane()
 		return
 	}
-	s.showHistoryIndex()
+	s.enterHistoryView()
 }

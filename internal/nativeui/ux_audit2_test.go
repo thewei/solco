@@ -1,8 +1,8 @@
 package nativeui
 
-// [INPUT]: 依赖 git_clean_state.go 的 headCommits、page_history.go 的 sessionDayLabel/sessionsAreOneProject
-// [OUTPUT]: 2026-10-30 UX 审计第二轮的纯数据守卫：干净态最近提交沿 HEAD 第一父链、Sessions 按天分组标签与单项目判定
-// [POS]: designs/ux-audit-2 议题 2/3 的回归；渲染本身由真机对照原型
+// [INPUT]: 依赖 git_clean_state.go 的 headCommits、sidebar.go 的 workspaceRowSelected、history_detail.go 的 Session details
+// [OUTPUT]: 2026-10-30 UX 审计第二轮的纯数据守卫：干净态最近提交沿 HEAD 第一父链、Workspace 行选中态与行/详情展开辅函数
+// [POS]: designs/ux-audit-2 议题回归；Sessions 列表已迁入侧栏，原中心项目卡按天分组测试已退役
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
 import (
@@ -36,52 +36,6 @@ func TestHeadCommitsFollowTheFirstParentLine(t *testing.T) {
 	}
 }
 
-// TestSessionDayLabels pins the day sections of the one-project Sessions
-// list.
-func TestSessionDayLabels(t *testing.T) {
-	now := time.Date(2026, time.October, 30, 15, 0, 0, 0, time.Local)
-	at := func(days int, hour int) int64 {
-		d := now.AddDate(0, 0, -days)
-		return time.Date(d.Year(), d.Month(), d.Day(), hour, 0, 0, 0, time.Local).UnixMilli()
-	}
-	for _, c := range []struct {
-		ms   int64
-		want string
-	}{
-		{at(0, 1), "Today"}, {at(1, 23), "Yesterday"}, {at(3, 9), "Last 7 days"},
-		{at(12, 9), "Last 30 days"}, {at(45, 9), "September"}, {at(400, 9), "September 2025"}, {0, "Earlier"},
-	} {
-		if got := sessionDayLabel(c.ms, now); got != c.want {
-			t.Errorf("sessionDayLabel(%s) = %q, want %q", time.UnixMilli(c.ms).Format(time.DateOnly), got, c.want)
-		}
-	}
-}
-
-// TestOneProjectSessionsDropTheCardHeader pins when the project card header
-// goes: only a project-scoped list that holds one project (never the Trash,
-// never All sessions, never several projects).
-func TestOneProjectSessionsDropTheCardHeader(t *testing.T) {
-	s := NewShell()
-	s.git = &gitService{root: "/p"}
-	one := []sessionGroupView{{path: "/p"}}
-	two := []sessionGroupView{{path: "/p"}, {path: "/q"}}
-	if !s.sessionsAreOneProject(one) {
-		t.Fatal("a project-scoped list of one project kept its card header")
-	}
-	if s.sessionsAreOneProject(two) {
-		t.Fatal("two projects lost their card headers")
-	}
-	s.hist.scopeAll = true
-	if s.sessionsAreOneProject(one) {
-		t.Fatal("All sessions lost its card header")
-	}
-	s.hist.scopeAll = false
-	s.hist.showTrash = true
-	if s.sessionsAreOneProject(one) {
-		t.Fatal("the Trash lost its card header")
-	}
-}
-
 // TestWorkspaceRowIsSelectedInTabBarMode pins the 2026-10-30 UX audit bug: with
 // the Tabs in the title bar the tree has no Tab rows, so a selected Tab left
 // the Workspace row unlit.
@@ -101,19 +55,18 @@ func TestWorkspaceRowIsSelectedInTabBarMode(t *testing.T) {
 	}
 }
 
-// openRowInfo hovers a session row and folds its info card with the ⓘ button:
-// a click on the row itself now opens the session.
+// openRowInfo clicks a session row in the sidebar to open its detail view and
+// unfolds the Session details table on the right.
 func openRowInfo(t *testing.T, tester *ui.Tester, title string) {
 	t.Helper()
-	row, ok := tester.Find(title)
-	if !ok {
-		t.Fatalf("session row %q missing; texts=%q", title, tester.Texts())
+	if err := tester.Click(title); err != nil {
+		t.Fatalf("session row %q missing: %v; texts=%q", title, err, tester.Texts())
 	}
-	tester.Move(row.X+row.W/2, row.Y+row.H/2)
+	tester.Advance(time.Second)
 	tester.Frame()
-	if err := tester.Click("Session info"); err != nil {
-		t.Fatalf("hovering %q shows no Session info button: %v; texts=%q", title, err, tester.Texts())
+	if err := tester.Click("Session details"); err != nil {
+		t.Fatalf("detail view for %q has no Session details strip: %v; texts=%q", title, err, tester.Texts())
 	}
+	tester.Advance(2 * disclosureMotion.Duration)
 	tester.Frame()
-	tester.Advance(2 * disclosureMotion.Duration) // the info card has finished growing in
 }

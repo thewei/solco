@@ -1043,6 +1043,9 @@ func (s *Shell) Navigate(path string) {
 		if s.holdCommitNavigation() {
 			return
 		}
+		if path == routeHistory {
+			s.hist.autoSelect = true
+		}
 		s.router.Push(path)
 	})
 }

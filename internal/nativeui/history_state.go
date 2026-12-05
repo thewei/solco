@@ -141,6 +141,11 @@ type historyState struct {
 	continuing      bool
 	continuation    continuationRuntime
 
+	// autoSelect opens the newest matching session when entering /history;
+	// trashFocusKey tracks the trash entry currently previewed on the right.
+	autoSelect    bool
+	trashFocusKey string
+
 	// viewFrame counts Shell.View calls and detailFrame is the frame the
 	// session detail page last built in; the read-only chat binding is
 	// released once the page stops building (history_detail.go).

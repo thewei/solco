@@ -282,9 +282,21 @@ func (s *Shell) sidebarBackRow(c *ui.Context) {
 			tip = "Back to Chat"
 		}
 	}
-	if tipped(c, navButton(c, iconArrowLeft, "Back", "", false), tip).Clicked() {
-		land()
-	}
+	ui.Row(c).FillWidth().Gap(Spacing().S).AlignItems(ui.Center).Children(func() {
+		ui.Box(c).Grow(1).MinWidth(0).Children(func() {
+			if tipped(c, navButton(c, iconArrowLeft, "Back", "", false), tip).Clicked() {
+				land()
+			}
+		})
+		if isHistoryRoute(s.router.Path()) && !s.hist.showTrash && s.hist.loaded {
+			n := len(s.hist.sessions)
+			caption := fmt.Sprintf("%d session%s", n, pluralS(n))
+			if n >= HistoryListLimit {
+				caption = fmt.Sprintf("Latest %d session%s", n, pluralS(n))
+			}
+			ui.Text(c, caption).FontSize(Typography().Micro).TextColor(c.Theme().TextMuted).SingleLine().Shrink(0)
+		}
+	})
 }
 
 // Top insets of the inner pages' sidebar body: Settings (no tab strip) and
@@ -776,6 +788,7 @@ func (s *Shell) setSidebarWorkspace(key string) {
 		s.applyHistoryFilters()
 	}
 	if strings.HasPrefix(s.router.Path(), routeHistory+"/") {
+		s.hist.autoSelect = true
 		s.showHistoryIndex()
 	}
 }
@@ -1074,6 +1087,16 @@ func (s *Shell) agentItemsWith(c *ui.Context, cards []agent.AgentCardModel, hist
 // Status headers, with foldable sections. Under Workspace mode, hover on the
 // group header shows "+" to start a new Pane in that project (2026-11-02).
 func (s *Shell) agentGroupItems(c *ui.Context, groups []agentGroup, dupProjects map[string]bool) {
+	s.agentGroupItemsWith(c, groups, &s.nav.agents, false, func(entry sidebarAgentEntry, hideProject bool, groupRoot string) {
+		if entry.Card != nil {
+			s.agentCardItem(c, *entry.Card, dupProjects, hideProject, groupRoot)
+		} else if entry.History != nil {
+			s.historyAgentItem(c, *entry.History, hideProject)
+		}
+	})
+}
+
+func (s *Shell) agentGroupItemsWith(c *ui.Context, groups []agentGroup, nav *listNav, hideAdd bool, renderEntry func(entry sidebarAgentEntry, hideProject bool, groupRoot string)) {
 	s.ensureLaunchKinds() // the group "+" starts the kind last used, as ⌘T does
 	isWorkspaceMode := s.agentsSortMode() == agentSortWorkspace
 	hideProject := isWorkspaceMode || s.sidebarWorkspace != ""
@@ -1095,18 +1118,21 @@ func (s *Shell) agentGroupItems(c *ui.Context, groups []agentGroup, dupProjects 
 		if group.Name != "" {
 			t := c.Theme()
 			project := group.Project
+			if hideAdd {
+				project = nil
+			}
 			groupCards := group.liveCards()
 			ui.Box(c.Key("agent-group-gap:" + group.Key)).Height(5).Shrink(0)
 			head := ui.ButtonBase(c.Key("agent-group:"+group.Key)).FillWidth().Height(24).Radius(treeRowRadius).
 				Padding(0, agentCardPadX, 0, 2).Gap(4).AlignItems(ui.Center).FocusRing(false).Label("Toggle " + group.Name)
 			switch {
-			case s.nav.agents.showsCursor(head):
+			case nav.showsCursor(head):
 				head.Background(designTokens(t.Dark).SidebarSelect)
 			case head.Hovered():
 				head.Background(t.SurfaceHover)
 			}
 			head.Transition(rowFade)
-			if s.nav.agents.row(c, head, navRow{Key: "agent-group:" + group.Key, Section: true, Folder: true, Expanded: !groupFolded}) {
+			if nav.row(c, head, navRow{Key: "agent-group:" + group.Key, Section: true, Folder: true, Expanded: !groupFolded}) {
 				s.toggleAgentFold(foldKey)
 			}
 			head.Children(func() {
@@ -1192,11 +1218,7 @@ func (s *Shell) agentGroupItems(c *ui.Context, groups []agentGroup, dupProjects 
 			continue
 		}
 		for _, entry := range group.Entries {
-			if entry.Card != nil {
-				s.agentCardItem(c, *entry.Card, dupProjects, hideProject, groupRoot)
-			} else if entry.History != nil {
-				s.historyAgentItem(c, *entry.History, hideProject)
-			}
+			renderEntry(entry, hideProject, groupRoot)
 		}
 	}
 }
@@ -1526,6 +1548,9 @@ func compareCardsByTime(a, b agent.AgentCardModel, ascending bool) int {
 func (s *Shell) entryUpdatedAt(e sidebarAgentEntry) time.Time {
 	if at := e.updatedAt(); !at.IsZero() {
 		return at
+	}
+	if e.History != nil && e.History.Meta.UpdatedAt > 0 {
+		return time.UnixMilli(e.History.Meta.UpdatedAt)
 	}
 	if e.Card != nil {
 		return s.workbench.firstSeen[e.Card.Key]

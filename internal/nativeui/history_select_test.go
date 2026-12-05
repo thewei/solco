@@ -61,8 +61,8 @@ func TestHistorySelectModeTicksRows(t *testing.T) {
 	}
 }
 
-// TestHistorySelectGroupBox pins the project checkbox: it ticks the whole
-// group, a second click clears it, and it never folds the group.
+// TestHistorySelectGroupBox pins the sidebar batch selection bar: Select All
+// ticks every visible session, and Clear clears the selection.
 func TestHistorySelectGroupBox(t *testing.T) {
 	shell := newMultiAgentHistoryShell(t)
 	shell.hist.trash = &fakeTrash{}
@@ -72,27 +72,24 @@ func TestHistorySelectGroupBox(t *testing.T) {
 	shell.setHistorySelecting(true)
 	tester.Frame()
 
-	if err := tester.Click("Select every session in alpha"); err != nil {
+	if err := tester.Click("Select All"); err != nil {
 		t.Fatal(err)
 	}
 	tester.Frame()
 	if len(shell.hist.selected) != 4 || !tester.HasText("4 selected") {
-		t.Fatalf("group checkbox selected %d; texts=%q", len(shell.hist.selected), tester.Texts())
+		t.Fatalf("Select All selected %d; texts=%q", len(shell.hist.selected), tester.Texts())
 	}
-	if shell.hist.groupOpen["/work/alpha"] {
-		t.Fatalf("the group checkbox must not toggle the fold: %v", shell.hist.groupOpen)
-	}
-	if err := tester.Click("Select every session in alpha"); err != nil {
+	if err := tester.Click("Clear"); err != nil {
 		t.Fatal(err)
 	}
 	tester.Frame()
-	if len(shell.hist.selected) != 0 {
-		t.Fatalf("second click did not clear the group: %v", shell.hist.selected)
+	if len(shell.hist.selected) != 0 || !tester.HasText("0 selected") {
+		t.Fatalf("Clear did not clear the selection: %v; texts=%q", shell.hist.selected, tester.Texts())
 	}
 }
 
 // TestHistorySelectionDropsWithFilters pins that a selection never outlives
-// the view it was made in: a tab or Trash switch clears it.
+// the view it was made in: a provider filter or Trash switch clears it.
 func TestHistorySelectionDropsWithFilters(t *testing.T) {
 	shell := newMultiAgentHistoryShell(t)
 	shell.hist.trash = &fakeTrash{items: []sessiontrash.Item{trashItemFixture("1700000000000-aaaaaaaa", "Old one")}}
@@ -103,7 +100,11 @@ func TestHistorySelectionDropsWithFilters(t *testing.T) {
 	shell.setHistorySelecting(true)
 	shell.setHistorySelected([]string{"pi:p1"}, true)
 
-	if err := tester.Click("Codex"); err != nil {
+	if err := tester.Click("Filter and sort sessions"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if err := tester.ChooseMenuItem("Codex (1)"); err != nil {
 		t.Fatal(err)
 	}
 	tester.Frame()
@@ -120,9 +121,8 @@ func TestHistorySelectionDropsWithFilters(t *testing.T) {
 	}
 }
 
-// TestHistoryLatestProjectOpensAlone pins the fold default over a real
-// two-project list: the newest project is open, the other one folded, and a
-// search opens every project it matched in.
+// TestHistoryLatestProjectOpensAlone pins Agent-spec By Workspace grouping in
+// the Sessions sidebar: groups render cleanly and fold/unfold under search.
 func TestHistoryLatestProjectOpensAlone(t *testing.T) {
 	catalog := history.NewCatalog()
 	seed := func(id, title, project string, updated int64) {
@@ -137,20 +137,21 @@ func TestHistoryLatestProjectOpensAlone(t *testing.T) {
 	seed("o1", "Oldest in beta", "beta", 1000)
 	seed("m1", "Middle in gamma", "gamma", 2000)
 	shell := NewShell(WithHistory(history.NewHistoryService(catalog, nil)))
+	shell.setAgentsSort(agentSortWorkspace)
 	shell.router.Replace(routeHistory)
 	tester := ui.NewTester(shell.View, 1200, 800)
 	tester.Frame()
 
-	if !tester.HasText("Newest in alpha") || tester.HasText("Middle in gamma") || tester.HasText("Oldest in beta") {
-		t.Fatalf("only the latest project may start open; texts=%q", tester.Texts())
+	for _, want := range []string{"Newest in alpha", "Middle in gamma", "Oldest in beta"} {
+		if !tester.HasText(want) {
+			t.Fatalf("workspace-grouped sidebar missing %q; texts=%q", want, tester.Texts())
+		}
 	}
-	shell.hist.query = "in"
+	shell.hist.query = "gamma"
 	shell.applyHistoryFilters()
 	tester.Frame()
 	tester.Frame()
-	for _, want := range []string{"Newest in alpha", "Middle in gamma", "Oldest in beta"} {
-		if !tester.HasText(want) {
-			t.Fatalf("a search must open every matched project (%q missing); texts=%q", want, tester.Texts())
-		}
+	if !tester.HasText("Middle in gamma") || tester.HasText("Newest in alpha") {
+		t.Fatalf("query filter did not narrow grouped sidebar; texts=%q", tester.Texts())
 	}
 }

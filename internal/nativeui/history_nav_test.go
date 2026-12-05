@@ -47,51 +47,51 @@ func TestSessionsListTakesTheKeyboardOnEntry(t *testing.T) {
 	}
 }
 
-// ↓/↑ walk the rows and the project headers between them, stopping at the
-// ends; a folded project is one row, and → opens it.
+// ↓/↑ walk the rows and the group headers between them, stopping at the
+// ends; ← folds an open group or climbs to its header, and → opens a folded one.
 func TestSessionsArrowsWalkRowsAndHeaders(t *testing.T) {
-	_, tester := navSessions(t)
-	for _, want := range []string{"Project alpha", "Project alpha"} { // the header is a row: ↑ climbs onto it, and it is not a ring
+	f, tester := navSessions(t)
+	f.shell.setAgentsSort(agentSortWorkspace)
+	settleFrames(tester, 2)
+	for _, want := range []string{"Toggle alpha", "Toggle alpha"} { // the header is a row: ↑ climbs onto it, and it is not a ring
 		pressKey(tester, 0, ui.KeyUp)
 		wantCursor(t, tester, want)
 	}
-	if rowFace(t, tester, "Project alpha") == rowFace(t, tester, "Project beta") {
-		t.Fatal("a project header under the cursor must wear the selection face")
+	if rowFace(t, tester, "Toggle alpha") == rowFace(t, tester, "Toggle beta") {
+		t.Fatal("a group header under the cursor must wear the selection face")
 	}
-	for _, want := range []string{"Fix the flaky terminal test", "Review the release notes", "Tighten sidebar spacing", "Project beta", "Project beta"} {
+	for _, want := range []string{"Fix the flaky terminal test", "Review the release notes", "Tighten sidebar spacing", "Toggle beta", "Rename the settings groups"} {
 		pressKey(tester, 0, ui.KeyDown)
 		wantCursor(t, tester, want)
 	}
-	pressKey(tester, 0, ui.KeyRight)
-	if !onScreen(tester, "Rename the settings groups") {
-		t.Fatalf("→ on a folded project must open it; texts=%q", tester.Texts())
-	}
-	pressKey(tester, 0, ui.KeyDown)
-	wantCursor(t, tester, "Rename the settings groups")
 	pressKey(tester, 0, ui.KeyLeft)
-	wantCursor(t, tester, "Project beta") // ← on a row climbs to its project
+	wantCursor(t, tester, "Toggle beta") // ← on a row climbs to its header
 	pressKey(tester, 0, ui.KeyLeft)
 	if onScreen(tester, "Rename the settings groups") {
-		t.Fatalf("← on an open project must fold it; texts=%q", tester.Texts())
+		t.Fatalf("← on an open group must fold it; texts=%q", tester.Texts())
+	}
+	pressKey(tester, 0, ui.KeyRight)
+	if !onScreen(tester, "Rename the settings groups") {
+		t.Fatalf("→ on a folded group must open it; texts=%q", tester.Texts())
 	}
 	pressKey(tester, 0, ui.KeyHome)
-	wantCursor(t, tester, "Project alpha")
+	wantCursor(t, tester, "Toggle alpha")
 	pressKey(tester, 0, ui.KeyEnd)
-	wantCursor(t, tester, "Project beta")
+	wantCursor(t, tester, "Rename the settings groups")
 }
 
 // A session row is a leaf of the list: Enter opens the session (as a click
-// does), → and ← leave it alone, and ← climbs to the project.
+// does), → leaves it alone, and ← climbs to its section header.
 func TestSessionsEnterOpensTheSessionAndArrowsLeaveItAlone(t *testing.T) {
 	f, tester := navSessions(t)
 	wakeOnFirstRow(tester)
 	pressKey(tester, 0, ui.KeyRight)
-	if f.shell.hist.preview.key != "" || f.shell.router.Path() != routeHistory {
-		t.Fatalf("→ on a session row must do nothing; preview %q path %q", f.shell.hist.preview.key, f.shell.router.Path())
+	if f.shell.router.Path() != routeHistory {
+		t.Fatalf("→ on a session row must do nothing; path %q", f.shell.router.Path())
 	}
 	wantCursor(t, tester, "Fix the flaky terminal test")
 	pressKey(tester, 0, ui.KeyLeft)
-	wantCursor(t, tester, "Project alpha")
+	wantCursor(t, tester, "Toggle Earlier")
 	pressKey(tester, 0, ui.KeyDown)
 	wantCursor(t, tester, "Fix the flaky terminal test")
 	pressKey(tester, 0, ui.KeyEnter)
@@ -107,8 +107,8 @@ func TestSessionsKeysTickRowsWhileSelecting(t *testing.T) {
 	settleFrames(tester, 2)
 	wakeOnFirstRow(tester)
 	pressKey(tester, 0, ui.KeyEnter)
-	if !f.shell.hist.selected[trashKeyFlaky] || f.shell.hist.preview.key != "" {
-		t.Fatalf("Enter must tick the row, not open it: selected=%v preview=%q", f.shell.hist.selected, f.shell.hist.preview.key)
+	if !f.shell.hist.selected[trashKeyFlaky] || f.shell.router.Path() != routeHistory {
+		t.Fatalf("Enter must tick the row, not open it: selected=%v path=%q", f.shell.hist.selected, f.shell.router.Path())
 	}
 	pressKey(tester, 0, ui.KeyDown)
 	pressKey(tester, 0, ui.KeySpace)
@@ -116,11 +116,11 @@ func TestSessionsKeysTickRowsWhileSelecting(t *testing.T) {
 		t.Fatalf("Space must tick the row: selected=%v", f.shell.hist.selected)
 	}
 	pressKey(tester, 0, ui.KeyRight)
-	if f.shell.hist.preview.key != "" || len(f.shell.hist.selected) != 2 {
-		t.Fatalf("→ on a leaf must do nothing: selected=%v preview=%q", f.shell.hist.selected, f.shell.hist.preview.key)
+	if f.shell.router.Path() != routeHistory || len(f.shell.hist.selected) != 2 {
+		t.Fatalf("→ on a leaf must do nothing: selected=%v path=%q", f.shell.hist.selected, f.shell.router.Path())
 	}
 	pressKey(tester, 0, ui.KeyLeft)
-	wantCursor(t, tester, "Project alpha")
+	wantCursor(t, tester, "Toggle Earlier")
 }
 
 // A confirm raised from a row's menu takes the keyboard for its buttons;
@@ -156,7 +156,7 @@ func TestSessionsKeyboardSurvivesAConfirm(t *testing.T) {
 // Letters typed into the search field above the list are text, not motions.
 func TestSessionsSearchKeepsItsLetters(t *testing.T) {
 	f, tester := navSessions(t)
-	if err := tester.Click("Search sessions"); err != nil {
+	if err := tester.Click("Filter sessions"); err != nil {
 		t.Fatal(err)
 	}
 	tester.Frame()

@@ -38,26 +38,18 @@ func TestHistoryRouteBoundaryDoesNotIncludeSimilarNames(t *testing.T) {
 	}
 }
 
-func TestHistoryViewNestedFirstReturnsIndexThenTerminal(t *testing.T) {
+func TestHistoryViewNestedExitsToWorkspace(t *testing.T) {
 	for _, nested := range []string{"/history/session-direct"} {
 		t.Run(nested, func(t *testing.T) {
 			s := NewShell()
 			s.loading = false
 			s.router.Replace(nested)
 			s.showViewHistory()
-			if got := s.router.Path(); got != routeHistory {
-				t.Fatalf("nested History click went to %q, want History index", got)
-			}
-			_, _, active := s.viewSwitchActive()
-			if !active {
-				t.Fatal("History index is no longer marked active")
-			}
-			s.showViewHistory()
 			if got := s.router.Path(); got != routeWorkspace {
-				t.Fatalf("repeat History index click went to %q, want Workspace", got)
+				t.Fatalf("lit Sessions toggle from detail went to %q, want Workspace", got)
 			}
 			if s.surface.current() != WorkspaceSurfaceTerminal {
-				t.Fatalf("leaving History index should reach Terminal, got %q", s.surface.current())
+				t.Fatalf("leaving History should reach Terminal, got %q", s.surface.current())
 			}
 		})
 	}
@@ -233,9 +225,9 @@ func TestSidebarWayHomeDoesNotRestoreChat(t *testing.T) {
 	}
 }
 
-// A session detail has no Back foot; the Sessions tab is its parent step and
-// goes to the index, not to whatever page was open before.
-func TestHistoryDeepLinkSessionsTabTargetsParentNotPreviousPage(t *testing.T) {
+// In the Master-Detail Sessions layout, clicking the lit Sessions toggle
+// exits to Workspace while the titlebar's Sessions breadcrumb targets /history.
+func TestHistoryDeepLinkSessionsBreadcrumbTargetsIndex(t *testing.T) {
 	s := NewShell()
 	s.loading = false
 	s.router.Replace("/settings/general")
@@ -244,14 +236,13 @@ func TestHistoryDeepLinkSessionsTabTargetsParentNotPreviousPage(t *testing.T) {
 	if err := tester.Click("History view"); err != nil {
 		t.Fatal(err)
 	}
-	if got := s.router.Path(); got != routeHistory {
-		t.Fatalf("History detail's Sessions tab went to %q, want History index", got)
+	if got := s.router.Path(); got != routeWorkspace {
+		t.Fatalf("lit History toggle went to %q, want Workspace", got)
 	}
 }
 
 func TestActiveSettingsAndHistorySidebarSelectionDoesNotGrowHistory(t *testing.T) {
 	for _, tc := range []struct{ route, label string }{
-		{routeHistory, "All sessions"},
 		{"/settings/general", "General"},
 	} {
 		t.Run(tc.route, func(t *testing.T) {

@@ -42,15 +42,23 @@ func (s *Shell) routeHeader() (routeHeaderSpec, bool) {
 			return routeHeaderSpec{title: "Commit", actions: s.surfaceOverflowItems}, true
 		}
 	case path == routeHistory:
+		if s.hist.showTrash {
+			return s.trashRouteHeader(), true
+		}
 		return routeHeaderSpec{title: "Sessions"}, true
-	case path == routeQuota:
-		return s.usageRouteHeader(), true
 	case strings.HasPrefix(path, routeHistory+"/"):
+		if s.hist.showTrash {
+			return s.trashRouteHeader(), true
+		}
 		return s.sessionRouteHeader(strings.TrimPrefix(path, routeHistory+"/")), true
 	case path == routeHosts:
 		return s.hostsRouteHeader(), true
 	case strings.HasPrefix(path, "/settings/"):
-		return routeHeaderSpec{parent: "Settings", title: settingsSectionFor(path).label}, true
+		spec := routeHeaderSpec{parent: "Settings", title: settingsSectionFor(path).label}
+		if path == usageSettingsPath && s.usageQuotaTab() == 0 {
+			spec.tools = s.usageRouteTools
+		}
+		return spec, true
 	case path == routeAutomations:
 		return routeHeaderSpec{title: "Automations"}, true
 	case path == routeAssistants:
@@ -62,8 +70,9 @@ func (s *Shell) routeHeader() (routeHeaderSpec, bool) {
 }
 
 // sessionRouteHeader names the open session in the bar: the Sessions parent
-// leads back to the list, the facts run on after the title, and the
-// session's action menu is the bar's Actions.
+// leads back to the list, the facts run on after the title, the primary
+// Go to Pane / Continue button sits in tools, and the session's action menu
+// is the bar's Actions.
 func (s *Shell) sessionRouteHeader(key string) routeHeaderSpec {
 	spec := routeHeaderSpec{parent: "Sessions", onParent: s.showHistoryIndex, title: "Session"}
 	meta := s.historyDetailMeta(key)
@@ -77,7 +86,47 @@ func (s *Shell) sessionRouteHeader(key string) routeHeaderSpec {
 	}
 	spec.facts = strings.Join(nonEmptyStrings(facts), " · ")
 	snapshot := *meta
+	spec.tools = func(c *ui.Context) {
+		if live, ok := s.liveSessionFor(snapshot); ok {
+			if regularPrimaryButton(c, "Go to Pane").Clicked() {
+				s.goToPane(live.PaneID)
+			}
+			return
+		}
+		if regularPrimaryButton(c, "Continue").Disabled(!s.canContinue()).Clicked() {
+			s.requestContinue(snapshot, nil)
+		}
+	}
 	spec.actions = func(m *ui.Menu) { s.sessionMenu(m, snapshot, false) }
+	return spec
+}
+
+// trashRouteHeader titles the Trash detail pane with direct Put Back and
+// Delete Forever actions in the title bar.
+func (s *Shell) trashRouteHeader() routeHeaderSpec {
+	spec := routeHeaderSpec{
+		parent:   "Sessions",
+		onParent: func() { s.setHistoryTrashView(false) },
+		title:    "Trash",
+	}
+	summary, ok := s.focusedTrashSummary()
+	if !ok {
+		return spec
+	}
+	meta := summary.Meta
+	spec.title = "Trash · " + fallbackText(meta.Title, history.Untitled)
+	spec.facts = strings.Join(nonEmptyStrings([]string{meta.ProjectName, meta.Agent.DisplayName()}), " · ")
+	spec.tools = func(c *ui.Context) {
+		ui.Row(c).Gap(Spacing().S).AlignItems(ui.Center).Shrink(0).Children(func() {
+			if regularButton(c, "Delete Forever…").Clicked() {
+				s.confirmDeleteForever([]string{meta.Key})
+			}
+			if regularPrimaryButton(c, "Put Back").Clicked() {
+				s.restoreFromTrash([]string{meta.Key})
+			}
+		})
+	}
+	spec.actions = func(m *ui.Menu) { s.trashMenu(m, meta) }
 	return spec
 }
 

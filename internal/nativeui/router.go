@@ -30,8 +30,7 @@ const (
 // Prefix matching without the slash would accidentally classify paths such
 // as /history-old as History, despite the Router rendering Not Found.
 func isHistoryRoute(path string) bool {
-	return path == routeHistory || path == routeQuota ||
-		strings.HasPrefix(path, routeHistory+"/")
+	return path == routeHistory || strings.HasPrefix(path, routeHistory+"/")
 }
 
 func (s *Shell) routeView(c *ui.Context) {
@@ -55,8 +54,9 @@ func (s *Shell) routeView(c *ui.Context) {
 			r.Title("Sessions")
 			gorexContentCard(c, gorexColorsOf(c.Theme().Dark), func() { s.historyPage(c) })
 		case r.Match(routeQuota):
-			r.Title("Quota")
-			gorexContentCard(c, gorexColorsOf(c.Theme().Dark), func() { s.usagePage(c) })
+			s.router.Replace(usageSettingsPath)
+			r.Title("Settings · Quota")
+			gorexContentCard(c, gorexColorsOf(c.Theme().Dark), func() { s.settingsQuotaPage(c) })
 		case r.Match(routeAutomations):
 			r.Title("Automations")
 			gorexContentCard(c, gorexColorsOf(c.Theme().Dark), func() { s.automationsPage(c) })
@@ -90,7 +90,7 @@ func (s *Shell) currentRouteTitle() string {
 	case path == routeHistory:
 		return "Sessions"
 	case path == routeQuota:
-		return "Quota"
+		return "Settings"
 	case path == routeOnboarding:
 		return "Welcome"
 	case path == routeAutomations:

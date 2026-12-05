@@ -265,7 +265,7 @@ func (s *Shell) buildCommandCenterActions() []commandcenter.Action {
 		commandcenter.Action{ID: "app.right-panel", Title: "Toggle Right Panel", Section: "App", Shortcut: strings.Join(sidePanelToggleBinding.keycaps(), ""),
 			Keywords: []string{"changes", "files", "git", "diff", "review", "commit", "staged", "browse files", "dock", "inspector", "side panel"}, Kind: commandcenter.TargetRoute, TargetID: "action:toggle-side-panel", Available: true},
 		commandcenter.Action{ID: "app.quota", Title: "Quota", Section: "App",
-			Keywords: []string{"usage", "limits", "tokens", "claude", "codex", "cursor", "copilot"}, Kind: commandcenter.TargetRoute, TargetID: routeQuota, Available: true},
+			Keywords: []string{"usage", "limits", "tokens", "claude", "codex", "cursor", "copilot"}, Kind: commandcenter.TargetRoute, TargetID: usageSettingsPath, Available: true},
 		commandcenter.Action{ID: "app.hosts", Title: "Hosts", Section: "App", Shortcut: acceleratorLabel(accelHosts),
 			Keywords: []string{"ssh", "machines", "servers"}, Kind: commandcenter.TargetRoute, TargetID: "/hosts", Available: true},
 		// One Settings entry: the old Appearance/General pair both pushed

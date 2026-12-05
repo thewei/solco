@@ -11,6 +11,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/thewei/solco/internal/agent"
@@ -202,18 +203,29 @@ func TestRunningSessionIsMarkedAndGoesToItsPane(t *testing.T) {
 		AgentSession: &herdr.AgentSessionIdentity{Agent: "codex", Kind: "id", Value: meta.ID},
 	}}
 	shell.projection = live
+	shell.reconcileWorkbench()
 	found, ok := shell.liveSessionFor(meta)
 	if !ok || found.PaneID != "p2" {
 		t.Fatalf("liveSessionFor = %+v,%v, want pane p2", found, ok)
 	}
 	tester := ui.NewTester(shell.View, 1200, 800)
-	settleFrames(tester, 2)
-	if !tester.HasText("Running") {
-		t.Fatalf("the running session's row lacks its pill; texts=%q", tester.Texts())
-	}
-
 	shell.router.Replace(routeHistory)
-	shell.goToPane(found.PaneID)
+	settleFrames(tester, 2)
+	if !tester.HasText("Working") {
+		t.Fatalf("the running session lacks its live Working group; texts=%q", tester.Texts())
+	}
+	clickLabel := meta.Title
+	if card, ok := shell.agentCardForPane(found.PaneID); ok && card.Title != "" {
+		clickLabel = card.Title
+	}
+	if err := tester.Click(clickLabel); err != nil {
+		t.Fatal(err)
+	}
+	tester.Advance(time.Second)
+	tester.Frame()
+	if err := tester.Click("Go to Pane"); err != nil {
+		t.Fatalf("live session detail lacks Go to Pane titlebar action: %v; texts=%q", err, tester.Texts())
+	}
 	if shell.selectedPaneID != "p2" || shell.router.Path() != routeWorkspace {
 		t.Fatalf("go to pane left pane=%q route=%q", shell.selectedPaneID, shell.router.Path())
 	}

@@ -65,7 +65,8 @@ func TestQuotaHeadlinePrefersCountedAllowance(t *testing.T) {
 
 func TestMigrateRouteRenamesUsageToQuota(t *testing.T) {
 	for in, want := range map[string]string{
-		"/usage":          routeQuota,
+		"/usage":          usageSettingsPath,
+		routeQuota:        usageSettingsPath,
 		"/settings/usage": usageSettingsPath,
 		"/files":          "/files",
 		"":                "",
@@ -121,10 +122,10 @@ func TestUsageReadingToggleLivesInTheTitleBar(t *testing.T) {
 	codex := &fakeUsageFetcher{id: usage.Codex, snap: codexSnapshot()}
 	s, _ := usageTestShell(t, codex)
 	s.setUsageEnabled(usage.Codex, true)
-	s.router.Replace(routeQuota)
+	s.router.Replace(usageSettingsPath)
 	spec, ok := s.routeHeader()
 	if !ok || spec.tools == nil {
-		t.Fatalf("/quota header = %+v, want a tools slot for Used | Left", spec)
+		t.Fatalf("/settings/quota header = %+v, want a tools slot for Used | Left", spec)
 	}
 	page := ui.NewTester(s.usagePage, 1000, 800)
 	settleFrames(page, 3)
@@ -141,6 +142,10 @@ func TestUsageReadingToggleLivesInTheTitleBar(t *testing.T) {
 	}
 	if !s.usageShowLeft() {
 		t.Fatal("clicking Left in the title bar did not switch the reading")
+	}
+	s.setUsageQuotaTab(1)
+	if spec2, _ := s.routeHeader(); spec2.tools != nil {
+		t.Fatal("Sources tab must hide Overview's Used | Left titlebar tools")
 	}
 }
 

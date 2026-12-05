@@ -243,7 +243,7 @@ func TestTrashViewListsReadBackRowsAndPutsThemBack(t *testing.T) {
 	if !f.shell.hist.showTrash {
 		t.Fatal("the toggle did not open the Trash")
 	}
-	for _, want := range []string{"Review the release notes", "Fix the flaky terminal test", "2 in Trash", "All", "Claude Code", "Codex"} {
+	for _, want := range []string{"Review the release notes", "Fix the flaky terminal test", "2 in Trash"} {
 		if !tester.HasText(want) {
 			t.Fatalf("Trash view missing %q; texts=%q", want, tester.Texts())
 		}
@@ -252,7 +252,7 @@ func TestTrashViewListsReadBackRowsAndPutsThemBack(t *testing.T) {
 		t.Fatalf("a live session leaked into the Trash view; texts=%q", tester.Texts())
 	}
 
-	if tester.HasText("0 selected") || tester.HasText("Put Back") {
+	if tester.HasText("0 selected") || tester.HasText("Select All") {
 		t.Fatalf("the batch bar must wait for a tick in the Trash; texts=%q", tester.Texts())
 	}
 	if err := tester.Click("Review the release notes"); err != nil {
@@ -314,14 +314,18 @@ func TestTrashViewFiltersByAgentAndSearch(t *testing.T) {
 	if got := f.shell.historyTabCount(history.AgentCodex); got != 1 {
 		t.Fatalf("Codex Trash count = %d, want 1", got)
 	}
-	if err := tester.Click("Codex"); err != nil {
+	if err := tester.Click("Filter and sort sessions"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
+	if err := tester.ChooseMenuItem("Codex (1)"); err != nil {
 		t.Fatal(err)
 	}
 	tester.Frame()
 	if !tester.HasText("Fix the flaky terminal test") || tester.HasText("Review the release notes") {
-		t.Fatalf("the Codex tab is not scoped; texts=%q", tester.Texts())
+		t.Fatalf("the Codex filter is not scoped; texts=%q", tester.Texts())
 	}
-	if err := tester.Click("All"); err != nil {
+	if err := tester.Click("Codex ×"); err != nil {
 		t.Fatal(err)
 	}
 	tester.Frame()
@@ -566,21 +570,27 @@ func TestDetailPageMoveToTrashLeavesThePage(t *testing.T) {
 	if pathExists(f.paths[trashKeySpacing]) || f.inTrash() != 1 {
 		t.Fatal("the open session was not moved")
 	}
-	if got := f.shell.router.Path(); got != routeHistory {
+	if got := f.shell.router.Path(); got == routeHistory+"/"+trashKeySpacing {
 		t.Fatalf("still on %q after the session left", got)
 	}
 }
 
 // TestPreviewMoveToTrashFoldsTheRow pins the row pull-down's Move to Trash
-// on an open info card.
+// TestHistoryTrashOpensAndShowsDetail pins moving a session to Trash from its
+// detail or row menu closes/clears the stale detail and moves the file.
 func TestPreviewMoveToTrashFoldsTheRow(t *testing.T) {
 	f := newTrashFixture(t)
 	tester := f.page()
 	openRowInfo(t, tester, "Tighten sidebar spacing")
-	tester.Frame()
-	if f.shell.hist.preview.key != trashKeySpacing {
-		t.Fatalf("preview = %q", f.shell.hist.preview.key)
+	if f.shell.router.Path() != "/history/"+trashKeySpacing {
+		t.Fatalf("path = %q", f.shell.router.Path())
 	}
+	rowTitle, ok := tester.Find("Tighten sidebar spacing")
+	if !ok {
+		t.Fatalf("row missing; texts=%q", tester.Texts())
+	}
+	tester.Move(rowTitle.X+rowTitle.W/2, rowTitle.Y+rowTitle.H/2)
+	tester.Frame()
 	if err := tester.Click("More actions for Tighten sidebar spacing"); err != nil {
 		t.Fatal(err)
 	}
@@ -588,22 +598,21 @@ func TestPreviewMoveToTrashFoldsTheRow(t *testing.T) {
 	if err := tester.ChooseMenuItem("Move to Trash"); err != nil {
 		t.Fatal(err)
 	}
-	tester.Frame()
-	if f.shell.hist.preview.key != "" || pathExists(f.paths[trashKeySpacing]) || f.inTrash() != 1 {
-		t.Fatalf("preview=%q, file kept=%v, trash=%d", f.shell.hist.preview.key, pathExists(f.paths[trashKeySpacing]), f.inTrash())
+	settleFrames(tester, 4)
+	if f.shell.router.Path() == "/history/"+trashKeySpacing || pathExists(f.paths[trashKeySpacing]) || f.inTrash() != 1 {
+		t.Fatalf("path=%q, file kept=%v, trash=%d", f.shell.router.Path(), pathExists(f.paths[trashKeySpacing]), f.inTrash())
 	}
 }
 
 // TestTrashingThePreviewedRowFromItsMenuClosesThePreview pins that whichever
-// path moves a session, a preview showing it does not stay up over a file
+// path moves a session, a detail view showing it does not stay up over a file
 // that is gone.
 func TestTrashingThePreviewedRowFromItsMenuClosesThePreview(t *testing.T) {
 	f := newTrashFixture(t)
 	tester := f.page()
 	openRowInfo(t, tester, "Tighten sidebar spacing")
-	tester.Frame()
-	if f.shell.hist.preview.key != trashKeySpacing {
-		t.Fatalf("preview = %q", f.shell.hist.preview.key)
+	if f.shell.router.Path() != "/history/"+trashKeySpacing {
+		t.Fatalf("path = %q", f.shell.router.Path())
 	}
 	if err := tester.RightClick("Tighten sidebar spacing"); err != nil {
 		t.Fatal(err)
@@ -611,9 +620,9 @@ func TestTrashingThePreviewedRowFromItsMenuClosesThePreview(t *testing.T) {
 	if err := tester.ChooseMenuItem("Move to Trash"); err != nil {
 		t.Fatal(err)
 	}
-	tester.Frame()
-	if f.shell.hist.preview.key != "" || f.inTrash() != 1 {
-		t.Fatalf("preview=%q trash=%d", f.shell.hist.preview.key, f.inTrash())
+	settleFrames(tester, 4)
+	if f.shell.router.Path() == "/history/"+trashKeySpacing || f.inTrash() != 1 {
+		t.Fatalf("path=%q trash=%d", f.shell.router.Path(), f.inTrash())
 	}
 }
 
@@ -636,11 +645,11 @@ func TestSessionsOfferNoDeleteWithoutATrash(t *testing.T) {
 	}
 	tester.CloseMenu()
 	openRowInfo(t, tester, "Tighten sidebar spacing")
-	if shell.hist.preview.key == "" {
-		t.Fatal("the row did not open its preview")
+	if shell.router.Path() != "/history/pi:p1" {
+		t.Fatalf("the row did not open its detail: %q", shell.router.Path())
 	}
 	if tester.HasText("Move to Trash") {
-		t.Fatalf("the preview offers a delete without a Trash; texts=%q", tester.Texts())
+		t.Fatalf("the detail offers a delete without a Trash; texts=%q", tester.Texts())
 	}
 }
 
@@ -733,12 +742,12 @@ func TestRowMenuDeliversAwayFromTheRow(t *testing.T) {
 	}
 	tester.Frame()
 	tester.Move(1150, 780)
-	if err := tester.ChooseMenuItem("Open"); err != nil {
+	if err := tester.ChooseMenuItem("Move to Trash"); err != nil {
 		t.Fatal(err)
 	}
 	tester.Frame()
-	if got := f.shell.router.Path(); got != "/history/"+trashKeySpacing {
-		t.Fatalf("route after the away-choice = %q, want the session's page", got)
+	if f.inTrash() != 1 || pathExists(f.paths[trashKeySpacing]) {
+		t.Fatalf("away-choice Move to Trash did not fire: inTrash=%d kept=%v", f.inTrash(), pathExists(f.paths[trashKeySpacing]))
 	}
 }
 

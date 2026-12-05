@@ -33,9 +33,9 @@ func TestHistoryRowClickOpensTheSession(t *testing.T) {
 	}
 }
 
-// TestHistoryRowInfoUnfoldsDetailInPlace pins the ⓘ button: it unfolds the
-// detail table under the row (no message excerpt), stays on the list, and
-// folds again on a second press.
+// TestHistoryRowInfoUnfoldsDetailInPlace pins the master-detail flow: clicking
+// a session in the sidebar opens its detail pane on the right where Session
+// details unfolds the metadata table and folds again on a second click.
 func TestHistoryRowInfoUnfoldsDetailInPlace(t *testing.T) {
 	shell, _, _ := newHistoryTestShell(t)
 	shell.router.Replace(routeHistory)
@@ -43,55 +43,57 @@ func TestHistoryRowInfoUnfoldsDetailInPlace(t *testing.T) {
 	tester.Frame()
 
 	if tester.HasText("Session ID") {
-		t.Fatalf("the table must not show before the row is opened; texts=%q", tester.Texts())
+		t.Fatalf("the table must not show before a session is opened; texts=%q", tester.Texts())
 	}
 	openRowInfo(t, tester, "Build history")
-	if shell.router.Path() != routeHistory {
-		t.Fatalf("the info button navigated away: %q", shell.router.Path())
+	if got := shell.router.Path(); got != "/history/"+previewTestKey {
+		t.Fatalf("row click went to %q, want %q", got, "/history/"+previewTestKey)
 	}
-	for _, want := range []string{"Time", "Folder", "Session ID", "Continue", "File", "Transcript", "View Session", "Export as Markdown", "Copy Resume Command"} {
+	for _, want := range []string{"Time", "Folder", "Session ID", "Continue", "File", "Transcript", "Export as Markdown", "Copy Resume Command"} {
 		if !tester.HasText(want) {
 			t.Fatalf("detail table missing %q; texts=%q", want, tester.Texts())
 		}
 	}
-	if tester.HasText("Implemented.") {
-		t.Fatalf("the message excerpt is gone; texts=%q", tester.Texts())
-	}
 
-	if err := tester.Click("Session info"); err != nil {
+	if err := tester.Click("Session details"); err != nil {
 		t.Fatal(err)
 	}
+	tester.Advance(2 * disclosureMotion.Duration)
 	tester.Frame()
-	if tester.HasText("Session ID") || shell.hist.preview.key != "" {
-		t.Fatalf("second press did not fold the detail; texts=%q", tester.Texts())
+	if tester.HasText("Session ID") {
+		t.Fatalf("second press did not fold Session details; texts=%q", tester.Texts())
 	}
 }
 
-// TestHistoryDetailOpensTranscriptOnlyOnRequest pins that View Session is the
-// way into the conversation.
+// TestHistoryDetailOpensTranscriptOnlyOnRequest pins that clicking a session
+// opens its detail route directly while keeping Session details collapsed.
 func TestHistoryDetailOpensTranscriptOnlyOnRequest(t *testing.T) {
 	shell, _, _ := newHistoryTestShell(t)
 	shell.router.Replace(routeHistory)
 	tester := ui.NewTester(shell.View, 1200, 800)
 	tester.Frame()
-	openRowInfo(t, tester, "Build history")
-	if err := tester.Click("View Session"); err != nil {
+	if err := tester.Click("Build history"); err != nil {
 		t.Fatal(err)
 	}
+	settleFrames(tester, 12)
 	if got := shell.router.Path(); got != "/history/"+previewTestKey {
-		t.Fatalf("View Session went to %q", got)
+		t.Fatalf("row click went to %q", got)
+	}
+	if tester.HasText("Session ID") || !tester.HasText("Session details") {
+		t.Fatalf("Session details should start folded; texts=%q", tester.Texts())
 	}
 }
 
 // TestHistoryDetailShowsUsageAndRouting pins the usage and routing rows once
-// the lazy read has landed.
+// the lazy read has landed inside the right-pane Session details card.
 func TestHistoryDetailShowsUsageAndRouting(t *testing.T) {
 	shell, _, _ := newHistoryTestShell(t)
 	shell.router.Replace(routeHistory)
 	tester := ui.NewTester(shell.View, 1200, 800)
 	tester.Frame()
 	openRowInfo(t, tester, "Build history")
-	shell.hist.preview.usage = &history.SessionUsage{
+	shell.hist.detailInfo.key = previewTestKey
+	shell.hist.detailInfo.usage = &history.SessionUsage{
 		Input: 1810, Output: 473, CacheRead: 6500,
 		Routes: []history.UsageRoute{{Provider: "zhipu", Model: "glm-5.3-flash", Level: "high", Calls: 2, Tokens: 2283}},
 	}

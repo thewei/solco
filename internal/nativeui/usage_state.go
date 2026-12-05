@@ -86,8 +86,10 @@ type usageState struct {
 	activityBusy bool
 	activityAt   time.Time
 
-	// pageOpen is true while /quota is on screen: entering it reads once.
+	// pageOpen is true while Settings → Quota Overview is on screen: entering it reads once.
 	pageOpen bool
+	// quotaTab selects Overview (0) or Sources (1) inside /settings/quota.
+	quotaTab int
 
 	// drafts are the token fields; firstRun the pending switches of the
 	// first-run view.

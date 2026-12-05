@@ -200,11 +200,28 @@ func (s *Shell) usageSource(id usage.ID) string {
 	return ""
 }
 
-// usageRouteHeader is the title bar of /quota: Sessions › Quota, with the
-// Used | Left reading beside the page's Actions (2026-11-01: it left the
-// summary row for the bar's tool cluster, where Git's own toggles live).
-func (s *Shell) usageRouteHeader() routeHeaderSpec {
-	return routeHeaderSpec{parent: "Sessions", onParent: s.showHistoryIndex, title: "Quota", actions: s.usageMenu, tools: s.usageRouteTools}
+func (s *Shell) usageQuotaTab() int {
+	if s.usage == nil || s.usage.quotaTab != 1 {
+		return 0
+	}
+	return 1
+}
+
+func (s *Shell) setUsageQuotaTab(tab int) {
+	if s.usage == nil {
+		return
+	}
+	if tab != 1 {
+		tab = 0
+	}
+	s.usage.quotaTab = tab
+}
+
+func (s *Shell) openQuotaSources() {
+	s.setUsageQuotaTab(1)
+	if s.router.Path() != usageSettingsPath {
+		s.router.Push(usageSettingsPath)
+	}
 }
 
 func (s *Shell) usageRouteTools(c *ui.Context) {
@@ -217,7 +234,7 @@ func (s *Shell) usageRouteTools(c *ui.Context) {
 }
 
 // usageReadingToggle is the Used | Left switch, drawn by the title bar on
-// /quota and by the flyout's Quota tab: one control for both surfaces.
+// Settings → Quota (Overview) and by the flyout's Quota tab: one control for both surfaces.
 func (s *Shell) usageReadingToggle(c *ui.Context) {
 	if !s.settings.Usage.Configured || len(s.usageEnabled()) == 0 {
 		return
@@ -231,14 +248,40 @@ func (s *Shell) usageReadingToggle(c *ui.Context) {
 	}
 }
 
-// usageMenu is the page's Actions pull-down.
-func (s *Shell) usageMenu(m *ui.Menu) {
-	if m.Item("Quota Settings…").Chosen() {
-		s.router.Push(usageSettingsPath)
+// settingsQuotaPage hosts both Overview and Sources under /settings/quota
+// with a top-of-page segmented switch.
+func (s *Shell) settingsQuotaPage(c *ui.Context) {
+	tab := s.usageQuotaTab()
+	colWidth := usagePageMaxWidth
+	if tab == 1 {
+		colWidth = formColumnWidth
 	}
+	if tab == 0 && !s.usage.pageOpen {
+		s.usage.pageOpen = true
+		s.refreshUsage(false)
+	}
+	ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+		ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
+			contentColumn(c, colWidth, func() {
+				ui.Column(c).FillWidth().Padding(pageTopInset(), Spacing().XL, Spacing().XL).Gap(Spacing().L).Children(func() {
+					ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+						if segmentedControl(c, &tab, "Overview", "Sources").Label("Quota view").Changed() {
+							s.setUsageQuotaTab(tab)
+						}
+					})
+					if s.usageQuotaTab() == 1 {
+						s.settingsUsage(c)
+						return
+					}
+					s.usageOverviewContent(c)
+				})
+			})
+		})
+	})
 }
 
-// usagePage is /usage.
+// usagePage renders the standalone Quota overview body (used directly by tests
+// and the Overview tab of /settings/quota).
 func (s *Shell) usagePage(c *ui.Context) {
 	st := s.usage
 	if !st.pageOpen {
@@ -249,29 +292,33 @@ func (s *Shell) usagePage(c *ui.Context) {
 		ui.Scroll(c).Grow(1).MinHeight(0).Children(func() {
 			contentColumn(c, usagePageMaxWidth, func() {
 				ui.Column(c).FillWidth().Padding(pageTopInset(), Spacing().XL, Spacing().XL).Gap(Spacing().L).Children(func() {
-					switch ids := s.usageEnabled(); {
-					case !s.settings.Usage.Configured:
-						s.usageFirstRun(c)
-					case len(ids) == 0:
-						ui.Column(c).FillWidth().Padding(Spacing().XL*2, 0).Children(func() {
-							emptyState(c, "No agents turned on", "Choose which agents Quota may read.")
-							ui.Row(c).FillWidth().Padding(Spacing().L, 0, 0).Justify(ui.Center).Children(func() {
-								if regularButton(c, "Quota Settings…").Clicked() {
-									s.router.Push(usageSettingsPath)
-								}
-							})
-						})
-					default:
-						s.usageSummary(c, ids)
-						s.usageAttentionCard(c, ids)
-						for _, id := range ids {
-							s.usageCard(c, id)
-						}
-					}
+					s.usageOverviewContent(c)
 				})
 			})
 		})
 	})
+}
+
+func (s *Shell) usageOverviewContent(c *ui.Context) {
+	switch ids := s.usageEnabled(); {
+	case !s.settings.Usage.Configured:
+		s.usageFirstRun(c)
+	case len(ids) == 0:
+		ui.Column(c).FillWidth().Padding(Spacing().XL*2, 0).Children(func() {
+			emptyState(c, "No agents turned on", "Choose which agents Quota may read.")
+			ui.Row(c).FillWidth().Padding(Spacing().L, 0, 0).Justify(ui.Center).Children(func() {
+				if regularButton(c, "Quota Settings…").Clicked() {
+					s.openQuotaSources()
+				}
+			})
+		})
+	default:
+		s.usageSummary(c, ids)
+		s.usageAttentionCard(c, ids)
+		for _, id := range ids {
+			s.usageCard(c, id)
+		}
+	}
 }
 
 // usageFirstRun asks which agents Quota may read before it contacts any.
@@ -643,7 +690,7 @@ func (s *Shell) usageProblem(c *ui.Context, id usage.ID, res usage.Result, now t
 					label = "Update Token…"
 				}
 				if compactButton(c, label).Clicked() {
-					s.router.Push(usageSettingsPath)
+					s.openQuotaSources()
 				}
 			default:
 				if compactButton(c, "Retry Now").Clicked() {

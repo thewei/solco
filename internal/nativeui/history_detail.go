@@ -22,6 +22,11 @@ import (
 // (releaseIdleHistoryChat), so the Workspace chat and the inspector never
 // see this transcript and reopening always reads the file again.
 func (s *Shell) historyDetailPage(c *ui.Context, key string) {
+	s.ensureHistoryLoaded()
+	if s.hist.showTrash {
+		s.trashDetailPane(c)
+		return
+	}
 	s.hist.detailFrame = s.hist.viewFrame
 	if s.router.Path() == routeHistory+"/"+key && (!s.chatReadOnly || s.chatConversationID != key) {
 		s.bindChatWindow(key, true)

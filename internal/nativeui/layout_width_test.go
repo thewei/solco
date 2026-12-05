@@ -51,11 +51,11 @@ func TestSettingsContentIsACenteredColumn(t *testing.T) {
 func TestSessionsListIsACenteredColumn(t *testing.T) {
 	shell := newMultiAgentHistoryShell(t)
 	shell.router.Replace(routeHistory)
-	const row = "Tighten sidebar spacing"
-	// Both widths leave the route area wider than the 1040 cap.
-	narrow := renderedRect(t, shell, 1500, row)
-	wide := renderedRect(t, shell, 1900, row)
-	assertCentered(t, "Sessions rows", narrow.X, wide.X, 400)
+	const probe = "Open Latest Session"
+	// Both widths leave the right detail area wider than the 1040 cap.
+	narrow := renderedRect(t, shell, 1500, probe)
+	wide := renderedRect(t, shell, 1900, probe)
+	assertCentered(t, "Sessions empty prompt", narrow.X, wide.X, 400)
 }
 
 // The commit bar is a form, not a diff: dragged wide, the right panel keeps it

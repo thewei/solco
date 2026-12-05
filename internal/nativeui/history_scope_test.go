@@ -65,97 +65,91 @@ func hasAny(tester *ui.Tester, titles ...string) bool {
 	return false
 }
 
-// TestSessionsOpenOnTheProjectsOwnAndSwitchToAll pins the scope: the list
-// opens on the sessions of the project the sidebar head names, the scope rows
-// carry the two counts, and "All sessions" widens the list (and back).
+// TestSessionsOpenOnTheProjectsOwnAndSwitchToAll pins the global workspace
+// scope: selecting a workspace narrows Sessions to that folder, and choosing
+// All Workspaces ("") widens back to every session.
 func TestSessionsOpenOnTheProjectsOwnAndSwitchToAll(t *testing.T) {
-	f := scopedTrashFixture(t, "/work/alpha")
+	f := newTrashFixture(t)
 	tester := f.page()
+	f.shell.setSidebarWorkspace("/work/alpha")
 	settleFrames(tester, 3)
-	// One project, scoped to it: no card header (the sidebar names it), the
-	// rows sit under day labels.
-	if !hasAll(tester, scopeTitleRelease, scopeTitleSpacing, scopeTitleFlaky) || hasAny(tester, scopeCardAlpha, scopeCardBeta) {
-		t.Fatalf("the list must open on /work/alpha's sessions only; texts=%q", tester.Texts())
+	if !hasAll(tester, scopeTitleRelease, scopeTitleSpacing, scopeTitleFlaky) || hasAny(tester, scopeTitleSettings) {
+		t.Fatalf("selecting /work/alpha must list /work/alpha's sessions only; texts=%q", tester.Texts())
 	}
 	if f.shell.hist.projectTotal != 3 || f.shell.hist.allTotal != 4 {
-		t.Fatalf("scope rows count %d / %d, want 3 / 4", f.shell.hist.projectTotal, f.shell.hist.allTotal)
-	}
-	for _, want := range []string{"This project", "All sessions"} {
-		if _, ok := tester.Find(want); !ok {
-			t.Fatalf("the sidebar has no %q scope row; texts=%q", want, tester.Texts())
-		}
+		t.Fatalf("scope counts %d / %d, want 3 / 4", f.shell.hist.projectTotal, f.shell.hist.allTotal)
 	}
 
-	if err := tester.Click("All sessions"); err != nil {
-		t.Fatal(err)
-	}
+	f.shell.setSidebarWorkspace("")
 	settleFrames(tester, 3)
-	if !f.shell.hist.scopeAll || !hasAll(tester, scopeCardAlpha, scopeCardBeta) {
-		t.Fatalf("All sessions must list every project; scopeAll=%v texts=%q", f.shell.hist.scopeAll, tester.Texts())
+	if !f.shell.hist.scopeAll || !hasAll(tester, scopeTitleRelease, scopeTitleSettings) {
+		t.Fatalf("All Workspaces must list every session; scopeAll=%v texts=%q", f.shell.hist.scopeAll, tester.Texts())
 	}
 
-	if err := tester.Click("This project"); err != nil {
-		t.Fatal(err)
-	}
+	f.shell.setSidebarWorkspace("/work/alpha")
 	settleFrames(tester, 3)
-	if f.shell.hist.scopeAll || hasAny(tester, scopeCardBeta) || !hasAll(tester, scopeTitleRelease) {
-		t.Fatalf("This project must narrow the list again; texts=%q", tester.Texts())
+	if f.shell.hist.scopeAll || hasAny(tester, scopeTitleSettings) || !hasAll(tester, scopeTitleRelease) {
+		t.Fatalf("selecting /work/alpha must narrow the list again; texts=%q", tester.Texts())
 	}
 }
 
-// TestSessionsScopeCoversSubfoldersOfTheProject pins that a Tab standing in a
-// subfolder still scopes to what lives below it, and that the project's tabs
-// count only its own sessions.
+// TestSessionsScopeCoversSubfoldersOfTheProject pins that a workspace selector
+// standing on a parent folder still scopes to what lives below it, and that
+// provider counts count only that scope.
 func TestSessionsScopeCoversSubfoldersOfTheProject(t *testing.T) {
-	f := scopedTrashFixture(t, "/work")
+	f := newTrashFixture(t)
 	tester := f.page()
+	f.shell.setSidebarWorkspace("/work")
 	settleFrames(tester, 3)
-	if !hasAll(tester, scopeCardAlpha, scopeCardBeta) {
+	if !hasAll(tester, scopeTitleRelease, scopeTitleSettings) {
 		t.Fatalf("/work holds every fixture session below it; texts=%q", tester.Texts())
 	}
-	standOn(f.shell, "/work/alpha")
+	f.shell.setSidebarWorkspace("/work/alpha")
 	settleFrames(tester, 3)
-	if hasAny(tester, scopeCardBeta) || f.shell.historyTabCount(history.AgentClaudeCode) != 2 || f.shell.historyTabCount(history.AgentCodex) != 1 {
-		t.Fatalf("alpha's tabs count claude=%d codex=%d; texts=%q",
+	if hasAny(tester, scopeTitleSettings) || f.shell.historyTabCount(history.AgentClaudeCode) != 2 || f.shell.historyTabCount(history.AgentCodex) != 1 {
+		t.Fatalf("alpha's counts claude=%d codex=%d; texts=%q",
 			f.shell.historyTabCount(history.AgentClaudeCode), f.shell.historyTabCount(history.AgentCodex), tester.Texts())
 	}
 }
 
-// TestSessionsListFollowsTheProject pins the reload: switching the project
-// (another Tab's folder) re-scopes the open list, and the Agent tab starts
-// over because the new project may not have that Agent.
+// TestSessionsListFollowsTheProject pins the reload: switching the workspace
+// filter re-scopes the open list, and clears the Agent provider filter because
+// the new workspace may not have that Agent.
 func TestSessionsListFollowsTheProject(t *testing.T) {
-	f := scopedTrashFixture(t, "/work/alpha")
+	f := newTrashFixture(t)
 	tester := f.page()
+	f.shell.setSidebarWorkspace("/work/alpha")
 	settleFrames(tester, 3)
 	f.shell.hist.provider = string(history.AgentCodex)
 	f.shell.applyHistoryFilters()
 	settleFrames(tester, 3)
 	if !hasAll(tester, scopeTitleFlaky) || hasAny(tester, scopeTitleRelease) {
-		t.Fatalf("setup: the Codex tab lists the one Codex session; texts=%q", tester.Texts())
+		t.Fatalf("setup: the Codex filter lists the one Codex session; texts=%q", tester.Texts())
 	}
 
-	standOn(f.shell, "/work/beta")
+	f.shell.setSidebarWorkspace("/work/beta")
 	settleFrames(tester, 4)
 	if !hasAll(tester, scopeTitleSettings) || hasAny(tester, scopeTitleRelease, scopeTitleFlaky) {
-		t.Fatalf("the list must follow the project to /work/beta; texts=%q", tester.Texts())
+		t.Fatalf("the list must follow the workspace selector to /work/beta; texts=%q", tester.Texts())
 	}
 	if f.shell.hist.provider != "" || f.shell.hist.projectTotal != 1 {
-		t.Fatalf("the Agent tab must start over and the count follow: provider=%q projectTotal=%d", f.shell.hist.provider, f.shell.hist.projectTotal)
+		t.Fatalf("the Agent filter must reset and the count follow: provider=%q projectTotal=%d", f.shell.hist.provider, f.shell.hist.projectTotal)
 	}
 }
 
-// TestSessionsWithoutAProjectListEverything pins the no-project case: with no
-// folder to scope to the list is the whole catalog and only the All row shows.
+// TestSessionsWithoutAProjectListEverything pins the All Workspaces default:
+// with no workspace selected the list is the whole catalog.
 func TestSessionsWithoutAProjectListEverything(t *testing.T) {
 	f := newTrashFixture(t)
 	tester := f.page()
 	settleFrames(tester, 3)
-	if !hasAll(tester, scopeCardAlpha, scopeCardBeta) {
-		t.Fatalf("no project must list every session; texts=%q", tester.Texts())
+	if !hasAll(tester, scopeTitleRelease, scopeTitleSettings) {
+		t.Fatalf("All Workspaces must list every session; texts=%q", tester.Texts())
 	}
-	if _, ok := tester.Find("This project"); ok {
-		t.Fatalf("there is no project to scope to; texts=%q", tester.Texts())
+	for _, legacy := range []string{"This project", "All sessions"} {
+		if _, ok := tester.Find(legacy); ok {
+			t.Fatalf("legacy scope row %q must not appear; texts=%q", legacy, tester.Texts())
+		}
 	}
 }
 
@@ -176,6 +170,7 @@ func TestRemoteInstanceHasNoProjectToScopeTo(t *testing.T) {
 // no sessions while others have some.
 func TestEmptyProjectScopeOffersAllSessions(t *testing.T) {
 	f := scopedTrashFixture(t, "/work/none")
+	f.shell.setSidebarWorkspace("/work/none")
 	tester := f.page()
 	settleFrames(tester, 3)
 	if !tester.HasText("No sessions in this project") {
@@ -185,7 +180,7 @@ func TestEmptyProjectScopeOffersAllSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	settleFrames(tester, 3)
-	if !f.shell.hist.scopeAll || !hasAll(tester, scopeCardAlpha, scopeCardBeta) {
+	if !f.shell.hist.scopeAll || !hasAll(tester, scopeTitleRelease, scopeTitleSettings) {
 		t.Fatalf("Show All Sessions must list everything; texts=%q", tester.Texts())
 	}
 }
@@ -193,7 +188,8 @@ func TestEmptyProjectScopeOffersAllSessions(t *testing.T) {
 // TestTrashFollowsTheScope pins that the Trash view is scoped like the list
 // and Empty Trash removes exactly what that view shows, saying so first.
 func TestTrashFollowsTheScope(t *testing.T) {
-	f := scopedTrashFixture(t, "/work/alpha")
+	f := newTrashFixture(t)
+	f.shell.setSidebarWorkspace("/work/alpha")
 	tester := f.page()
 	f.shell.moveSessionsToTrash([]history.SessionMeta{f.meta(trashKeyRelease), f.meta(trashKeySettings)})
 	f.shell.setHistoryTrashView(true)
@@ -217,19 +213,18 @@ func TestTrashFollowsTheScope(t *testing.T) {
 		t.Fatalf("Empty Trash under a project removed %d entries too many (trash=%d)", 2-f.inTrash(), f.inTrash())
 	}
 
-	if err := tester.Click("All sessions"); err != nil {
-		t.Fatal(err)
-	}
+	f.shell.setSidebarWorkspace("")
 	settleFrames(tester, 3)
 	if !f.shell.hist.showTrash || !hasAll(tester, scopeTitleSettings) {
-		t.Fatalf("All sessions must show the other project's Trash entry; texts=%q", tester.Texts())
+		t.Fatalf("All Workspaces must show the other project's Trash entry; texts=%q", tester.Texts())
 	}
 }
 
 // TestTrashOffersNothingForAProjectWithNoEntries pins that the toggle and the
 // view follow the scope: another project's Trash entries are not this one's.
 func TestTrashOffersNothingForAProjectWithNoEntries(t *testing.T) {
-	f := scopedTrashFixture(t, "/work/alpha")
+	f := newTrashFixture(t)
+	f.shell.setSidebarWorkspace("/work/alpha")
 	tester := f.page()
 	f.shell.moveSessionsToTrash([]history.SessionMeta{f.meta(trashKeySettings)})
 	settleFrames(tester, 3)
@@ -246,41 +241,33 @@ func TestTrashOffersNothingForAProjectWithNoEntries(t *testing.T) {
 // TestRecentFeedIgnoresTheProjectScope pins the feed's contract: the
 // unfiltered latest sessions of the whole catalog, never a project's slice.
 func TestRecentFeedIgnoresTheProjectScope(t *testing.T) {
-	f := scopedTrashFixture(t, "/work/beta")
+	f := newTrashFixture(t)
+	f.shell.setSidebarWorkspace("/work/beta")
 	tester := f.page()
 	settleFrames(tester, 3)
 	if len(f.shell.recentItems) != 0 {
-		t.Fatalf("a project-scoped list fed the Recent rows: %+v", f.shell.recentItems)
+		t.Fatalf("a workspace-scoped list fed the Recent rows: %+v", f.shell.recentItems)
 	}
-	if err := tester.Click("All sessions"); err != nil {
-		t.Fatal(err)
-	}
+	f.shell.setSidebarWorkspace("")
 	settleFrames(tester, 3)
 	if len(f.shell.recentItems) != 4 {
 		t.Fatalf("the unscoped list must feed every session, got %d", len(f.shell.recentItems))
 	}
 }
 
-// TestSessionScopeRowsTakeArrowsAndEnter pins the keyboard: the two scope
-// rows are one Tab stop, Up and Down move between them and Enter picks — no
-// letter keys involved.
+// TestSessionScopeRowsTakeArrowsAndEnter pins the top workspace selector on
+// Sessions: opening it exposes All Workspaces without legacy scope rows.
 func TestSessionScopeRowsTakeArrowsAndEnter(t *testing.T) {
 	f := scopedTrashFixture(t, "/work/alpha")
 	tester := f.page()
 	settleFrames(tester, 3)
-	if err := tester.Click("This project"); err != nil {
+	if err := tester.Click("Filter Workspace"); err != nil {
 		t.Fatal(err)
 	}
-	settleFrames(tester, 2)
-	pressKey(tester, 0, ui.KeyDown)
-	wantCursor(t, tester, "All sessions")
-	pressKey(tester, 0, ui.KeyEnter)
-	settleFrames(tester, 3)
-	if !f.shell.hist.scopeAll {
-		t.Fatalf("Enter on All sessions did not widen the scope; texts=%q", tester.Texts())
+	tester.Frame()
+	if !f.shell.workspaceSelectorOpen || !tester.HasText("All Workspaces") {
+		t.Fatalf("Filter Workspace popover missing All Workspaces; open=%v texts=%q", f.shell.workspaceSelectorOpen, tester.Texts())
 	}
-	pressKey(tester, 0, ui.KeyUp)
-	wantCursor(t, tester, "This project")
 }
 
 // TestSessionsSidebarUsesWorkspaceSelectorAndFiltersList verifies that the
@@ -311,7 +298,7 @@ func TestSessionsSidebarUsesWorkspaceSelectorAndFiltersList(t *testing.T) {
 	// Switching to All Workspaces in Sessions shows all sessions.
 	f.shell.setSidebarWorkspace("")
 	settleFrames(tester, 3)
-	if !f.shell.hist.scopeAll || !hasAll(tester, scopeCardAlpha, scopeCardBeta) {
+	if !f.shell.hist.scopeAll || !hasAll(tester, scopeTitleRelease, scopeTitleSettings) {
 		t.Fatalf("selecting All Workspaces in Sessions must show all sessions; scopeAll=%v texts=%q", f.shell.hist.scopeAll, tester.Texts())
 	}
 }

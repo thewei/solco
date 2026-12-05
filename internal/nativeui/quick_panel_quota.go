@@ -116,7 +116,8 @@ func (s *Shell) quickPanelQuota(c *ui.Context) {
 		ui.Text(c, s.quotaFreshness(ids, now)).FontSize(Typography().Caption).TextColor(t.TextMuted).Grow(1).SingleLine()
 		if regularButton(c, "Open Quota").Clicked() {
 			s.hideQuickPanel()
-			s.router.Push(routeQuota)
+			s.setUsageQuotaTab(0)
+			s.router.Push(usageSettingsPath)
 		}
 	})
 }

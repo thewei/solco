@@ -71,6 +71,14 @@ const (
 // control at the trailing edge (trailing), which draws inside the row after
 // the spinner and the unread dot.
 func (s *Shell) agentCardRow(c *ui.Context, card agent.AgentCardModel, selected bool, dupProjects map[string]bool, hideProject, hideFacts bool, trailing func()) ui.Element {
+	return s.agentCardRowWith(c, card, selected, dupProjects, hideProject, hideFacts, nil, func(bool) {
+		if trailing != nil {
+			trailing()
+		}
+	})
+}
+
+func (s *Shell) agentCardRowWith(c *ui.Context, card agent.AgentCardModel, selected bool, dupProjects map[string]bool, hideProject, hideFacts bool, leading func(), trailing func(hovered bool)) ui.Element {
 	t := c.Theme()
 	tokens := designTokens(t.Dark)
 	mark := agentMark(card.Provider, t.Dark)
@@ -90,6 +98,9 @@ func (s *Shell) agentCardRow(c *ui.Context, card agent.AgentCardModel, selected 
 		}
 		row.Transition(rowFade)
 		row.Children(func() {
+			if leading != nil {
+				leading()
+			}
 			ui.Box(c).Size(agentCardMark, agentCardMark).Shrink(0).Children(func() {
 				markView(c, mark, agentCardMark, t.TextMuted)
 			})
@@ -141,7 +152,7 @@ func (s *Shell) agentCardRow(c *ui.Context, card agent.AgentCardModel, selected 
 			}
 			statusIndicator(c, agentIndicatorState(card))
 			if trailing != nil {
-				trailing()
+				trailing(row.Hovered())
 			}
 		})
 	})
@@ -743,11 +754,22 @@ func (s *Shell) subagentRow(c *ui.Context, parent agent.AgentCardModel, sub hist
 // Agents timeline: muted provider mark, gray title, optional project name, and
 // relative age. Clicking opens the continuation confirmation flow.
 func (s *Shell) historyAgentRow(c *ui.Context, summary history.SessionSummary, hideProject bool) ui.Element {
+	return s.historyAgentRowWith(c, summary, false, false, hideProject, nil, nil)
+}
+
+func (s *Shell) historyAgentRowWith(c *ui.Context, summary history.SessionSummary, selected, ticked, hideProject bool, leading func(), trailing func(hovered bool)) ui.Element {
 	t := c.Theme()
 	tokens := designTokens(t.Dark)
 	meta := summary.Meta
 	title := fallbackText(strings.TrimSpace(meta.Title), history.Untitled)
 	projectName := fallbackText(strings.TrimSpace(meta.ProjectName), shortDir(meta.ProjectPath))
+	subText := projectName
+	if hideProject || subText == "" {
+		subText = meta.Agent.DisplayName()
+		if meta.Model != nil && *meta.Model != "" {
+			subText += " · " + *meta.Model
+		}
+	}
 	mark := agentMark(meta.Agent, t.Dark)
 	var row ui.Element
 	ui.Box(c.Key("hist:" + meta.Key)).FillWidth().Children(func() {
@@ -759,24 +781,38 @@ func (s *Shell) historyAgentRow(c *ui.Context, summary history.SessionSummary, h
 			Gap(agentCardGap).
 			AlignItems(ui.Center).
 			Label(title)
-		if tint, ok := rowTint(tokens, false, row.Hovered()); ok {
+		if tint, ok := rowTint(tokens, selected || ticked, row.Hovered()); ok {
 			row.Background(tint)
 		}
 		row.Transition(rowFade)
 		row.Children(func() {
-			ui.Box(c).Size(agentCardMark, agentCardMark).Shrink(0).Opacity(0.55).Children(func() {
+			if leading != nil {
+				leading()
+			}
+			markBox := ui.Box(c).Size(agentCardMark, agentCardMark).Shrink(0)
+			if !selected && !ticked {
+				markBox.Opacity(0.55)
+			}
+			markBox.Children(func() {
 				markView(c, mark, agentCardMark, t.TextMuted)
 			})
 			ui.Column(c).Grow(1).MinWidth(0).Gap(0).Children(func() {
-				tipped(c, ui.Text(c, title).FontSize(Typography().Body).TextColor(t.TextMuted).SingleLine().Ellipsis("…"), title)
-				if projectName != "" && !hideProject {
-					tipped(c, ui.Text(c, projectName).FontSize(Typography().Micro).TextColor(t.TextMuted.Alpha(0.75)).SingleLine().Ellipsis("…"), projectName)
+				titleColor := t.TextMuted
+				if selected || ticked {
+					titleColor = t.Text
+				}
+				tipped(c, ui.Text(c, title).FontSize(Typography().Body).TextColor(titleColor).SingleLine().Ellipsis("…"), title)
+				if subText != "" {
+					tipped(c, ui.Text(c, subText).FontSize(Typography().Micro).TextColor(t.TextMuted.Alpha(0.75)).SingleLine().Ellipsis("…"), subText)
 				}
 			})
 			if meta.UpdatedAt > 0 {
 				if ago := agentAgo(time.UnixMilli(meta.UpdatedAt), s.clock()); ago != "" {
 					ui.Text(c, ago).FontSize(Typography().Micro).TextColor(t.TextMuted.Alpha(0.75)).SingleLine().Shrink(0).PassThrough()
 				}
+			}
+			if trailing != nil {
+				trailing(row.Hovered())
 			}
 		})
 	})

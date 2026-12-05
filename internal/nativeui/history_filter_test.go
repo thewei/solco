@@ -53,13 +53,18 @@ func TestHistoryFiltersOnlyRenderWhereTheyApply(t *testing.T) {
 	shell, _, _ := newHistoryTestShell(t)
 	shell.router.Replace(routeHistory)
 	tester := ui.NewTester(shell.View, 1200, 800)
-	if !tester.HasText("Search sessions") {
-		t.Fatalf("History list must offer search: %q", tester.Texts())
+	if !tester.HasText("Filter sessions") {
+		t.Fatalf("History sidebar must offer search: %q", tester.Texts())
 	}
 	shell.router.Replace("/history/codex:22222222-aaaa-bbbb-cccc-000000000002")
 	tester.Frame()
-	if tester.HasText("Search sessions") || tester.HasText("Search History") {
-		t.Fatalf("Conversation detail must not expose inoperative list filters: %q", tester.Texts())
+	if !tester.HasText("Filter sessions") {
+		t.Fatalf("Master-detail History sidebar keeps filters beside conversation detail: %q", tester.Texts())
+	}
+	shell.router.Replace(routeWorkspace)
+	tester.Frame()
+	if tester.HasText("Filter sessions") {
+		t.Fatalf("Workspace sidebar must not render History session filters: %q", tester.Texts())
 	}
 }
 
