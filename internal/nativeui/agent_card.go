@@ -221,20 +221,21 @@ func gitFactsView(c *ui.Context, branch string, adds, dels, files int, ok bool) 
 	if !ok || (branch == "" && adds == 0 && dels == 0 && files == 0) {
 		return false
 	}
-	ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Gap(6).MinWidth(0).Shrink(1).AlignItems(ui.Center).Children(func() {
 		if branch != "" {
-			ui.Icon(c, iconBranch).Size(9, 9).TextColor(t.TextMuted)
-			tipped(c, ui.Text(c, branch).FontSize(Typography().Micro).TextColor(t.TextMuted).SingleLine(), branch)
+			ui.Icon(c, iconBranch).Size(9, 9).TextColor(t.TextMuted).Shrink(0)
+			tipped(c, ui.Text(c, branch).FontSize(Typography().Micro).TextColor(t.TextMuted).
+				SingleLine().Ellipsis("…").Shrink(1).MinWidth(0), branch)
 		}
 		if files != 0 {
-			ui.Icon(c, iconFile).Size(9, 9).TextColor(t.TextMuted)
-			ui.Text(c, itoa(files)).FontSize(Typography().Micro).TextColor(t.TextMuted)
+			ui.Icon(c, iconFile).Size(9, 9).TextColor(t.TextMuted).Shrink(0)
+			ui.Text(c, itoa(files)).FontSize(Typography().Micro).TextColor(t.TextMuted).SingleLine().Shrink(0)
 		}
 		if adds != 0 {
-			ui.Text(c, "+"+itoa(adds)).FontSize(Typography().Micro).TextColor(t.Success)
+			ui.Text(c, "+"+itoa(adds)).FontSize(Typography().Micro).TextColor(t.Success).SingleLine().Shrink(0)
 		}
 		if dels != 0 {
-			ui.Text(c, "-"+itoa(dels)).FontSize(Typography().Micro).TextColor(t.Danger)
+			ui.Text(c, "-"+itoa(dels)).FontSize(Typography().Micro).TextColor(t.Danger).SingleLine().Shrink(0)
 		}
 	})
 	return true

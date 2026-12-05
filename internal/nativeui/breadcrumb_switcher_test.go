@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/thewei/solco-gitkit/gitworkbench"
 	"github.com/thewei/solco/internal/agent"
 	"github.com/thewei/solco/internal/herdr"
 	"github.com/thewei/solco/internal/history"
@@ -16,7 +17,7 @@ import (
 /**
  * [INPUT]: 依赖 nativeui 的 Shell/breadcrumbSegments/breadcrumbSegmentsWithTheme/shortDir/tildePath, mygo/ui 的 Tester 无头渲染（Move/Advance 驱动悬停弹层）, herdr
  * [OUTPUT]: 对外提供 TestBreadcrumbPaneSegmentListsTabPanes, TestBreadcrumbSegmentsVisualMarks, TestLastCrumbHoverShowsDirectoryOneLine, TestBreadcrumbChipsAreGhostUntilTheyAreUsed, TestBreadcrumbGivesWayBeforeTheToolsDo, TestClippedAncestorCrumbNamesItselfInATooltip, TestCrumbPopoverRowsScrollInsideThePanel（crumbShell/crumbRect/settleHover 为其共用辅助）
- * TestBreadcrumbCrumbSpeaksTheAgentTitle 钉住 2026-10-30 标题交接——活 Agent 的末级 crumb（多 Pane Tab 的 pane crumb、单 Pane Tab 的 tab crumb）取 Agents 区同款标题，死绑定回落原标签
+ * TestBreadcrumbCrumbSpeaksTheAgentTitle 钉住 2026-10-30 标题交接——活 Agent 的末级 crumb（多 Pane Tab 的 pane crumb、单 Pane Tab 的 tab crumb）取 Agents 区同款标题，死绑定回落原标签；TestBreadcrumbShowsBranchAndDiffFactsWithoutRepeatingWorkspace 钉住面包屑右侧跟随当前工作树分支与 diff 统计（不重复已知工作区名）、切工作树即时跟随且窄窗不挤出右侧工具
  * [POS]: nativeui 标题栏面包屑与切换器合约测试；TestLastCrumbHoverShowsDirectoryOneLine 钉住 2026-10-28 单行头部——目录不再是第二行，只住在末级 crumb 的悬停弹层；2026-10-29 三项钉住 shadcn 形态——ghost 芯片（静止无底、悬停/弹层打开才有芯片脸）、分隔符不可点、窄栏先让祖先再让工具、截断 crumb 带 tooltip；同日实机复核补一项——crumb 弹层兄弟过多时行在面板内滚动（switcherListMaxHeight）而不是溢出面板
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -451,5 +452,100 @@ func TestCrumbPopoverRowsSpeakTheAgentTitle(t *testing.T) {
 	settleFrames(tt2, 3)
 	if !tt2.HasText("Scout") {
 		t.Fatalf("tab popover kept the raw label %q; texts=%q", "3", tt2.Texts())
+	}
+}
+
+// TestBreadcrumbShowsBranchAndDiffFactsWithoutRepeatingWorkspace pins the
+// git facts beside the workspace breadcrumb: branch, changed files, and +/-
+// render to the right of the last crumb without repeating the known workspace
+// name, follow worktree switches, and never push trailing tools off a narrow bar.
+func TestBreadcrumbShowsBranchAndDiffFactsWithoutRepeatingWorkspace(t *testing.T) {
+	s := crumbShell("Solco", "main", "editor")
+	s.agentsOpen = false
+	s.git.root = "/repo"
+	s.git.rootOf["/tmp/crumbs"] = "/repo"
+	s.git.rootOf["/tmp/crumbs-wt"] = "/repo-wt"
+	s.git.meta.entries["/repo"] = gitMetaEntry{branch: "feat/header-branch", adds: 14, dels: 3, files: 2, resolved: true}
+	s.git.meta.entries["/repo-wt"] = gitMetaEntry{branch: "fix/worktree", adds: 1, resolved: true}
+	s.projection.Panes = append(s.projection.Panes, herdr.Pane{
+		ID: "p3", TerminalID: "term3", Label: "wt", TabID: "t1", ProjectID: "w1", CWD: "/tmp/crumbs-wt",
+	})
+
+	tt := ui.NewTester(s.View, 1200, 800)
+	settleFrames(tt, 3)
+
+	lastCrumb := crumbRect(t, tt, "editor")
+	actions, ok := tt.Find("Actions")
+	if !ok {
+		t.Fatalf("no Actions button; texts=%q", tt.Texts())
+	}
+	for _, fact := range []string{"feat/header-branch", "2", "+14", "-3"} {
+		r, ok := tt.Find(fact)
+		if !ok {
+			t.Fatalf("missing git fact %q beside breadcrumb; texts=%q", fact, tt.Texts())
+		}
+		if r.Y+r.H > titlebarHeight(0) {
+			t.Errorf("git fact %q at y=%.1f–%.1f outside titlebar", fact, r.Y, r.Y+r.H)
+		}
+		if r.X < lastCrumb.X+lastCrumb.W-0.5 {
+			t.Errorf("git fact %q starts at x=%.1f before last crumb end %.1f", fact, r.X, lastCrumb.X+lastCrumb.W)
+		}
+		if r.X+r.W > actions.X+0.5 {
+			t.Errorf("git fact %q ends at x=%.1f past Actions at %.1f", fact, r.X+r.W, actions.X)
+		}
+	}
+	if got := countTextExact(tt.Texts(), "Solco"); got != 2 {
+		// Tester.Texts collects one entry per measure + paint pass for the single
+		// workspace crumb; any repeated workspace label beside facts would double it.
+		t.Fatalf("workspace label %q rendered %d text passes, want single breadcrumb occurrence; texts=%q", "Solco", got, tt.Texts())
+	}
+
+	// Switching to a pane in another worktree updates the header facts.
+	s.selectPane("p3")
+	settleFrames(tt, 3)
+	if !tt.HasText("fix/worktree") || !tt.HasText("+1") || tt.HasText("feat/header-branch") {
+		t.Fatalf("header git facts did not follow worktree switch; texts=%q", tt.Texts())
+	}
+
+	// Applying a new Git snapshot for the active root immediately refreshes
+	// both gitMeta and the header facts.
+	s.applyGitSnapshot(&gitworkbench.ChangesSnapshot{
+		Root:           "/repo-wt",
+		Branch:         "feat/updated",
+		TotalAdditions: 5,
+		TotalDeletions: 2,
+		Files:          []gitworkbench.ChangeFile{{Path: "a.go"}},
+	})
+	settleFrames(tt, 2)
+	for _, want := range []string{"feat/updated", "1", "+5", "-2"} {
+		if !tt.HasText(want) {
+			t.Fatalf("snapshot refresh missing header git fact %q; texts=%q", want, tt.Texts())
+		}
+	}
+
+	// Narrow window with long crumbs and a long branch never pushes tools out.
+	sNarrow := crumbShell(
+		"A very long project name that keeps going and going and going on",
+		"tab-name-that-is-also-quite-long-here",
+		"A pane label that is also unreasonably long for a title bar crumb",
+	)
+	sNarrow.agentsOpen = false
+	sNarrow.git.root = "/repo"
+	sNarrow.git.rootOf["/tmp/crumbs"] = "/repo"
+	longBranch := "feature/an-exceedingly-long-branch-name-that-should-truncate-cleanly"
+	sNarrow.git.meta.entries["/repo"] = gitMetaEntry{branch: longBranch, adds: 99, dels: 12, files: 7, resolved: true}
+	ttNarrow := ui.NewTester(sNarrow.View, 760, 800)
+	settleFrames(ttNarrow, 3)
+	actionsNarrow, ok := ttNarrow.Find("Actions")
+	if !ok {
+		t.Fatalf("narrow bar lost Actions; texts=%q", ttNarrow.Texts())
+	}
+	toolsNarrow, ok := ttNarrow.Find("Show Right Panel")
+	if !ok || toolsNarrow.X+toolsNarrow.W > 760 {
+		t.Fatalf("narrow bar pushed tools outside window: found=%v rect=%+v", ok, toolsNarrow)
+	}
+	branchRect, ok := ttNarrow.Find(longBranch)
+	if !ok || branchRect.X+branchRect.W > actionsNarrow.X+0.5 {
+		t.Fatalf("narrow bar branch rect=%+v (found=%v) overlapped Actions=%+v", branchRect, ok, actionsNarrow)
 	}
 }

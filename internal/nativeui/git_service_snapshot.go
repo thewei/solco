@@ -62,6 +62,9 @@ func (s *Shell) applyGitSnapshot(snap *gitworkbench.ChangesSnapshot) {
 		return
 	}
 	s.git.snapshot = snap
+	if s.git.meta != nil && snap.Root != "" {
+		s.git.meta.recordSnapshot(snap.Root, snap)
+	}
 	s.changesTree = nil
 	s.gdSetFiles()
 

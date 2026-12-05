@@ -185,6 +185,9 @@ func (s *Shell) syncGitContext() {
 
 	if root, known := s.git.rootOf[cwd]; known {
 		if root == s.git.root {
+			if root != "" {
+				s.ensureGitMeta(root)
+			}
 			return
 		}
 		if s.git.rootCancel != nil {
@@ -197,6 +200,7 @@ func (s *Shell) syncGitContext() {
 		s.resetGitContextState()
 		if root != "" {
 			s.ensureGitSnapshot(false)
+			s.ensureGitMeta(root)
 			s.loadBranches()
 		}
 		return

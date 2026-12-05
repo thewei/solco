@@ -50,6 +50,28 @@ func (g *gitMetaService) get(root string) (gitMetaEntry, bool) {
 	return e, ok && e.resolved
 }
 
+// recordSnapshot updates the cached facts for root from an already-fetched
+// ChangesSnapshot so the header and sidebar never lag behind the Changes panel.
+func (g *gitMetaService) recordSnapshot(root string, snap *gitworkbench.ChangesSnapshot) {
+	if g == nil || root == "" || snap == nil {
+		return
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	entry := g.entries[root]
+	entry.applySnapshot(snap)
+	g.entries[root] = entry
+}
+
+func (e *gitMetaEntry) applySnapshot(snap *gitworkbench.ChangesSnapshot) {
+	e.branch = snap.Branch
+	e.adds = snap.TotalAdditions
+	e.dels = snap.TotalDeletions
+	e.files = len(snap.Files)
+	e.resolved = true
+	e.nextTry = time.Now().Add(gitMetaTTL)
+}
+
 // refreshGitMeta schedules fact refreshes for every repository the
 // sidebar currently shows (update-path caller).
 func (s *Shell) refreshGitMeta() {
@@ -119,12 +141,7 @@ func (s *Shell) ensureGitMeta(root string) {
 				s.git.meta.entries[root] = entry
 				return
 			}
-			entry.branch = snap.Branch
-			entry.adds = snap.TotalAdditions
-			entry.dels = snap.TotalDeletions
-			entry.files = len(snap.Files)
-			entry.resolved = true
-			entry.nextTry = time.Now().Add(gitMetaTTL)
+			entry.applySnapshot(snap)
 			s.git.meta.entries[root] = entry
 		})
 	}()
@@ -145,6 +162,28 @@ func (s *Shell) gitMetaForCWD(cwd string) (branch string, adds, dels, files int,
 		return "", 0, 0, 0, false
 	}
 	return entry.branch, entry.adds, entry.dels, entry.files, true
+}
+
+// selectedGitFacts resolves the active Tab/Pane's git facts (branch,
+// additions, deletions, changed files) for the title-bar breadcrumb row,
+// falling back to the active root's snapshot before gitMeta finishes loading.
+func (s *Shell) selectedGitFacts() (branch string, adds, dels, files int, ok bool) {
+	cwd := s.selectedTabCWD()
+	if cwd == "" && s.selectedPaneID != "" {
+		if a := s.paneAgent(s.selectedPaneID); a != nil && a.CWD != "" {
+			cwd = a.CWD
+		}
+	}
+	if branch, adds, dels, files, ok := s.gitMetaForCWD(cwd); ok {
+		return branch, adds, dels, files, true
+	}
+	if s.git != nil && s.git.snapshot != nil && s.git.root != "" {
+		if cwd == "" || s.git.rootOf[cwd] == s.git.root {
+			snap := s.git.snapshot
+			return snap.Branch, snap.TotalAdditions, snap.TotalDeletions, len(snap.Files), true
+		}
+	}
+	return "", 0, 0, 0, false
 }
 
 // resolveGitRootAsync resolves cwd → repository root once, in the

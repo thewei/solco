@@ -7,7 +7,7 @@ import (
 
 /**
  * [INPUT]: 依赖 mygo/ui 的 Context/Theme/Popover, gorex_style（gorexToggleFace 芯片脸）, tooltip.go 的 tipped（被截断祖先与末级目录的 tooltip）, design_system 的 Typography/Spacing/Radius/Controls, agent_visual, proc_brands, brands 的 agentProvider/agentMark 与 Herdr Pane layout 排序
- * [OUTPUT]: 对外提供 crumbSegment, Shell.breadcrumbSegments, Shell.breadcrumbSegmentsWithTheme, Shell.breadcrumbRow（shadcn Breadcrumb 结构的 ghost 芯片面包屑，返回是否画出路径）, crumbItemRow, crumbPathTip（末级 crumb 的目录悬停弹层）, switcherListMaxHeight（项目列表在切换弹层内的最高高度，超出后行在面板内滚动；crumb 弹层与侧栏项目切换器共用）
+ * [OUTPUT]: 对外提供 crumbSegment, Shell.breadcrumbSegments, Shell.breadcrumbSegmentsWithTheme, Shell.breadcrumbRow（shadcn Breadcrumb 结构的 ghost 芯片面包屑，返回是否画出路径）, Shell.breadcrumbGitFacts（面包屑右侧当前分支与 diff 统计，复用 gitFactsView，不重复已知工作区名）, crumbItemRow, crumbPathTip（末级 crumb 的目录悬停弹层）, switcherListMaxHeight（项目列表在切换弹层内的最高高度，超出后行在面板内滚动；crumb 弹层与侧栏项目切换器共用）
  * [POS]: nativeui 标题栏面包屑与快速切换弹层所有者，展示工作区/Tab/Pane层次并呈现 Agent 与进程品牌图标；活 Agent 的末级 crumb（多 Pane Tab 的 pane crumb、单 Pane Tab 的 tab crumb）显示 Agents 区同款标题（agentCardTitleForPane，会话标题优先，死绑定回落原标签）
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -159,6 +159,14 @@ func (s *Shell) breadcrumbRow(c *ui.Context) bool {
 		}
 	})
 	return true
+}
+
+// breadcrumbGitFacts renders the active Tab/Pane's git facts (branch, changed
+// files, additions/deletions) to the right of the header breadcrumb, omitting
+// the workspace name since the breadcrumb already fixes it.
+func (s *Shell) breadcrumbGitFacts(c *ui.Context) {
+	branch, adds, dels, files, ok := s.selectedGitFacts()
+	gitFactsView(c, branch, adds, dels, files, ok)
 }
 
 // crumbSeparator is the chevron between two crumbs; it belongs to no button.
