@@ -398,26 +398,19 @@ func TestRouteHeaderIdentity(t *testing.T) {
 	}
 }
 
-// TestProjectHeadsShareOneInset pins the project head the Sessions sidebar and
-// the right panel's two pages open with (2026-11-08: the Git and Files pages'
-// sidebars were the other two): the project chip and the one Refresh icon sit
-// at the same inset from their host's edges on all three, so the head reads the
-// same wherever it stands.
+// TestProjectHeadsShareOneInset pins the project head the right panel's two
+// pages open with (2026-11-08: the Git and Files pages' sidebars were the
+// earlier two): the project chip and the one Refresh icon sit at the same inset
+// from their host's edges on both, so the head reads the same wherever it stands.
 func TestProjectHeadsShareOneInset(t *testing.T) {
 	type spot struct{ chipX, refreshRight float32 }
 	var want spot
 	for i, tc := range []struct {
 		name    string
-		host    string // the label of the surface the head sits in ("" = the sidebar column)
+		host    string // the label of the surface the head sits in
 		refresh string
 		setup   func(t *testing.T) *Shell
 	}{
-		{"sessions", "", "Refresh sessions", func(t *testing.T) *Shell { // a workspace with a project, like the others
-			s := rightPanelTestShell(t, t.TempDir())
-			s.hist.service = newMultiAgentHistoryShell(t).hist.service
-			s.router.Replace(routeHistory)
-			return s
-		}},
 		{"changes", "Right panel", "Refresh repository", func(t *testing.T) *Shell {
 			s := rightPanelTestShell(t, t.TempDir())
 			showChangesPanel(s)

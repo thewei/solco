@@ -66,7 +66,7 @@ func TestGitComposerIsOneLineUntilUsed(t *testing.T) {
 	}
 }
 
-// In a narrow sidebar the project chip keeps its icon and gives up its name,
+// In a narrow container the project chip keeps its icon and gives up its name,
 // so the branch and refresh buttons always fit one row.
 func TestSidebarHeaderCollapsesProjectNameWhenNarrow(t *testing.T) {
 	root := t.TempDir()
@@ -78,17 +78,18 @@ func TestSidebarHeaderCollapsesProjectNameWhenNarrow(t *testing.T) {
 		Panes:    []herdr.Pane{{ID: "p1", TerminalID: "term-1", Label: "editor", TabID: "t1", CWD: root}},
 	}
 	shell.reconcileLocalSelection(shell.projection)
-	shell.router.Replace(routeHistory) // the Sessions sidebar wears the shared head
-	tester := ui.NewTester(shell.View, 1200, 800)
+	tester := ui.NewTester(func(c *ui.Context) {
+		shell.sidebarProjectHeader(c, root, "Refresh sessions", func() {}, nil)
+	}, 400, 120)
 	shell.sidebarW = sidebarHeaderNarrow + 40
 	settleFrames(tester, 2)
 	if _, ok := tester.Find("demo"); !ok {
-		t.Fatalf("a wide sidebar must show the project name; texts=%q", tester.Texts())
+		t.Fatalf("a wide header must show the project name; texts=%q", tester.Texts())
 	}
 	shell.sidebarW = sidebarHeaderNarrow
 	settleFrames(tester, 2)
 	if _, ok := tester.Find("demo"); ok {
-		t.Fatal("a narrow sidebar must hide the project name")
+		t.Fatal("a narrow header must hide the project name")
 	}
 	for _, label := range []string{"Switch project", "Refresh sessions"} {
 		if _, ok := tester.Find(label); !ok {

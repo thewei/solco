@@ -204,7 +204,16 @@ func (s *Shell) usageSource(id usage.ID) string {
 // Used | Left reading beside the page's Actions (2026-11-01: it left the
 // summary row for the bar's tool cluster, where Git's own toggles live).
 func (s *Shell) usageRouteHeader() routeHeaderSpec {
-	return routeHeaderSpec{parent: "Sessions", onParent: s.showHistoryIndex, title: "Quota", actions: s.usageMenu, tools: s.usageReadingToggle}
+	return routeHeaderSpec{parent: "Sessions", onParent: s.showHistoryIndex, title: "Quota", actions: s.usageMenu, tools: s.usageRouteTools}
+}
+
+func (s *Shell) usageRouteTools(c *ui.Context) {
+	ui.Row(c).Gap(Spacing().S).AlignItems(ui.Center).Shrink(0).Children(func() {
+		s.usageReadingToggle(c)
+		if gorexIconButton(c, gorexColorsOf(c.Theme().Dark), iconRefresh, "Refresh quota", "Refresh quota", false, gorexIconBtn, gorexIconGlyph).Clicked() {
+			s.refreshUsage(true)
+		}
+	})
 }
 
 // usageReadingToggle is the Used | Left switch, drawn by the title bar on

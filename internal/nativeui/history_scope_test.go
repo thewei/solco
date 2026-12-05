@@ -282,3 +282,36 @@ func TestSessionScopeRowsTakeArrowsAndEnter(t *testing.T) {
 	pressKey(tester, 0, ui.KeyUp)
 	wantCursor(t, tester, "This project")
 }
+
+// TestSessionsSidebarUsesWorkspaceSelectorAndFiltersList verifies that the
+// Sessions inner page shares the top workspace selector row (without the legacy
+// project/branch header row) and filters the Sessions list when switching
+// workspaces or selecting All Workspaces.
+func TestSessionsSidebarUsesWorkspaceSelectorAndFiltersList(t *testing.T) {
+	f := scopedTrashFixture(t, "/work/alpha")
+	tester := f.page()
+	settleFrames(tester, 3)
+
+	if _, ok := tester.Find("Filter Workspace"); !ok {
+		t.Fatalf("Sessions sidebar must render Filter Workspace selector; texts=%q", tester.Texts())
+	}
+	for _, legacy := range []string{"Switch project", "Switch branch"} {
+		if _, ok := tester.Find(legacy); ok {
+			t.Fatalf("Sessions sidebar must omit legacy %q header control; texts=%q", legacy, tester.Texts())
+		}
+	}
+
+	// Switch to /work/beta via the workspace selector while on Sessions.
+	f.shell.setSidebarWorkspace("/work/beta")
+	settleFrames(tester, 3)
+	if f.shell.hist.scopeAll || !hasAll(tester, scopeTitleSettings) || hasAny(tester, scopeTitleRelease) {
+		t.Fatalf("switching workspace selector in Sessions must filter to /work/beta; scopeAll=%v texts=%q", f.shell.hist.scopeAll, tester.Texts())
+	}
+
+	// Switching to All Workspaces in Sessions shows all sessions.
+	f.shell.setSidebarWorkspace("")
+	settleFrames(tester, 3)
+	if !f.shell.hist.scopeAll || !hasAll(tester, scopeCardAlpha, scopeCardBeta) {
+		t.Fatalf("selecting All Workspaces in Sessions must show all sessions; scopeAll=%v texts=%q", f.shell.hist.scopeAll, tester.Texts())
+	}
+}

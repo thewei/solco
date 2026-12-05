@@ -2,7 +2,7 @@ package nativeui
 
 /**
  * [INPUT]: 依赖只读 HistoryService 的列表状态、多选/行内预览状态和共享 MyGo Design Tokens
- * [OUTPUT]: 提供 Sessions 列表（Agent 标签/搜索/Select/Trash 工具条（刷新在侧栏项目头）、项目分组卡片与行、行菜单）、Provider 过滤、扫描中的 Updating 提示、Markdown 导出与删除入口（回收站见 history_trash.go）
+ * [OUTPUT]: 提供 Sessions 列表（Agent 标签/搜索/Select/Trash（+Empty Trash）/Refresh sessions 工具条、项目分组卡片与行、行菜单）、Provider 过滤、扫描中的 Updating 提示、Markdown 导出与删除入口（回收站见 history_trash.go）
  * [POS]: History 的列表页；会话详情是 history_detail.go（共享 Chat 视图），本页不再渲染转录
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -87,6 +87,9 @@ func (s *Shell) historyToolbar(c *ui.Context) {
 				if regularButton(c, "Empty Trash").Clicked() {
 					s.confirmEmptyTrash()
 				}
+			}
+			if gorexIconButton(c, gorexColorsOf(c.Theme().Dark), iconRefresh, "Refresh sessions", "Refresh sessions", false, gorexIconBtn, gorexIconGlyph).Clicked() {
+				s.refreshHistoryScan()
 			}
 		})
 	})

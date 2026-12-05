@@ -58,7 +58,7 @@ func TestHistoryFiltersOnlyRenderWhereTheyApply(t *testing.T) {
 	}
 	shell.router.Replace("/history/codex:22222222-aaaa-bbbb-cccc-000000000002")
 	tester.Frame()
-	if tester.HasText("Search History") || tester.HasText("Filter") {
+	if tester.HasText("Search sessions") || tester.HasText("Search History") {
 		t.Fatalf("Conversation detail must not expose inoperative list filters: %q", tester.Texts())
 	}
 }

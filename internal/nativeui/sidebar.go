@@ -2,7 +2,7 @@ package nativeui
 
 /**
  * [INPUT]: 依赖 Shell 当前 Router/Workspace/Agent 投影、共享 agentCardRow/agentReviewAction 和 native Quick Panel
- * [OUTPUT]: 提供 Sidebar 的顶部搜索行（sidebarSearchRow：搜索框打开 Command Center、右端 Sessions 切换钮，Settings 路由不渲染，侧栏展开且有该行时标题栏搜索钮隐藏；2026-11-08 U9 取代图标条，Hosts/Automations 改走 Command Center 置顶 Go to 组）、Workspace 树、Sessions（项目头 + 范围行）/Settings 导航、Settings/Sessions（含 Quota）/Hosts 的底部 Back（sidebarBackFoot；Sessions 与 Hosts 落到 landSelectedPane）与其余路由的底部标准页脚（设备/会话切换芯片 deviceSwitcher + Settings 钮）、右侧面板 Changes 页复用的 sidebarFilesView 文件列表与 Agent 行点击/聚焦取消 Review/右键动作（含 Mark Reviewed）；Agents 区排序（头部悬停排序图标 → By Workspace/By Time/By Status 分组菜单，下附 Sort by Updated Time 勾选与升降序切换，默认按 Pane 顺序排序，随 settings.Session.AgentsSort/AgentsSortByTime/AgentsSortAscending 持久；Workspace 分组模式组行悬停 "+" 走 Tab 条同款 startNewTab）
+ * [OUTPUT]: 提供 Sidebar 的顶部搜索行（sidebarSearchRow：Workspace 侧栏与 Sessions 内页统一为工作区选择器 + Search 图标钮 + Sessions 切换钮 + 新建 `+` 菜单钮；Hosts 保留搜索框，Settings 不渲染）、Workspace 树、Sessions（范围行 historyNav，无旧项目/分支头）/Settings/Hosts 导航、Settings/Sessions（含 Quota）/Hosts 的底部 Back（sidebarBackFoot；Sessions 与 Hosts 落到 landSelectedPane）与其余路由的底部标准页脚（设备/会话切换芯片 deviceSwitcher + Settings 钮）、右侧面板 Changes 页复用的 sidebarFilesView 文件列表与 Agent 行点击/聚焦取消 Review/右键动作（含 Mark Reviewed）；Agents 区排序（头部悬停排序图标 → By Workspace/By Time/By Status 分组菜单，下附 Sort by Updated Time 勾选与升降序切换，默认按 Pane 顺序排序，随 settings.Session.AgentsSort/AgentsSortByTime/AgentsSortAscending 持久；Workspace 分组模式组行悬停 "+" 走 Tab 条同款 startNewTab；时间分组中未运行过回合的活 Agent 依 firstSeen/当前时间归入 Today 而非 Earlier）
  * [POS]: 唯一左栏宿主，Agent 详情复用 Quick Panel；搜索与 Sessions 切换在栏顶搜索行（Settings 无），Workspace/Automations/Assistants 共用标准页脚
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -45,16 +45,9 @@ func (s *Shell) sidebar(c *ui.Context) {
 		// navigation, and the default remains the canonical Herdr runtime
 		// navigator.
 		if isHistoryRoute(s.router.Path()) {
-			// Sessions wears the same project/branch head as the right panel's
-			// two pages; under it the scope rows say whose sessions the list
-			// shows.
-			refreshLabel, refresh := "Refresh sessions", s.refreshHistoryScan
-			if s.router.Path() == routeQuota {
-				refreshLabel, refresh = "Refresh quota", func() { s.refreshUsage(true) }
-			}
-			s.sidebarProjectHeader(c, s.historyProjectRoot(), refreshLabel, refresh, nil)
-			ui.Divider(c)
-			s.historyNav(c)
+			ui.Column(c).Grow(1).MinHeight(0).Padding(innerSidebarTopUnderTabs-2, 0, 0).Children(func() {
+				s.historyNav(c)
+			})
 		} else if s.sidebarInnerPage() {
 			s.sidebarInnerNav(c)
 		} else if s.clearSidebarSelectionOnHostedPage(); ui.Sidebar(c, &s.selected, func() {
@@ -181,7 +174,7 @@ func (s *Shell) sidebarSearchRow(c *ui.Context) {
 		if keys := strings.Join(s.shortcutKeycaps(shortcutSearch), ""); keys != "" {
 			searchTip = "Search (" + keys + ")"
 		}
-		if !s.sidebarInnerPage() {
+		if !s.sidebarInnerPage() || isHistoryRoute(s.router.Path()) {
 			s.sidebarWorkspaceTrigger(c)
 			if gorexIconButton(c, k, iconSearch, "Search", searchTip, false, gorexIconBtn, gorexIconGlyph).Clicked() {
 				s.openCommandCenter(commandcenter.ScopeAll)
@@ -749,20 +742,38 @@ func (s *Shell) sidebarWorkspaceLabel() string {
 // scoped sidebar history, and persists the choice.
 func (s *Shell) setSidebarWorkspace(key string) {
 	next := cleanWorkspaceFilter(key)
-	if next == s.sidebarWorkspace {
-		return
+	changed := next != s.sidebarWorkspace
+	if changed {
+		s.sidebarWorkspace = next
+		s.sidebarHistoryLimit = sidebarHistoryInitialLimit
+		s.sidebarHistoryLoaded = false
+		if s.hist.service != nil {
+			s.requestSidebarHistory()
+		}
+		if s.settingsService != nil {
+			s.applySettings(func(v *settings.Settings) error {
+				v.Session.SidebarWorkspace = next
+				return nil
+			})
+		}
 	}
-	s.sidebarWorkspace = next
-	s.sidebarHistoryLimit = sidebarHistoryInitialLimit
-	s.sidebarHistoryLoaded = false
-	if s.hist.service != nil {
-		s.requestSidebarHistory()
+	onHistory := isHistoryRoute(s.router.Path())
+	switch {
+	case next != "":
+		if s.hist.scopeAll {
+			s.hist.scopeAll = false
+			if onHistory {
+				s.hist.provider = ""
+				s.applyHistoryFilters()
+			}
+		}
+	case onHistory && !s.hist.scopeAll:
+		s.hist.scopeAll = true
+		s.hist.provider = ""
+		s.applyHistoryFilters()
 	}
-	if s.settingsService != nil {
-		s.applySettings(func(v *settings.Settings) error {
-			v.Session.SidebarWorkspace = next
-			return nil
-		})
+	if strings.HasPrefix(s.router.Path(), routeHistory+"/") {
+		s.showHistoryIndex()
 	}
 }
 
@@ -832,6 +843,7 @@ func (s *Shell) sidebarWorkspaceTrigger(c *ui.Context) {
 		s.workspaceSelectorFilter = ""
 	}
 	if s.workspaceSelectorOpen {
+		s.ensureSidebarHistory()
 		ui.Popover(c, btn, &s.workspaceSelectorOpen, func() { s.sidebarWorkspacePanel(c) })
 	}
 }
