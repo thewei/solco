@@ -48,11 +48,15 @@ func TestCardServiceHidesWhenTheParentIsFolded(t *testing.T) {
 	s := NewShell()
 	s.serviceIndex = sidebarServiceIndex{Panes: map[string]paneServiceActivity{"p1": {Proc: "bun", Ports: []uint16{3000}}}}
 	card := agent.AgentCardModel{PaneID: "p1", Subagents: []history.Subagent{{ID: "a", UpdatedAt: time.Now(), Ended: true}}}
-	if _, ok := s.cardService(card); !ok {
-		t.Fatal("a service in the agent's pane must show as a nested row")
-	}
-	s.foldedAgents = map[string]bool{subagentFoldKey(card): true}
 	if _, ok := s.cardService(card); ok {
-		t.Fatal("folding the parent folds its service too")
+		t.Fatal("a nested service must be folded by default")
+	}
+	s.toggleAgentServiceFold(card)
+	if _, ok := s.cardService(card); !ok {
+		t.Fatal("expanding the card's service must show its nested row")
+	}
+	s.toggleAgentServiceFold(card)
+	if _, ok := s.cardService(card); ok {
+		t.Fatal("folding the card's service must hide its nested row again")
 	}
 }

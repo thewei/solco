@@ -53,12 +53,12 @@ func TestSearchLivesInTheSidebarRowWhileItIsOnScreen(t *testing.T) {
 	tester := ui.NewTester(open.View, 1200, 800)
 	tester.SetPreferences(ui.Preferences{ReduceMotion: true})
 	tester.Frame()
-	field, ok := tester.Find("Search")
-	if !ok || field.W <= gorexIconBtn || field.Y < 38 || field.X+field.W > sidebarWidth {
-		t.Fatalf("open sidebar: Search = %+v (found=%v), want the sidebar's field under the band", field, ok)
+	searchBtn, ok := tester.Find("Search")
+	if !ok || math.Abs(float64(searchBtn.W-gorexIconBtn)) > 0.5 || searchBtn.Y < 38 || searchBtn.X+searchBtn.W > sidebarWidth {
+		t.Fatalf("open sidebar: Search = %+v (found=%v), want the sidebar's search button under the band", searchBtn, ok)
 	}
-	if !tester.HasText("⌘K") {
-		t.Errorf("the field must show the Search shortcut; texts=%q", tester.Texts())
+	if ws, ok := tester.Find("Filter Workspace"); !ok || ws.W <= gorexIconBtn || ws.Y < 38 {
+		t.Fatalf("open sidebar: Filter Workspace = %+v (found=%v), want the workspace selector in the top row", ws, ok)
 	}
 	if err := tester.Click("Search"); err != nil {
 		t.Fatal(err)

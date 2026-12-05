@@ -239,7 +239,8 @@ func TestSidebarSearchRowSitsAtTheTop(t *testing.T) {
 		}
 		setups = append(setups, route)
 	}
-	var baseSearch, baseToggle ui.Rect
+	var baseRowY float32
+	var baseToggle ui.Rect
 	for i, route := range setups {
 		tester := ui.NewTester(route.setup(t).View, 1200, 800)
 		settleFrames(tester, 3)
@@ -248,9 +249,13 @@ func TestSidebarSearchRowSitsAtTheTop(t *testing.T) {
 				t.Fatalf("%s: no %q in the sidebar's top row; texts=%q", route.name, label, tester.Texts())
 			}
 		}
-		field, _ := tester.Find("Search")
+		searchBtn, _ := tester.Find("Search")
 		toggle, _ := tester.Find("History view")
-		for name, r := range map[string]ui.Rect{"Search": field, "History view": toggle} {
+		leading := searchBtn
+		if ws, ok := tester.Find("Filter Workspace"); ok {
+			leading = ws
+		}
+		for name, r := range map[string]ui.Rect{"Leading": leading, "Search": searchBtn, "History view": toggle} {
 			if r.X+r.W > sidebarWidth {
 				t.Errorf("%s: %q at x=%.0f–%.0f is outside the sidebar", route.name, name, r.X, r.X+r.W)
 			}
@@ -258,19 +263,19 @@ func TestSidebarSearchRowSitsAtTheTop(t *testing.T) {
 				t.Errorf("%s: %q at y=%.0f–%.0f is not the sidebar's first row under the band", route.name, name, r.Y, r.Y+r.H)
 			}
 		}
-		if field.W <= gorexIconBtn || math.Abs(float64(toggle.W-gorexIconBtn)) > 0.5 {
-			t.Errorf("%s: field %.1f wide, toggle %.1f wide; want a field and a %.0f-point button", route.name, field.W, toggle.W, float32(gorexIconBtn))
+		if leading.W <= gorexIconBtn || math.Abs(float64(toggle.W-gorexIconBtn)) > 0.5 {
+			t.Errorf("%s: leading %.1f wide, toggle %.1f wide; want a wide leading control and a %.0f-point button", route.name, leading.W, toggle.W, float32(gorexIconBtn))
 		}
-		if toggle.X < field.X+field.W-0.5 || math.Abs(float64(toggle.Y+toggle.H/2-(field.Y+field.H/2))) > 0.5 {
-			t.Errorf("%s: the Sessions toggle (%+v) must sit at the right end of the field's row (%+v)", route.name, toggle, field)
+		if toggle.X < searchBtn.X+searchBtn.W-0.5 || math.Abs(float64(toggle.Y+toggle.H/2-(searchBtn.Y+searchBtn.H/2))) > 0.5 {
+			t.Errorf("%s: the Sessions toggle (%+v) must sit right of Search (%+v) on one row", route.name, toggle, searchBtn)
 		}
 		if i == 0 {
-			baseSearch, baseToggle = field, toggle
+			baseRowY, baseToggle = leading.Y, toggle
 			continue
 		}
-		if math.Abs(float64(field.X-baseSearch.X)) > 0.5 || math.Abs(float64(field.Y-baseSearch.Y)) > 0.5 ||
+		if math.Abs(float64(leading.Y-baseRowY)) > 0.5 ||
 			math.Abs(float64(toggle.X-baseToggle.X)) > 0.5 || math.Abs(float64(toggle.Y-baseToggle.Y)) > 0.5 {
-			t.Errorf("%s: the row moved (field %+v, toggle %+v; was %+v, %+v) — entering a page must not move it", route.name, field, toggle, baseSearch, baseToggle)
+			t.Errorf("%s: the row moved (leadingY=%.1f, toggle %+v; was %.1f, %+v) — entering a page must not move it", route.name, leading.Y, toggle, baseRowY, baseToggle)
 		}
 	}
 }

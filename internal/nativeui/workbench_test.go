@@ -37,6 +37,7 @@ func workbenchTestShell(t *testing.T) *Shell {
 
 func TestWorkbenchSidebarShowsSharedCardRows(t *testing.T) {
 	shell := workbenchTestShell(t)
+	shell.setAgentsSort(agentSortWorkspace)
 	tester := ui.NewTester(shell.View, 1200, 800)
 	// Compact rows (2026-10-05, retitled 2026-10-30): one row per agent,
 	// the session title as the label. Both seeded agents share project

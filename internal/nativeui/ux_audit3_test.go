@@ -134,6 +134,7 @@ func TestVoiceSettingsLiveOnTheirOwnPage(t *testing.T) {
 func TestAgentGroupDrawsSharedGitFactsOnce(t *testing.T) {
 	s := NewShell()
 	s.loading = false
+	s.setAgentsSort(agentSortWorkspace)
 	s.workbench.markers = agent.NewMarkerStore()
 	s.workbench.directory = agent.NewAgentDirectory()
 	s.projection.Agents = []herdr.Agent{{PaneID: "p1"}, {PaneID: "p2"}, {PaneID: "p3"}}
