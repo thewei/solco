@@ -381,8 +381,11 @@ func TestSidebarTimelineWorkingFirstAndClosedHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	tester.Frame()
-	if !s.confirmOpen || s.confirmKind != "history-continue" || s.confirmTarget != "codex:closed-1" {
-		t.Fatalf("clicking closed history must prompt to reopen and continue; confirmOpen=%v kind=%q target=%q", s.confirmOpen, s.confirmKind, s.confirmTarget)
+	if got := s.router.Path(); got != "/history/codex:closed-1" {
+		t.Fatalf("clicking closed history must open session detail; route=%q want /history/codex:closed-1", got)
+	}
+	if s.confirmOpen {
+		t.Fatal("clicking closed history should open detail first, not immediately pop continue confirm")
 	}
 }
 

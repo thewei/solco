@@ -20,6 +20,7 @@ import (
 	"github.com/thewei/solco/internal/commandcenter"
 	"github.com/thewei/solco/internal/herdr"
 	"github.com/thewei/solco/internal/history"
+	"github.com/thewei/solco/internal/settings"
 )
 
 func (s *Shell) sidebar(c *ui.Context) {
@@ -61,8 +62,12 @@ func (s *Shell) sidebar(c *ui.Context) {
 			// the Hosts groups. The Agents header's
 			// hover icon opens the list's sort menu (2026-11-02 user request):
 			// by time (Working first), by Workspace group, by state.
+			agentsCount := len(s.filteredWorkbenchCards())
+			if agentsCount == 0 {
+				agentsCount = len(s.filteredSidebarHistory())
+			}
 			s.sidebarSection(c, sidebarSectionSpec{
-				Key: "section:agents", Title: "Agents", Count: len(s.filteredWorkbenchCards()),
+				Key: "section:agents", Title: "Agents", Count: agentsCount,
 				Action: &treeRowAction{Label: "Sort Agents", Glyph: iconSort, Menu: s.agentSortMenu},
 				Menu:   s.agentSortMenu,
 			}, &s.agentsOpen, func() {
@@ -533,6 +538,41 @@ type sidebarWorkspaceOption struct {
 	Latest      time.Time
 }
 
+// extractHistoryWorkspaceOptions deduplicates project paths from history
+// summaries so the workspace selector can search across older projects.
+func extractHistoryWorkspaceOptions(rows []history.SessionSummary) []sidebarWorkspaceOption {
+	byKey := map[string]*sidebarWorkspaceOption{}
+	var order []string
+	for _, summary := range rows {
+		meta := summary.Meta
+		key := cleanWorkspaceFilter(meta.ProjectPath)
+		if key == "" {
+			continue
+		}
+		var at time.Time
+		if meta.UpdatedAt > 0 {
+			at = time.UnixMilli(meta.UpdatedAt)
+		}
+		opt, ok := byKey[key]
+		if !ok {
+			label := strings.TrimSpace(meta.ProjectName)
+			if label == "" {
+				label = shortDir(key)
+			}
+			opt = &sidebarWorkspaceOption{Key: key, Label: label, Latest: at}
+			byKey[key] = opt
+			order = append(order, key)
+		} else if at.After(opt.Latest) {
+			opt.Latest = at
+		}
+	}
+	out := make([]sidebarWorkspaceOption, 0, len(order))
+	for _, key := range order {
+		out = append(out, *byKey[key])
+	}
+	return out
+}
+
 // sidebarWorkspaceOptions collects distinct workspaces from the live Herdr
 // projection and the cached sidebar history, active workspaces first.
 func (s *Shell) sidebarWorkspaceOptions() []sidebarWorkspaceOption {
@@ -579,6 +619,9 @@ func (s *Shell) sidebarWorkspaceOptions() []sidebarWorkspaceOption {
 			label = shortDir(prj.CWD)
 		}
 		add(key, label, activeByProject[prj.ID], latestByProject[prj.ID])
+	}
+	for _, opt := range s.sidebarHistoryWorkspaces {
+		add(opt.Key, opt.Label, 0, opt.Latest)
 	}
 	for _, summary := range s.sidebarHistory {
 		meta := summary.Meta
@@ -637,9 +680,25 @@ func (s *Shell) sidebarWorkspaceLabel() string {
 	return shortDir(s.sidebarWorkspace)
 }
 
-// setSidebarWorkspace updates the global sidebar workspace filter.
+// setSidebarWorkspace updates the global sidebar workspace filter, reloads
+// scoped sidebar history, and persists the choice.
 func (s *Shell) setSidebarWorkspace(key string) {
-	s.sidebarWorkspace = cleanWorkspaceFilter(key)
+	next := cleanWorkspaceFilter(key)
+	if next == s.sidebarWorkspace {
+		return
+	}
+	s.sidebarWorkspace = next
+	s.sidebarHistoryLimit = sidebarHistoryInitialLimit
+	s.sidebarHistoryLoaded = false
+	if s.hist.service != nil {
+		s.requestSidebarHistory()
+	}
+	if s.settingsService != nil {
+		s.applySettings(func(v *settings.Settings) error {
+			v.Session.SidebarWorkspace = next
+			return nil
+		})
+	}
 }
 
 // matchesSidebarWorkspace reports whether an item belonging to projectID /
@@ -732,7 +791,13 @@ func (s *Shell) sidebarWorkspacePanel(c *ui.Context) {
 		s.workspaceSelectorFilter = ""
 	}
 	ui.Column(c).Width(260).Padding(sp.S).Gap(sp.XS).Children(func() {
-		if switcherSearch(c, &s.workspaceSelectorFilter, "Filter workspaces") {
+		field := searchField(c, &s.workspaceSelectorFilter).FillWidth().AutoFocus().Label("Filter workspaces")
+		if field.Shortcut(0, ui.KeyEscape) {
+			s.workspaceSelectorOpen = false
+			s.workspaceSelectorFilter = ""
+			return
+		}
+		if field.Submitted() {
 			switch {
 			case len(matches) > 0 && (s.workspaceSelectorFilter != "" || !showAll):
 				choose(matches[0].Key)
@@ -745,7 +810,10 @@ func (s *Shell) sidebarWorkspacePanel(c *ui.Context) {
 		ui.Scroll(c).FillWidth().MaxHeight(switcherListMaxHeight).Children(func() {
 			ui.Column(c).FillWidth().Gap(1).Children(func() {
 				if showAll {
-					row := crumbItemRow(c, visualMark{svg: iconFolder}, "All Workspaces", agent.OpUnknown, s.sidebarWorkspace == "")
+					var row ui.Element
+					ui.Box(c.Key("ws-opt:all")).FillWidth().Children(func() {
+						row = crumbItemRow(c, visualMark{svg: iconFolder}, "All Workspaces", agent.OpUnknown, s.sidebarWorkspace == "")
+					})
 					if row.Clicked() {
 						choose("")
 					}
@@ -755,7 +823,10 @@ func (s *Shell) sidebarWorkspacePanel(c *ui.Context) {
 				}
 				for _, opt := range matches {
 					key := opt.Key
-					row := crumbItemRow(c, visualMark{svg: iconFolder}, opt.Label, agent.OpUnknown, s.sidebarWorkspace == key)
+					var row ui.Element
+					ui.Box(c.Key("ws-opt:" + key)).FillWidth().Children(func() {
+						row = crumbItemRow(c, visualMark{svg: iconFolder}, opt.Label, agent.OpUnknown, s.sidebarWorkspace == key)
+					})
 					if row.Clicked() {
 						choose(key)
 					}
@@ -763,7 +834,10 @@ func (s *Shell) sidebarWorkspacePanel(c *ui.Context) {
 			})
 		})
 		ui.Divider(c)
-		addRow := crumbItemRow(c, visualMark{svg: iconPlus}, "New Workspace from Folder…", agent.OpUnknown, false)
+		var addRow ui.Element
+		ui.Box(c.Key("ws-opt:new")).FillWidth().Children(func() {
+			addRow = crumbItemRow(c, visualMark{svg: iconPlus}, "New Workspace from Folder…", agent.OpUnknown, false)
+		})
 		if addRow.Clicked() {
 			s.workspaceSelectorOpen = false
 			s.workspaceSelectorFilter = ""
@@ -1087,11 +1161,29 @@ func (s *Shell) agentCardItem(c *ui.Context, card agent.AgentCardModel, dupProje
 	hasFolder := len(card.Subagents) > 0 || hasSvc
 	isExpanded := (len(card.Subagents) > 0 && !s.subagentsFolded(card, time.Now())) || (hasSvc && s.agentServiceExpanded(card))
 	if s.nav.agents.row(c, row, navRow{Key: "agent:" + strings.TrimPrefix(subKey, "sub:"), Folder: hasFolder, Expanded: isExpanded}) {
-		if len(card.Subagents) > 0 {
-			s.toggleSubagentFold(card)
-		}
-		if hasSvc {
-			s.toggleAgentServiceFold(card)
+		if isExpanded {
+			if len(card.Subagents) > 0 {
+				if s.foldedAgents == nil {
+					s.foldedAgents = map[string]bool{}
+				}
+				s.foldedAgents[subagentFoldKey(card)] = true
+			}
+			if hasSvc && s.expandedAgentServices != nil {
+				delete(s.expandedAgentServices, serviceFoldKey(card))
+			}
+		} else {
+			if len(card.Subagents) > 0 {
+				if s.foldedAgents == nil {
+					s.foldedAgents = map[string]bool{}
+				}
+				s.foldedAgents[subagentFoldKey(card)] = false
+			}
+			if hasSvc {
+				if s.expandedAgentServices == nil {
+					s.expandedAgentServices = map[string]bool{}
+				}
+				s.expandedAgentServices[serviceFoldKey(card)] = true
+			}
 		}
 	}
 	row.FocusRing(false)
@@ -1136,22 +1228,34 @@ func (s *Shell) agentCardItem(c *ui.Context, card agent.AgentCardModel, dupProje
 		nil)
 }
 
+// openHistoryAgentFromSidebar opens a history row from the sidebar Agents
+// timeline: if the session is already open in a live pane, jump straight to
+// that panel; otherwise open its read-only detail page so the user can browse
+// the transcript and optionally choose to continue it.
+func (s *Shell) openHistoryAgentFromSidebar(meta history.SessionMeta) {
+	if live, ok := s.liveSessionFor(meta); ok {
+		s.goToPane(live.PaneID)
+		return
+	}
+	s.router.Push("/history/" + meta.Key)
+}
+
 // historyAgentItem renders one closed historical conversation in the sidebar
-// Agents timeline. Left click prompts to reopen and continue via Herdr; the
-// context menu also offers Continue in another Agent, read-only transcript
-// view, and Move to Trash.
+// Agents timeline. Left click opens its detail view (or live panel if already
+// running); the context menu also offers Continue, Continue in another Agent,
+// and Move to Trash.
 func (s *Shell) historyAgentItem(c *ui.Context, summary history.SessionSummary, hideProject bool) {
 	meta := summary.Meta
 	row := s.historyAgentRow(c, summary, hideProject)
 	if s.nav.agents.row(c, row, navRow{Key: "hist:" + meta.Key}) {
-		s.requestContinue(meta, nil)
+		s.openHistoryAgentFromSidebar(meta)
 	}
 	row.FocusRing(false)
 	if s.nav.agents.showsCursor(row) || row.Focused() {
 		row.Background(designTokens(c.Theme().Dark).SidebarSelect)
 	}
 	if row.Clicked() {
-		s.requestContinue(meta, nil)
+		s.openHistoryAgentFromSidebar(meta)
 	}
 	row.ContextMenu(func(m *ui.Menu) {
 		s.continueMenuItems(m, meta)

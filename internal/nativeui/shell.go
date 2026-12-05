@@ -94,13 +94,14 @@ type Shell struct {
 
 	// sidebarHistory caches recent read-only history sessions for the
 	// sidebar Agents timeline so closed sessions appear below live agents.
-	sidebarHistory        []history.SessionSummary
-	sidebarHistoryLimit   int
-	sidebarHistoryLoaded  bool
-	sidebarHistoryLoading bool
-	sidebarHistoryHasMore bool
-	sidebarHistoryGen     atomic.Uint64
-	sidebarHistoryCancel  context.CancelFunc
+	sidebarHistory           []history.SessionSummary
+	sidebarHistoryWorkspaces []sidebarWorkspaceOption
+	sidebarHistoryLimit      int
+	sidebarHistoryLoaded     bool
+	sidebarHistoryLoading    bool
+	sidebarHistoryHasMore    bool
+	sidebarHistoryGen        atomic.Uint64
+	sidebarHistoryCancel     context.CancelFunc
 
 	// agentsSort is the sidebar Agents list's grouping mode (settings.Session.
 	// AgentsSort): "" or "time" = by time (Working pinned first), "workspace" =

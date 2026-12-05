@@ -305,8 +305,9 @@ func (s *Shell) feedRecentFromHistory(summaries []history.SessionSummary) {
 }
 
 const (
-	sidebarHistoryInitialLimit = 40
-	sidebarHistoryStep         = 30
+	sidebarHistoryInitialLimit = 15
+	sidebarHistoryStep         = 20
+	sidebarWorkspaceScanLimit  = 300
 )
 
 // ensureSidebarHistory triggers the first background load of recent history
@@ -330,7 +331,9 @@ func (s *Shell) loadMoreSidebarHistory() {
 }
 
 // requestSidebarHistory fetches bounded read-only session summaries for the
-// sidebar Agents timeline on a background lane (latest-request-wins).
+// sidebar Agents timeline on a background lane (latest-request-wins), pushing
+// the active global workspace path down into the query so older workspaces are
+// never missed.
 func (s *Shell) requestSidebarHistory() {
 	service := s.hist.service
 	if service == nil {
@@ -344,15 +347,31 @@ func (s *Shell) requestSidebarHistory() {
 		limit = sidebarHistoryInitialLimit
 		s.sidebarHistoryLimit = limit
 	}
+	projectPath := ""
+	if s.sidebarWorkspace != "" && !strings.HasPrefix(s.sidebarWorkspace, "project:") {
+		projectPath = s.sidebarWorkspace
+	}
+	wantWorkspaces := len(s.sidebarHistoryWorkspaces) == 0 || projectPath == ""
 	ctx, cancel := context.WithCancel(context.Background())
 	s.sidebarHistoryCancel = cancel
 	s.sidebarHistoryLoading = true
 	gen := s.sidebarHistoryGen.Add(1)
 	query := history.HistoryQuery{
-		Limit: limit + 1,
+		ProjectPath: projectPath,
+		Limit:       limit + 1,
 	}
 	s.dispatch(func() {
 		summaries, err := service.List(ctx, query)
+		var wsOpts []sidebarWorkspaceOption
+		if err == nil && wantWorkspaces {
+			wsRows := summaries
+			if projectPath != "" || len(summaries) > limit {
+				if allRows, wsErr := service.List(ctx, history.HistoryQuery{Limit: sidebarWorkspaceScanLimit}); wsErr == nil {
+					wsRows = allRows
+				}
+			}
+			wsOpts = extractHistoryWorkspaceOptions(wsRows)
+		}
 		s.applyOnWindow(func() {
 			if gen != s.sidebarHistoryGen.Load() {
 				return
@@ -368,6 +387,9 @@ func (s *Shell) requestSidebarHistory() {
 			}
 			s.sidebarHistoryHasMore = hasMore
 			s.sidebarHistory = summaries
+			if wsOpts != nil {
+				s.sidebarHistoryWorkspaces = wsOpts
+			}
 		})
 	})
 }
