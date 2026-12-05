@@ -11,8 +11,8 @@ import (
 
 func TestMatchNativeComposerTrigger(t *testing.T) {
 	cases := []struct {
-		in    string
-		want  *nativeComposerTrigger
+		in   string
+		want *nativeComposerTrigger
 	}{
 		{"/mod", &nativeComposerTrigger{Kind: "slash", Start: 0, Query: "mod"}},
 		{"hello $sk", &nativeComposerTrigger{Kind: "dollar", Start: 6, Query: "sk"}},
@@ -237,5 +237,88 @@ func TestEstimateDraftTokensAndQuoteReply(t *testing.T) {
 	q := formatQuotedReply("line 1\nline 2")
 	if q != "> line 1\n> line 2\n\n" {
 		t.Fatalf("formatQuotedReply = %q", q)
+	}
+}
+
+func TestNativeComposerEnterSubmitsAndShiftEnterBreaksLine(t *testing.T) {
+	s := NewShell()
+	s.chatConversationID = "conv-1"
+	s.chatPaneID = "w1:p1"
+	s.nativeChat.catalogProvider = "claude"
+	s.nativeChat.catalogRoot = "/tmp"
+	s.nativeChat.catalog = ChatCatalog{
+		Commands: []ChatCatalogEntry{
+			{Name: "/compact", Detail: "Compact", Insert: "/compact"},
+			{Name: "/model", Detail: "Model", Insert: "/model"},
+		},
+	}
+
+	tester := ui.NewTester(func(c *ui.Context) {
+		s.nativeChatBody(c)
+	}, 960, 720)
+	tester.Frame()
+
+	// 1. Focus composer, type text, press Enter -> must submit and clear draft (not insert newline).
+	tester.Click("Chat composer")
+	tester.Frame()
+	tester.Type("hello world")
+	tester.Frame()
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+
+	if got := s.nativeChat.draftFor("conv-1"); got != "" {
+		t.Fatalf("draft after Enter = %q, want empty (submitted)", got)
+	}
+	hist := s.nativeChat.promptHistory["conv-1"]
+	if len(hist) != 1 || hist[0] != "hello world" {
+		t.Fatalf("promptHistory = %+v, want [\"hello world\"]", hist)
+	}
+
+	// 2. Shift+Enter must insert a newline without submitting; Enter submits both lines.
+	tester.Type("line 1")
+	tester.Key(ui.Shift, ui.KeyEnter)
+	tester.Type("line 2")
+	tester.Frame()
+	if got := s.nativeChat.draftFor("conv-1"); got != "line 1\nline 2" {
+		t.Fatalf("draft after Shift+Enter = %q, want %q", got, "line 1\\nline 2")
+	}
+	if len(s.nativeChat.promptHistory["conv-1"]) != 1 {
+		t.Fatalf("Shift+Enter must not submit, promptHistory = %+v", s.nativeChat.promptHistory["conv-1"])
+	}
+
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	if got := s.nativeChat.draftFor("conv-1"); got != "" {
+		t.Fatalf("draft after multiline Enter = %q, want empty", got)
+	}
+	hist = s.nativeChat.promptHistory["conv-1"]
+	if len(hist) != 2 || hist[1] != "line 1\nline 2" {
+		t.Fatalf("promptHistory = %+v, want 2nd entry \"line 1\\nline 2\"", hist)
+	}
+
+	// 3. Up arrow on empty draft recalls previous prompt; Down returns to empty.
+	tester.Key(0, ui.KeyUp)
+	tester.Frame()
+	if got := s.nativeChat.draftFor("conv-1"); got != "line 1\nline 2" {
+		t.Fatalf("draft after Up history recall = %q, want %q", got, "line 1\\nline 2")
+	}
+	tester.Key(0, ui.KeyDown)
+	tester.Frame()
+	if got := s.nativeChat.draftFor("conv-1"); got != "" {
+		t.Fatalf("draft after Down back to present = %q, want empty", got)
+	}
+
+	// 4. Autocomplete open: Down moves selection, Enter inserts completion (does not submit or add newline).
+	tester.Type("/")
+	tester.Frame()
+	tester.Key(0, ui.KeyDown)
+	tester.Frame()
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	if got := s.nativeChat.draftFor("conv-1"); got != "/model " {
+		t.Fatalf("draft after Down+Enter on slash menu = %q, want %q", got, "/model ")
+	}
+	if len(s.nativeChat.promptHistory["conv-1"]) != 2 {
+		t.Fatalf("autocomplete Enter must not submit, promptHistory = %+v", s.nativeChat.promptHistory["conv-1"])
 	}
 }

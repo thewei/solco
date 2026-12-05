@@ -610,6 +610,168 @@ func (s *Shell) openDraftInExternalEditor(convID string) {
 	})
 }
 
+func (s *Shell) resolveComposerSuggestions(draft string) (*nativeComposerTrigger, []nativeSuggestion) {
+	nc := &s.nativeChat
+	if nc.sugDismissedDraft != "" && nc.sugDismissedDraft != draft {
+		nc.sugDismissedDraft = ""
+	}
+	var trigger *nativeComposerTrigger
+	var suggestions []nativeSuggestion
+	if nc.sugDismissedDraft != draft {
+		trigger = matchNativeComposerTrigger(draft)
+		suggestions = s.nativeComposerSuggestions(trigger)
+	}
+	sugKey := ""
+	if trigger != nil {
+		sugKey = fmt.Sprintf("%s:%d:%s", trigger.Kind, trigger.Start, trigger.Query)
+	}
+	if sugKey != nc.lastSugKey {
+		nc.lastSugKey = sugKey
+		nc.sugPickIdx = 0
+	}
+	if len(suggestions) > 0 && (nc.sugPickIdx < 0 || nc.sugPickIdx >= len(suggestions)) {
+		nc.sugPickIdx = 0
+	}
+	return trigger, suggestions
+}
+
+// handleNativeComposerMenuKey routes navigation/confirm/dismiss keys for any
+// currently open composer popover (model, effort, plus, history search, context).
+func (s *Shell) handleNativeComposerMenuKey(convID string, state ChatBridgeState, efforts []ChatCatalogEffort, key ui.Key, mods ui.Modifiers) bool {
+	if mods != 0 {
+		return false
+	}
+	nc := &s.nativeChat
+	switch {
+	case nc.modelMenuOpen:
+		filteredModels := filteredCatalogModels(nc.catalog.Models, nc.modelSearchQuery)
+		hasPicker := nc.catalog.ModelPicker != "" && len(nc.catalog.Models) == 0
+		total := len(filteredModels)
+		if hasPicker {
+			total++
+		}
+		handled := false
+		if total > 0 {
+			if nc.menuPickIdx < 0 || nc.menuPickIdx >= total {
+				nc.menuPickIdx = 0
+			}
+			switch key {
+			case ui.KeyDown:
+				nc.menuPickIdx = (nc.menuPickIdx + 1) % total
+				handled = true
+			case ui.KeyUp:
+				nc.menuPickIdx = (nc.menuPickIdx - 1 + total) % total
+				handled = true
+			case ui.KeyEnter:
+				handled = true
+				if hasPicker && nc.menuPickIdx == 0 {
+					nc.modelMenuOpen = false
+					nc.modelSearchQuery = ""
+					s.sendChatText(nc.catalog.ModelPicker)
+				} else {
+					idx := nc.menuPickIdx
+					if hasPicker {
+						idx--
+					}
+					if idx >= 0 && idx < len(filteredModels) {
+						nc.modelSearchQuery = ""
+						s.applyNativeModelChoice(filteredModels[idx])
+					}
+				}
+			}
+		}
+		if key == ui.KeyEscape {
+			nc.modelMenuOpen = false
+			nc.modelSearchQuery = ""
+			handled = true
+		}
+		return handled
+	case nc.effortMenuOpen:
+		total := len(efforts)
+		handled := false
+		if total > 0 {
+			if nc.menuPickIdx < 0 || nc.menuPickIdx >= total {
+				nc.menuPickIdx = 0
+			}
+			switch key {
+			case ui.KeyDown:
+				nc.menuPickIdx = (nc.menuPickIdx + 1) % total
+				handled = true
+			case ui.KeyUp:
+				nc.menuPickIdx = (nc.menuPickIdx - 1 + total) % total
+				handled = true
+			case ui.KeyEnter:
+				handled = true
+				s.applyNativeEffortChoice(convID, efforts[nc.menuPickIdx])
+			}
+		}
+		if key == ui.KeyEscape {
+			nc.effortMenuOpen = false
+			handled = true
+		}
+		return handled
+	case nc.plusMenuOpen:
+		actions := s.nativePlusActions(convID, state)
+		total := len(actions)
+		handled := false
+		if total > 0 {
+			if nc.menuPickIdx < 0 || nc.menuPickIdx >= total {
+				nc.menuPickIdx = 0
+			}
+			switch key {
+			case ui.KeyDown:
+				nc.menuPickIdx = (nc.menuPickIdx + 1) % total
+				handled = true
+			case ui.KeyUp:
+				nc.menuPickIdx = (nc.menuPickIdx - 1 + total) % total
+				handled = true
+			case ui.KeyEnter:
+				handled = true
+				actions[nc.menuPickIdx].Run()
+			}
+		}
+		if key == ui.KeyEscape {
+			nc.plusMenuOpen = false
+			handled = true
+		}
+		return handled
+	case nc.historySearchOpen:
+		matches := filterPromptHistory(s.composerPromptHistoryList(convID, state), nc.historySearchQuery)
+		total := len(matches)
+		handled := false
+		if total > 0 {
+			if nc.menuPickIdx < 0 || nc.menuPickIdx >= total {
+				nc.menuPickIdx = 0
+			}
+			switch key {
+			case ui.KeyDown:
+				nc.menuPickIdx = (nc.menuPickIdx + 1) % total
+				handled = true
+			case ui.KeyUp:
+				nc.menuPickIdx = (nc.menuPickIdx - 1 + total) % total
+				handled = true
+			case ui.KeyEnter, ui.KeyTab:
+				nc.setDraft(convID, matches[nc.menuPickIdx])
+				nc.historySearchOpen = false
+				nc.historySearchQuery = ""
+				handled = true
+			}
+		}
+		if key == ui.KeyEscape {
+			nc.historySearchOpen = false
+			nc.historySearchQuery = ""
+			handled = true
+		}
+		return handled
+	case nc.contextCardOpen:
+		if key == ui.KeyEscape {
+			nc.contextCardOpen = false
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Shell) renderNativeChatComposer(c *ui.Context, state ChatBridgeState, compactOverlay bool) {
 	s.renderNativeChatComposerWithOverlay(c, state, compactOverlay, 0)
 }
@@ -630,161 +792,24 @@ func (s *Shell) renderNativeChatComposerWithOverlay(c *ui.Context, state ChatBri
 	}
 
 	draft := nc.draftFor(convID)
-	if nc.sugDismissedDraft != "" && nc.sugDismissedDraft != draft {
-		nc.sugDismissedDraft = ""
-	}
-	var trigger *nativeComposerTrigger
-	var suggestions []nativeSuggestion
-	if nc.sugDismissedDraft != draft {
-		trigger = matchNativeComposerTrigger(draft)
-		suggestions = s.nativeComposerSuggestions(trigger)
-	}
-	sugKey := ""
-	if trigger != nil {
-		sugKey = fmt.Sprintf("%s:%d:%s", trigger.Kind, trigger.Start, trigger.Query)
-	}
-	if sugKey != nc.lastSugKey {
-		nc.lastSugKey = sugKey
-		nc.sugPickIdx = 0
-	}
-	if len(suggestions) > 0 {
-		if nc.sugPickIdx < 0 || nc.sugPickIdx >= len(suggestions) {
-			nc.sugPickIdx = 0
-		}
-	}
+	trigger, suggestions := s.resolveComposerSuggestions(draft)
 
 	efforts := activeCatalogEfforts(nc.catalog, state.Model)
 
 	// Handle keyboard navigation for open popovers (model, effort, context card, autocomplete)
 	popoverHandledKey := false
-	if nc.modelMenuOpen {
-		filteredModels := filteredCatalogModels(nc.catalog.Models, nc.modelSearchQuery)
-		hasPicker := nc.catalog.ModelPicker != "" && len(nc.catalog.Models) == 0
-		total := len(filteredModels)
-		if hasPicker {
-			total++
-		}
-		if total > 0 {
-			if nc.menuPickIdx < 0 || nc.menuPickIdx >= total {
-				nc.menuPickIdx = 0
+	if nc.modelMenuOpen || nc.effortMenuOpen || nc.plusMenuOpen || nc.historySearchOpen || nc.contextCardOpen {
+		for _, key := range []ui.Key{ui.KeyDown, ui.KeyUp, ui.KeyEnter, ui.KeyTab, ui.KeyEscape} {
+			if key == ui.KeyTab && !nc.historySearchOpen {
+				continue
 			}
-			if c.Shortcut(0, ui.KeyDown) {
-				nc.menuPickIdx = (nc.menuPickIdx + 1) % total
+			if c.Shortcut(0, key) && s.handleNativeComposerMenuKey(convID, state, efforts, key, 0) {
 				popoverHandledKey = true
-			} else if c.Shortcut(0, ui.KeyUp) {
-				nc.menuPickIdx = (nc.menuPickIdx - 1 + total) % total
-				popoverHandledKey = true
-			} else if c.Shortcut(0, ui.KeyEnter) {
-				popoverHandledKey = true
-				if hasPicker && nc.menuPickIdx == 0 {
-					nc.modelMenuOpen = false
-					nc.modelSearchQuery = ""
-					s.sendChatText(nc.catalog.ModelPicker)
-				} else {
-					idx := nc.menuPickIdx
-					if hasPicker {
-						idx--
-					}
-					if idx >= 0 && idx < len(filteredModels) {
-						nc.modelSearchQuery = ""
-						s.applyNativeModelChoice(filteredModels[idx])
-					}
-				}
+				draft = nc.draftFor(convID)
 			}
-		}
-		if c.Shortcut(0, ui.KeyEscape) {
-			nc.modelMenuOpen = false
-			nc.modelSearchQuery = ""
-			popoverHandledKey = true
-		}
-	} else if nc.effortMenuOpen {
-		total := len(efforts)
-		if total > 0 {
-			if nc.menuPickIdx < 0 || nc.menuPickIdx >= total {
-				nc.menuPickIdx = 0
-			}
-			if c.Shortcut(0, ui.KeyDown) {
-				nc.menuPickIdx = (nc.menuPickIdx + 1) % total
-				popoverHandledKey = true
-			} else if c.Shortcut(0, ui.KeyUp) {
-				nc.menuPickIdx = (nc.menuPickIdx - 1 + total) % total
-				popoverHandledKey = true
-			} else if c.Shortcut(0, ui.KeyEnter) {
-				popoverHandledKey = true
-				s.applyNativeEffortChoice(convID, efforts[nc.menuPickIdx])
-			}
-		}
-		if c.Shortcut(0, ui.KeyEscape) {
-			nc.effortMenuOpen = false
-			popoverHandledKey = true
-		}
-	} else if nc.plusMenuOpen {
-		actions := s.nativePlusActions(convID, state)
-		total := len(actions)
-		if total > 0 {
-			if nc.menuPickIdx < 0 || nc.menuPickIdx >= total {
-				nc.menuPickIdx = 0
-			}
-			if c.Shortcut(0, ui.KeyDown) {
-				nc.menuPickIdx = (nc.menuPickIdx + 1) % total
-				popoverHandledKey = true
-			} else if c.Shortcut(0, ui.KeyUp) {
-				nc.menuPickIdx = (nc.menuPickIdx - 1 + total) % total
-				popoverHandledKey = true
-			} else if c.Shortcut(0, ui.KeyEnter) {
-				popoverHandledKey = true
-				actions[nc.menuPickIdx].Run()
-			}
-		}
-		if c.Shortcut(0, ui.KeyEscape) {
-			nc.plusMenuOpen = false
-			popoverHandledKey = true
-		}
-	} else if nc.historySearchOpen {
-		matches := filterPromptHistory(s.composerPromptHistoryList(convID, state), nc.historySearchQuery)
-		total := len(matches)
-		if total > 0 {
-			if nc.menuPickIdx < 0 || nc.menuPickIdx >= total {
-				nc.menuPickIdx = 0
-			}
-			if c.Shortcut(0, ui.KeyDown) {
-				nc.menuPickIdx = (nc.menuPickIdx + 1) % total
-				popoverHandledKey = true
-			} else if c.Shortcut(0, ui.KeyUp) {
-				nc.menuPickIdx = (nc.menuPickIdx - 1 + total) % total
-				popoverHandledKey = true
-			} else if c.Shortcut(0, ui.KeyEnter) || c.Shortcut(0, ui.KeyTab) {
-				nc.setDraft(convID, matches[nc.menuPickIdx])
-				draft = matches[nc.menuPickIdx]
-				nc.historySearchOpen = false
-				nc.historySearchQuery = ""
-				popoverHandledKey = true
-			}
-		}
-		if c.Shortcut(0, ui.KeyEscape) {
-			nc.historySearchOpen = false
-			nc.historySearchQuery = ""
-			popoverHandledKey = true
-		}
-	} else if nc.contextCardOpen {
-		if c.Shortcut(0, ui.KeyEscape) {
-			nc.contextCardOpen = false
-			popoverHandledKey = true
 		}
 	} else if len(suggestions) > 0 && trigger != nil {
-		if c.Shortcut(0, ui.KeyDown) {
-			nc.sugPickIdx = (nc.sugPickIdx + 1) % len(suggestions)
-			popoverHandledKey = true
-		} else if c.Shortcut(0, ui.KeyUp) {
-			nc.sugPickIdx = (nc.sugPickIdx - 1 + len(suggestions)) % len(suggestions)
-			popoverHandledKey = true
-		} else if c.Shortcut(0, ui.KeyEnter) || c.Shortcut(0, ui.KeyTab) {
-			chosen := suggestions[nc.sugPickIdx]
-			next := draft[:trigger.Start] + chosen.Insert
-			nc.setDraft(convID, next)
-			draft = next
-			popoverHandledKey = true
-		} else if c.Shortcut(0, ui.KeyEscape) {
+		if c.Shortcut(0, ui.KeyEscape) {
 			nc.sugDismissedDraft = draft
 			suggestions = nil
 			popoverHandledKey = true
@@ -960,6 +985,112 @@ func (s *Shell) renderNativeChatComposerWithOverlay(c *ui.Context, state ChatBri
 				}
 				field := composerTextArea(c.Key("chat-composer-input:"+convID), &inputVal).
 					FillWidth().Height(fieldH).Placeholder(placeholder).Label("Chat composer")
+				if nc.pendingCursorEndConv == convID {
+					nc.pendingCursorEndConv = ""
+					n := utf8.RuneCountInString(inputVal)
+					field.SetTextSelection(n, n)
+				}
+				field.OnTextKey(func(k ui.TextKey) bool {
+					if nc.modelMenuOpen || nc.effortMenuOpen || nc.plusMenuOpen || nc.historySearchOpen || nc.contextCardOpen {
+						if s.handleNativeComposerMenuKey(convID, state, efforts, k.Key, k.Mods) {
+							if next := nc.draftFor(convID); next != k.Text() {
+								k.SetText(next)
+								nc.pendingCursorEndConv = convID
+							}
+							return true
+						}
+					}
+					liveDraft := k.Text()
+					liveTrigger, liveSuggestions := s.resolveComposerSuggestions(liveDraft)
+					if len(liveSuggestions) > 0 && liveTrigger != nil {
+						switch {
+						case k.Key == ui.KeyDown && k.Mods == 0:
+							nc.sugPickIdx = (nc.sugPickIdx + 1) % len(liveSuggestions)
+							return true
+						case k.Key == ui.KeyUp && k.Mods == 0:
+							nc.sugPickIdx = (nc.sugPickIdx - 1 + len(liveSuggestions)) % len(liveSuggestions)
+							return true
+						case (k.Key == ui.KeyEnter || k.Key == ui.KeyTab) && k.Mods == 0:
+							chosen := liveSuggestions[nc.sugPickIdx]
+							next := liveDraft[:liveTrigger.Start] + chosen.Insert
+							nc.setDraft(convID, next)
+							k.SetText(next)
+							nc.pendingCursorEndConv = convID
+							return true
+						}
+					}
+					if compactOverlay && isWorking && k.Key == ui.KeyB && k.Mods == ui.Ctrl {
+						s.sendTUIAgentKeys(state.PaneID, []string{"ctrl+b"})
+						return true
+					}
+					if k.Key == ui.KeyEnter {
+						switch k.Mods {
+						case ui.Shift:
+							return false
+						case ui.Cmd, ui.Ctrl:
+							nc.setDraft(convID, liveDraft)
+							s.submitNativeChat(convID, true)
+							k.SetText(nc.draftFor(convID))
+							return true
+						case 0, ui.Alt:
+							nc.setDraft(convID, liveDraft)
+							s.submitNativeChat(convID, false)
+							k.SetText(nc.draftFor(convID))
+							return true
+						}
+						return false
+					}
+					if len(state.QueuedItems) > 0 && ((liveDraft == "" && k.Key == ui.KeyUp && k.Mods == 0) || (k.Key == ui.KeyUp && k.Mods == ui.Alt)) {
+						last := state.QueuedItems[len(state.QueuedItems)-1]
+						nc.setDraft(convID, last.Text)
+						k.SetText(last.Text)
+						nc.pendingCursorEndConv = convID
+						if last.ID != "" {
+							id := last.ID
+							bridge := NewChatBridge(s)
+							s.dispatch(func() { _, _ = bridge.CancelQueuedItem(context.Background(), id) })
+						} else {
+							s.cancelChatFollowUp()
+						}
+						return true
+					}
+					if (liveDraft == "" || nc.historyCursor[convID] > 0) && k.Key == ui.KeyUp && k.Mods == 0 {
+						hist := s.composerPromptHistoryList(convID, state)
+						if len(hist) > 0 {
+							cur := nc.historyCursor[convID]
+							if cur == 0 {
+								nc.historySavedDraft[convID] = liveDraft
+							}
+							if cur < len(hist) {
+								cur++
+								nc.historyCursor[convID] = cur
+								next := hist[len(hist)-cur]
+								nc.setDraft(convID, next)
+								k.SetText(next)
+								nc.pendingCursorEndConv = convID
+							}
+						}
+						return true
+					}
+					if nc.historyCursor[convID] > 0 && k.Key == ui.KeyDown && k.Mods == 0 {
+						hist := s.composerPromptHistoryList(convID, state)
+						cur := nc.historyCursor[convID] - 1
+						var next string
+						if cur <= 0 {
+							delete(nc.historyCursor, convID)
+							next = nc.historySavedDraft[convID]
+							delete(nc.historySavedDraft, convID)
+						} else {
+							nc.historyCursor[convID] = cur
+							next = hist[len(hist)-cur]
+						}
+						nc.setDraft(convID, next)
+						k.SetText(next)
+						nc.pendingCursorEndConv = convID
+						return true
+					}
+					return false
+				})
 				if inputVal != draft {
 					if rem, pasted, isLong := extractLongPaste(draft, inputVal); isLong {
 						nc.addPastedSnippet(convID, pasted)
@@ -1015,26 +1146,8 @@ func (s *Shell) renderNativeChatComposerWithOverlay(c *ui.Context, state ChatBri
 				if focused && !popoverHandledKey {
 					if compactOverlay && c.Shortcut(ui.Shift, ui.KeyTab) {
 						s.sendTUIAgentKeys(state.PaneID, []string{"shift+tab"})
-					} else if compactOverlay && isWorking && c.Shortcut(ui.Ctrl, ui.KeyB) {
-						s.sendTUIAgentKeys(state.PaneID, []string{"ctrl+b"})
 					} else if compactOverlay && isWorking && draft == "" && c.Shortcut(ui.Ctrl, ui.KeyC) {
 						s.sendTUIAgentKeys(state.PaneID, []string{"ctrl+c"})
-					} else if c.Shortcut(ui.Cmd, ui.KeyEnter) || c.Shortcut(ui.Ctrl, ui.KeyEnter) {
-						s.submitNativeChat(convID, true)
-					} else if c.Shortcut(ui.Alt, ui.KeyEnter) {
-						s.submitNativeChat(convID, false)
-					} else if c.Shortcut(0, ui.KeyEnter) {
-						s.submitNativeChat(convID, false)
-					} else if len(state.QueuedItems) > 0 && ((draft == "" && c.Shortcut(0, ui.KeyUp)) || c.Shortcut(ui.Alt, ui.KeyUp)) {
-						last := state.QueuedItems[len(state.QueuedItems)-1]
-						nc.setDraft(convID, last.Text)
-						if last.ID != "" {
-							id := last.ID
-							bridge := NewChatBridge(s)
-							s.dispatch(func() { _, _ = bridge.CancelQueuedItem(context.Background(), id) })
-						} else {
-							s.cancelChatFollowUp()
-						}
 					} else if c.Shortcut(0, ui.KeyEscape) {
 						if compactOverlay && draft == "" {
 							if isWorking {
@@ -1049,30 +1162,6 @@ func (s *Shell) renderNativeChatComposerWithOverlay(c *ui.Context, state ChatBri
 									s.tuiComposer.lastEscAt = now
 								}
 							}
-						}
-					} else if (draft == "" || nc.historyCursor[convID] > 0) && c.Shortcut(0, ui.KeyUp) {
-						hist := s.composerPromptHistoryList(convID, state)
-						if len(hist) > 0 {
-							cur := nc.historyCursor[convID]
-							if cur == 0 {
-								nc.historySavedDraft[convID] = draft
-							}
-							if cur < len(hist) {
-								cur++
-								nc.historyCursor[convID] = cur
-								nc.setDraft(convID, hist[len(hist)-cur])
-							}
-						}
-					} else if nc.historyCursor[convID] > 0 && c.Shortcut(0, ui.KeyDown) {
-						hist := s.composerPromptHistoryList(convID, state)
-						cur := nc.historyCursor[convID] - 1
-						if cur <= 0 {
-							delete(nc.historyCursor, convID)
-							nc.setDraft(convID, nc.historySavedDraft[convID])
-							delete(nc.historySavedDraft, convID)
-						} else {
-							nc.historyCursor[convID] = cur
-							nc.setDraft(convID, hist[len(hist)-cur])
 						}
 					}
 				}

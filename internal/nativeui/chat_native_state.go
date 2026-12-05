@@ -55,17 +55,18 @@ type nativeChatState struct {
 	fileQuery        string
 	fileQueryPending bool
 
-	modelMenuOpen     bool
-	modelSearchQuery  string
-	effortMenuOpen    bool
-	plusMenuOpen      bool
-	selectedEffort    map[string]string
-	menuPickIdx       int
-	sugPickIdx        int
-	lastSugKey        string
-	sugDismissedDraft string
-	composerFocused   map[string]bool
-	composerBoxHeight float32
+	modelMenuOpen        bool
+	modelSearchQuery     string
+	effortMenuOpen       bool
+	plusMenuOpen         bool
+	selectedEffort       map[string]string
+	menuPickIdx          int
+	sugPickIdx           int
+	lastSugKey           string
+	sugDismissedDraft    string
+	pendingCursorEndConv string
+	composerFocused      map[string]bool
+	composerBoxHeight    float32
 	// composerTrailingW is the width of the toolbar's right cluster (token
 	// estimate, context ring, Stop, Send) as last laid out: what the Model /
 	// Effort chips must leave free (chat_native_chips.go).
