@@ -27,7 +27,7 @@ func TestHerdrBootstrapHidesWorkspaceChromeAndCentersLoader(t *testing.T) {
 		label.Y+label.H/2 < 315 || label.Y+label.H/2 > 490 {
 		t.Fatalf("loading label is not centered within the window: %+v", label)
 	}
-	for _, hidden := range []string{"Hide Sidebar", "Search files", "Search", "History view", "Settings", "Workspace", "Agents"} {
+	for _, hidden := range []string{"Hide Sidebar", "Search files", "Search", "Settings", "Workspace", "Agents"} {
 		if tt.HasText(hidden) {
 			t.Fatalf("%q must not mount during bootstrap: %q", hidden, tt.Texts())
 		}
@@ -57,7 +57,7 @@ func TestHerdrBootstrapErrorOffersRetryWithoutLeakingMenus(t *testing.T) {
 			t.Fatalf("bootstrap error missing %q: %q", label, tt.Texts())
 		}
 	}
-	if tt.HasText("History view") || tt.HasText("Settings") {
+	if tt.HasText("Search") || tt.HasText("Settings") {
 		t.Fatalf("error page mounted active workspace: %q", tt.Texts())
 	}
 }

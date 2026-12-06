@@ -48,12 +48,11 @@ var (
 
 // The menu bar's accelerators, one place for the menu and the Keyboard
 // Shortcuts sheet (shortcuts_sheet.go) so a listed key is a bound key. The
-// pages take ⌘1, ⌘3, ⌘5 and ⌘6 (⌘6 only exists while the automations gate is
-// open); ⌘2 and ⌘4 went with the Git and Files pages (2026-11-08) and the other
-// keys kept their places. Tabs take ⌥⌘1–9.
+// pages take ⌘1, ⌘5 and ⌘6 (⌘6 only exists while the automations gate is
+// open); ⌘2 and ⌘4 went with the Git and Files pages (2026-11-08), ⌘3 with the
+// Sessions page (2026-12-06), and the other keys kept their places. Tabs take ⌥⌘1–9.
 const (
 	accelWorkspace     = "CmdOrCtrl+1"
-	accelSessions      = "CmdOrCtrl+3"
 	accelHosts         = "CmdOrCtrl+5"
 	accelNewTab        = "CmdOrCtrl+T"
 	accelCloseTab      = "CmdOrCtrl+W"

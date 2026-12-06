@@ -47,7 +47,6 @@ func (s *Shell) MenuBar(checkForUpdates *mygo.MenuItem) *mygo.Menu {
 
 	goMenu := []*mygo.MenuItem{
 		do("Workspace", accelWorkspace, s.ShowWorkspaceFromMenu),
-		nav("Sessions", accelSessions, routeHistory),
 		nav("Hosts", accelHosts, routeHosts),
 	}
 	// ⌘6 exists only while the automations gate is open — the menu is built

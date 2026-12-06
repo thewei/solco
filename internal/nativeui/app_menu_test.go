@@ -91,7 +91,7 @@ func TestMenuBarFollowsTheMacConventions(t *testing.T) {
 	// Files pages and are not reused), ⇧⌘P is the Command Center.
 	goMenu := menuNamed(t, menu, "Go").Submenu
 	for label, want := range map[string]string{
-		"Workspace": "CmdOrCtrl+1", "Sessions": "CmdOrCtrl+3",
+		"Workspace": "CmdOrCtrl+1",
 		"Hosts": "CmdOrCtrl+5", "Command Center": "CmdOrCtrl+Shift+P",
 	} {
 		if item := menuItemNamed(goMenu, label); item == nil || item.Accelerator != want {
@@ -152,7 +152,7 @@ func TestWindowMenuCarriesTheAlwaysOnTopCheckbox(t *testing.T) {
 }
 
 // homeDestination is the name the palette and the Go menu give the Terminal's
-// page. The sidebar's way there is the Back foot of Sessions and Hosts (the
+// page. The sidebar's way there is the Back foot of Hosts (the
 // view-tab strip went, 2026-11-08).
 var homeDestination = struct{ control, name string }{"Back", "Workspace"}
 
@@ -161,7 +161,6 @@ var homeDestination = struct{ control, name string }{"Back", "Workspace"}
 // and the Go menu — give it. Hosts has no sidebar control any more: the
 // Command Center pins it (U11).
 var viewDestinations = []struct{ control, name string }{
-	{"History view", "Sessions"},
 	{"", "Hosts"},
 }
 
@@ -232,9 +231,6 @@ func TestNamingTheCurrentViewKeepsIt(t *testing.T) {
 	}
 	// The pages leave the Workspace surface as the shell had it.
 	want := func(s *Shell, name string) string {
-		if name == "Sessions" {
-			return routeHistory + "|" + string(s.surface.current())
-		}
 		return routeHosts + "|" + string(s.surface.current())
 	}
 	for _, via := range []string{"palette", "menu"} {
@@ -263,7 +259,6 @@ func TestNamingTheCurrentViewKeepsIt(t *testing.T) {
 func TestWorkspaceLandsTheTerminalFromAnySurface(t *testing.T) {
 	starts := map[string]func(s *Shell){
 		"Chat":     func(s *Shell) { s.surface.openChat(s.workspaceContext()) },
-		"Sessions": func(s *Shell) { s.router.Push(routeHistory) },
 		"Hosts":    func(s *Shell) { s.router.Push(routeHosts) },
 	}
 	for _, via := range []string{"palette", "menu"} {
@@ -415,12 +410,12 @@ func TestRetiredPagesLeaveNoEntry(t *testing.T) {
 	s.projection = herdr.Projection{Protocol: 22}
 	tester := ui.NewTester(s.View, 1200, 800)
 	tester.Frame()
-	for _, label := range []string{"Search", "History view"} {
+	for _, label := range []string{"Search"} {
 		if !tester.HasText(label) {
 			t.Errorf("the sidebar's top row lost %q; texts=%q", label, tester.Texts())
 		}
 	}
-	for _, gone := range []string{"Changes view", "Files view", "Terminal view", "Hosts view", "Automations view"} {
+	for _, gone := range []string{"History view", "Changes view", "Files view", "Terminal view", "Hosts view", "Automations view"} {
 		if tester.HasText(gone) {
 			t.Errorf("the sidebar still carries the retired %q", gone)
 		}

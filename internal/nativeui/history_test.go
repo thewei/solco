@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/thewei/solco/internal/history"
 )
 
@@ -62,47 +61,6 @@ func newHistoryTestShell(t *testing.T) (*Shell, *history.Catalog, string) {
 	return shell, catalog, home
 }
 
-func TestHistoryListRendersRealSessionsWithFilters(t *testing.T) {
-	shell, _, _ := newHistoryTestShell(t)
-	shell.router.Replace("/history")
-	tester := ui.NewTester(shell.View, 1200, 800)
-
-	// In the Agent-spec sidebar row, project name appears beside session age
-	// (Codex is only shown in the Filter & Sort menu / detail view).
-	for _, want := range []string{"Build history", "codex-demo"} {
-		if !tester.HasText(want) {
-			t.Fatalf("history list missing %q; texts=%q", want, tester.Texts())
-		}
-	}
-	if tester.HasText("Claude Code") {
-		t.Fatalf("filter shows a provider absent from the catalog; texts=%q", tester.Texts())
-	}
-
-	// The Sidebar Recent section is fed from the same metadata.
-	if len(shell.recentItems) == 0 || shell.recentItems[0].Title != "Build history" {
-		t.Fatalf("recent items = %+v", shell.recentItems)
-	}
-
-	// A single-agent catalog keeps provider choices uncluttered; applying a
-	// matching codex filter keeps the session visible.
-	shell.hist.provider = string(history.AgentCodex)
-	shell.applyHistoryFilters()
-	tester.Frame()
-	if !tester.HasText("Build history") {
-		t.Fatal("codex filter dropped the codex session")
-	}
-}
-
-func TestHistoryEmptyStateWhenCatalogIsEmpty(t *testing.T) {
-	shell := NewShell(WithHistory(history.NewHistoryService(history.NewCatalog(), nil)))
-	shell.router.Replace("/history")
-	tester := ui.NewTester(shell.View, 1200, 800)
-
-	if !tester.HasText("No sessions yet") {
-		t.Fatalf("missing empty state; texts=%q", tester.Texts())
-	}
-}
-
 func TestHistoryDetailThinkingCollapsedByDefault(t *testing.T) {
 	shell, _, home := newHistoryTestShell(t)
 	// A second rollout whose assistant turn carries a reasoning summary.
@@ -117,8 +75,7 @@ func TestHistoryDetailThinkingCollapsedByDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	shell.router.Replace("/history/codex:44444444-aaaa-bbbb-cccc-000000000004")
-	tester := ui.NewTester(shell.View, 1200, 800)
+	tester := openReader(shell, "codex:44444444-aaaa-bbbb-cccc-000000000004")
 	if !tester.HasText("Answer with reasoning") {
 		t.Fatalf("assistant answer missing; texts=%q", tester.Texts())
 	}
@@ -132,25 +89,6 @@ func TestHistoryDetailThinkingCollapsedByDefault(t *testing.T) {
 	tester.Frame()
 	if !tester.HasText("line two") {
 		t.Fatal("expanding thinking did not reveal the body")
-	}
-}
-
-func TestHistoryListSearchNarrowsSessions(t *testing.T) {
-	shell, _, _ := newHistoryTestShell(t)
-	shell.router.Replace("/history")
-	tester := ui.NewTester(shell.View, 1200, 800)
-	if !tester.HasText("Build history") {
-		t.Fatal("fixture session missing before search")
-	}
-
-	shell.hist.query = "nomatch-anywhere"
-	shell.requestHistoryList()
-	tester.Frame()
-	if tester.HasText("Build history") {
-		t.Fatal("search filter did not narrow the list")
-	}
-	if !tester.HasText("No matching sessions") {
-		t.Fatalf("filtered empty state missing; texts=%q", tester.Texts())
 	}
 }
 

@@ -156,7 +156,7 @@ func TestCommitModalGuardsHeaderAndShortcutNavigation(t *testing.T) {
 	showChangesPanel(s)
 	s.openCommitSurface()
 	s.surface.commit.Subject = "draft: keep"
-	for _, action := range []func(){s.showViewTerminal, s.showViewHistory,
+	for _, action := range []func(){s.showViewTerminal, s.showViewChat,
 		func() { s.runShortcut(shortcutSettings) }, func() { s.runShortcut(shortcutBack) }} {
 		s.commitDiscardPrompt = false
 		action()

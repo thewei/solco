@@ -22,13 +22,8 @@ import (
 // (releaseIdleHistoryChat), so the Workspace chat and the inspector never
 // see this transcript and reopening always reads the file again.
 func (s *Shell) historyDetailPage(c *ui.Context, key string) {
-	s.ensureHistoryLoaded()
-	if s.hist.showTrash {
-		s.trashDetailPane(c)
-		return
-	}
 	s.hist.detailFrame = s.hist.viewFrame
-	if s.router.Path() == routeHistory+"/"+key && (!s.chatReadOnly || s.chatConversationID != key) {
+	if s.sessionSurfaceOpen(key) && (!s.chatReadOnly || s.chatConversationID != key) {
 		s.bindChatWindow(key, true)
 	}
 	sp := Spacing()
@@ -46,8 +41,8 @@ func (s *Shell) historyDetailPage(c *ui.Context, key string) {
 				ui.Text(c, "Couldn't read this session.").FontWeight(WeightSemibold)
 				ui.Text(c, "The source file may have moved. Refresh the list and try again.").
 					FontSize(Typography().BodySmall).TextColor(t.TextMuted)
-				if regularButton(c, "Back to Sessions").Clicked() {
-					s.showHistoryIndex()
+				if regularButton(c, "Close").Clicked() {
+					s.closeSessionSurface()
 				}
 			})
 		case len(s.chatTurns) == 0:
@@ -92,11 +87,8 @@ func (s *Shell) historyDetailMeta(key string) *history.SessionMeta {
 	if s.chatSession != nil && s.chatSession.Key == key {
 		return s.chatSession
 	}
-	for _, summary := range s.hist.sessions {
-		if summary.Meta.Key == key {
-			meta := summary.Meta
-			return &meta
-		}
+	if meta, ok := s.paletteSessionMeta(key); ok {
+		return &meta
 	}
 	return nil
 }

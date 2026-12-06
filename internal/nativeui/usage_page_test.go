@@ -98,8 +98,8 @@ func codexSnapshot() usage.Snapshot {
 }
 
 func TestUsageRoutesBelongToSettings(t *testing.T) {
-	if isHistoryRoute(routeQuota) {
-		t.Fatal("/quota must no longer belong to Sessions")
+	if isRetiredHistoryRoute(routeQuota) {
+		t.Fatal("/quota must not be taken for the retired Sessions page")
 	}
 	if persistableRoute(usageSettingsPath) != usageSettingsPath {
 		t.Fatal("/settings/quota should come back after a relaunch")
@@ -345,13 +345,8 @@ func TestUsageSettingsListEveryProvider(t *testing.T) {
 	}
 }
 
-func TestSessionsSidebarOmitsQuotaAndSettingsHostsIt(t *testing.T) {
+func TestSettingsHostsQuota(t *testing.T) {
 	s := newMultiAgentHistoryShell(t)
-	tester := ui.NewTester(s.historyNav, 260, 600)
-	tester.Frame()
-	if tester.HasText("Quota") {
-		t.Fatalf("Sessions sidebar must no longer show Quota; texts=%q", tester.Texts())
-	}
 	s.router.Replace(usageSettingsPath)
 	settingsTester := ui.NewTester(s.View, 1200, 800)
 	settleFrames(settingsTester, 3)

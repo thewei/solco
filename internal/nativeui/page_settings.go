@@ -61,6 +61,7 @@ var settingsSections = []settingsSection{
 	{"/settings/git", "Git", iconBranch, TileOrange},
 	{usageSettingsPath, "Quota", iconQuota, TileTeal},
 	{"/settings/notifications", "Notifications", iconBell, TileBlue},
+	{"/settings/sessions", "Sessions", iconTrash, TileRed},
 	{remoteSettingsPath, "Remote", iconGlobe, TileIndigo},
 	{"/settings/about", "About", iconAbout, TileGray},
 }
@@ -129,6 +130,9 @@ func (s *Shell) settingsLayout(c *ui.Context, r *ui.Route) {
 			case r.Match("/notifications"):
 				r.Title("Settings · Notifications")
 				settingsPage(c, func() { s.settingsNotifications(c) })
+			case r.Match("/sessions"):
+				r.Title("Settings · Sessions")
+				settingsPage(c, func() { s.settingsSessions(c) })
 			case r.Match("/remote"), r.Match("/remote-desktop"):
 				if s.router.Path() == remoteDesktopSettingsPath {
 					s.router.Replace(remoteSettingsPath)

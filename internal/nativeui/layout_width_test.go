@@ -48,16 +48,6 @@ func TestSettingsContentIsACenteredColumn(t *testing.T) {
 	}
 }
 
-func TestSessionsListIsACenteredColumn(t *testing.T) {
-	shell := newMultiAgentHistoryShell(t)
-	shell.router.Replace(routeHistory)
-	const probe = "Open Latest Session"
-	// Both widths leave the right detail area wider than the 1040 cap.
-	narrow := renderedRect(t, shell, 1500, probe)
-	wide := renderedRect(t, shell, 1900, probe)
-	assertCentered(t, "Sessions empty prompt", narrow.X, wide.X, 400)
-}
-
 // The commit bar is a form, not a diff: dragged wide, the right panel keeps it
 // at the readable width, centered in the card (2026-11-08: the bar moved from
 // the Git page's center column into the panel).

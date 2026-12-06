@@ -18,7 +18,9 @@ func TestPersistableRouteNormalization(t *testing.T) {
 		want string
 	}{
 		{routeWorkspace, routeWorkspace},
-		{routeHistory, routeHistory},
+		// The retired Sessions page normalizes to the workspace page.
+		{routeHistory, routeWorkspace},
+		{routeHosts, routeHosts},
 		{"/history-projects", routeWorkspace},
 		{"/settings/terminal", "/settings/terminal"},
 		// Context-scoped detail routes normalize to the workspace page.
@@ -57,11 +59,11 @@ func TestSessionCaptureRestoreRoundTrip(t *testing.T) {
 	first.sidePanel.open = true
 	first.sidePanel.page = sidePanelFiles
 	first.sidePanel.width = 460
-	first.router.Replace(routeHistory)
+	first.router.Replace(routeHosts)
 	first.SaveSession()
 
 	second := NewShell(WithSettings(app.NewSettingsService(store)))
-	if second.visibleRoute != routeHistory || second.router.Path() != routeHistory {
+	if second.visibleRoute != routeHosts || second.router.Path() != routeHosts {
 		t.Fatalf("route not restored: visible=%q path=%q", second.visibleRoute, second.router.Path())
 	}
 	if second.activeInstance != "main" {
@@ -144,7 +146,7 @@ func TestRestoredRouteTitlesTheNativeWindow(t *testing.T) {
 	store := settings.NewMemoryStore(settings.Default())
 	store.Save(context.Background(), func() settings.Settings {
 		v := settings.Default()
-		v.Session = settings.SessionSettings{Route: routeHistory}
+		v.Session = settings.SessionSettings{Route: routeHosts}
 		return v
 	}())
 	s := NewShell(WithSettings(app.NewSettingsService(store)))
@@ -153,18 +155,18 @@ func TestRestoredRouteTitlesTheNativeWindow(t *testing.T) {
 
 	tester := ui.NewTester(s.View, 1100, 760)
 	tester.Frame()
-	if len(titles) != 1 || titles[0] != "Solco — Sessions" {
-		t.Fatalf("titles after the first frame = %q, want [Solco — Sessions]", titles)
+	if len(titles) != 1 || titles[0] != "Solco — Hosts" {
+		t.Fatalf("titles after the first frame = %q, want [Solco — Hosts]", titles)
 	}
 	tester.Frame()
 	if len(titles) != 1 {
 		t.Fatalf("an unchanged route re-titled the window: %q", titles)
 	}
-	s.router.Replace(routeHosts)
+	s.router.Replace("/settings/general")
 	tester.Frame()
 	s.router.Replace(routeWorkspace)
 	tester.Frame()
-	if want := []string{"Solco — Sessions", "Solco — Hosts", "Solco"}; len(titles) != 3 || titles[1] != want[1] || titles[2] != want[2] {
+	if want := []string{"Solco — Hosts", "Solco — Settings", "Solco"}; len(titles) != 3 || titles[1] != want[1] || titles[2] != want[2] {
 		t.Fatalf("titles = %q, want %q (the workspace keeps the bare app name)", titles, want)
 	}
 }

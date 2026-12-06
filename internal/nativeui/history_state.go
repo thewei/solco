@@ -14,7 +14,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/thewei/solco/internal/history"
 	"github.com/thewei/solco/internal/sessiontrash"
 )
@@ -70,7 +69,8 @@ type historyState struct {
 	service HistoryListView
 	cancel  context.CancelFunc
 
-	query    string
+	// provider narrows the Agents list and the scanned list to one Agent kind
+	// (the Agents menu's filter, 2026-12-06).
 	provider string
 	// providers lists the agent kinds actually present in the last
 	// unfiltered (All) load — the filter rail is derived from it instead of
@@ -83,7 +83,6 @@ type historyState struct {
 	// names (the default) or every project. scopeRoot is the folder the last
 	// request was scoped to ("" = unscoped), so a project switch reloads the
 	// list; projectTotal and allTotal are the two scope rows' counts.
-	scopeAll     bool
 	scopeRoot    string
 	projectTotal int
 	allTotal     int
@@ -96,41 +95,25 @@ type historyState struct {
 	// means "still reading", not "no sessions".
 	scanning bool
 
-	// listState owns the persistent native List behavior for the session
-	// list (RENDER-01): stable keys, selection and keyboard navigation.
-	listState    ui.ListState
+	// listSelected is -1: nothing in the scanned list is picked.
 	listSelected int
 
-	// N19 #9: the grouped Sessions view state — the user's explicit
-	// open/closed choice per project (absent: the default, the latest
-	// project open).
-	groupOpen map[string]bool
+	// readKey is the closed session the workspace's reader surface shows
+	// (session_surface.go); "" while no reader is up.
+	readKey string
 
-	// The Sessions Trash (history_trash.go): the store (nil = the page offers
-	// no delete), whether the page shows it instead of the catalog, and the
-	// entries last listed from it. trashRequested keeps the page from
-	// re-asking on every frame; trashGen makes the newest list win.
+	// The Sessions Trash (history_trash.go): the store (nil = no delete is
+	// offered) and the entries last listed from it. trashRequested keeps
+	// Settings › Sessions from re-asking on every frame; trashGen makes the
+	// newest list win.
 	trash          SessionTrashView
-	showTrash      bool
 	trashItems     []sessiontrash.Item
 	trashLoaded    bool
 	trashRequested bool
 	trashGen       atomic.Uint64
 
-	// Multi-select (history_select.go): selecting is the mode, selected the
-	// session keys ticked in it (in the Trash view: the entry ids — rows
-	// there are always selectable). Transient — filters and Done clear both.
-	selecting bool
-	selected  map[string]bool
-
-	// preview is the one inline session preview open in the list
-	// (history_preview.go); previewGen/previewCancel make a newer open win.
-	preview       historyPreview
-	previewGen    atomic.Uint64
-	previewCancel context.CancelFunc
-
-	// detailInfo / detailInfoOpen are the /history/{id} details card's
-	// usage read and fold state (history_info.go); released with the page.
+	// detailInfo / detailInfoOpen are the reader's details card's usage read
+	// and fold state (history_info.go); released with the reader.
 	detailInfo     historyPreview
 	detailInfoOpen bool
 
@@ -140,11 +123,6 @@ type historyState struct {
 	pendingContinue *continueRequest
 	continuing      bool
 	continuation    continuationRuntime
-
-	// autoSelect opens the newest matching session when entering /history;
-	// trashFocusKey tracks the trash entry currently previewed on the right.
-	autoSelect    bool
-	trashFocusKey string
 
 	// viewFrame counts Shell.View calls and detailFrame is the frame the
 	// session detail page last built in; the read-only chat binding is
@@ -190,7 +168,6 @@ func (s *Shell) requestHistoryList() {
 	query := history.HistoryQuery{
 		ProjectPath: root,
 		Provider:    history.AgentID(s.hist.provider),
-		Search:      strings.TrimSpace(s.hist.query),
 		Limit:       HistoryListLimit,
 	}
 	s.dispatch(func() {
@@ -213,7 +190,7 @@ func (s *Shell) requestHistoryList() {
 			}
 		}
 		var providers []history.AgentID
-		if err == nil && query.Provider == "" && query.Search == "" {
+		if err == nil && query.Provider == "" {
 			providers = distinctAgents(summaries)
 			switch source, ok := service.(HistoryProviderView); {
 			case root != "":
@@ -255,7 +232,7 @@ func (s *Shell) requestHistoryList() {
 			// Nothing is selected until the user selects it: the zero value
 			// 0 pre-highlighted the first row as if chosen (2026-10-06 F15).
 			s.hist.listSelected = -1
-			if query.Provider == "" && query.Search == "" {
+			if query.Provider == "" {
 				s.hist.providers = providers
 				if root == "" {
 					s.feedRecentFromHistory(summaries)
@@ -272,18 +249,7 @@ func (s *Shell) applyHistoryFilters() {
 	s.hist.sessions = nil
 	s.hist.listSelected = -1
 	s.hist.loaded = false
-	s.closeHistoryPreview()
-	s.clearHistorySelection()
 	s.requestHistoryList()
-}
-
-func (s *Shell) clearHistoryFilters() {
-	if s.hist.query == "" && s.hist.provider == "" {
-		return
-	}
-	s.hist.query = ""
-	s.hist.provider = ""
-	s.applyHistoryFilters()
 }
 
 // feedRecentFromHistory updates the Sidebar Recent rows from session
@@ -363,6 +329,7 @@ func (s *Shell) requestSidebarHistory() {
 	gen := s.sidebarHistoryGen.Add(1)
 	query := history.HistoryQuery{
 		ProjectPath: projectPath,
+		Provider:    history.AgentID(s.hist.provider),
 		Limit:       limit + 1,
 	}
 	s.dispatch(func() {
@@ -425,7 +392,6 @@ func (s *Shell) stopHistory() {
 		s.sidebarHistoryCancel()
 		s.sidebarHistoryCancel = nil
 	}
-	s.closeHistoryPreview()
 }
 
 func (s *Shell) stopHistoryScanKeepState() {

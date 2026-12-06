@@ -18,6 +18,11 @@ const (
 	WorkspaceSurfaceChat     WorkspaceSurfaceKind = "chat"
 	WorkspaceSurfaceDetail   WorkspaceSurfaceKind = "detail"
 	WorkspaceSurfaceCommit   WorkspaceSurfaceKind = "commit"
+	// WorkspaceSurfaceSession is a closed session read through the shared
+	// read-only Chat view (2026-12-06): the Sessions page and its /history
+	// routes are gone, so a history row in the sidebar's Agents list opens
+	// here, in the center, like a Detail card opened over a pane.
+	WorkspaceSurfaceSession WorkspaceSurfaceKind = "session"
 )
 
 // DetailKind names what the Detail card shows: the picked item of the right
@@ -89,6 +94,9 @@ type workspaceSurfaceState struct {
 	detail     DetailKind
 	detailFrom WorkspaceSurfaceKind
 	detailPane string
+	// sessionPane is the pane that was selected when a closed session was
+	// opened: selecting another pane is navigation away from the reader.
+	sessionPane string
 }
 
 func (w *workspaceSurfaceState) current() WorkspaceSurfaceKind {
@@ -137,6 +145,31 @@ func (w *workspaceSurfaceState) openChat(ctx WorkspaceContextKey) {
 	}
 	w.context = ctx
 	w.kind = WorkspaceSurfaceChat
+}
+
+// openSession shows a closed session's reader over the active context. A
+// Commit is modal: nothing opens over it.
+func (w *workspaceSurfaceState) openSession(ctx WorkspaceContextKey, paneID string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.kind == WorkspaceSurfaceCommit {
+		return false
+	}
+	if !w.sameContext(ctx) {
+		w.diff = DiffSurfaceState{}
+		w.detail = ""
+	}
+	w.context = ctx
+	w.sessionPane = paneID
+	w.kind = WorkspaceSurfaceSession
+	return true
+}
+
+// sessionPaneID is the pane that was selected when the reader came up.
+func (w *workspaceSurfaceState) sessionPaneID() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.sessionPane
 }
 
 // openDetail shows kind's card. Opened from the Terminal or Chat, it

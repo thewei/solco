@@ -29,10 +29,12 @@ const (
 )
 
 // commandCenterChips are the ⌘K scope chips (2026-10-30 UX audit): All, then
-// one chip per kind of thing the palette indexes. Files and Sessions are not
-// chips on purpose — finding them takes filesystem/catalog reads, and opening
-// the palette performs none (they keep their own search fields). Sections
-// are the registry sections each chip keeps.
+// one chip per kind of thing the palette indexes. Files is not a chip on
+// purpose — finding files takes filesystem reads, and opening the palette
+// performs none (Files keeps its own search field). Sessions is one since the
+// Sessions page retired (2026-12-06): the palette is where a closed session is
+// searched, over the catalog slices already in memory. Sections are the
+// registry sections each chip keeps.
 var commandCenterChips = []struct {
 	Label    string
 	Sections []string
@@ -40,6 +42,7 @@ var commandCenterChips = []struct {
 	{"All", nil},
 	{"Agents", []string{"Agents"}},
 	{"Workspaces", []string{"Navigation"}},
+	{"Sessions", []string{"Sessions"}},
 	{"Commands", []string{"App", "Devices"}},
 }
 
@@ -243,12 +246,11 @@ func (s *Shell) buildCommandCenterActions() []commandcenter.Action {
 	// in memory, so opening the palette stays free of network work.
 	actions = append(actions, s.deviceCommandActions()...)
 
-	// Recent History from the already-loaded management cache (no IO).
+	// Closed sessions from the catalog slices already in memory (no IO), once
+	// a query is typed; a session still running in a pane is the Agent above.
+	actions = append(actions, s.sessionCommandActions()...)
 
 	// App actions.
-	// One Sessions entry: /history-projects serves the same page for
-	// decode compatibility, so a second palette command only duplicated it
-	// (F162, same shape as the F16 Settings pair).
 	//
 	// Every page the sidebar's view tabs and the Go menu reach is here under
 	// the same name (TestLaunchersAgreeOnViewDestinations). The palette lists
@@ -258,8 +260,6 @@ func (s *Shell) buildCommandCenterActions() []commandcenter.Action {
 	actions = append(actions,
 		commandcenter.Action{ID: "app.workspace", Title: "Workspace", Section: "App", Shortcut: acceleratorLabel(accelWorkspace),
 			Keywords: []string{"terminal"}, Kind: commandcenter.TargetRoute, TargetID: "action:open-workspace", Available: true},
-		commandcenter.Action{ID: "app.history", Title: "Sessions", Section: "App", Shortcut: acceleratorLabel(accelSessions),
-			Keywords: []string{"history", "conversations"}, Kind: commandcenter.TargetRoute, TargetID: "/history", Available: true},
 		// The right panel is no destination: it opens beside the Terminal or
 		// Chat, so the palette toggles it like ⌥⌘B does.
 		commandcenter.Action{ID: "app.right-panel", Title: "Toggle Right Panel", Section: "App", Shortcut: strings.Join(sidePanelToggleBinding.keycaps(), ""),
@@ -441,7 +441,6 @@ func (s *Shell) commandCenterOverlay(c *ui.Context) {
 // destination with the same picture.
 var commandCenterGlyphs = map[string]*ui.SVG{
 	"app.workspace":      iconWorkspace,
-	"app.history":        iconHistory,
 	"app.right-panel":    iconPanelRight,
 	"app.quota":          iconQuota,
 	"app.hosts":          iconGlobe,
@@ -481,6 +480,8 @@ func (s *Shell) commandCenterLeading(c *ui.Context, action commandcenter.Action,
 		default:
 			glyph := commandCenterGlyphs[action.ID]
 			switch action.Kind {
+			case commandcenter.TargetHistory:
+				glyph = iconHistory
 			case commandcenter.TargetProject:
 				glyph = iconWorkspace
 			case commandcenter.TargetTab:
@@ -633,7 +634,11 @@ func (s *Shell) executeCommandCenterResult(result commandcenter.Result) {
 		}
 		s.status = "That agent is no longer live."
 	case commandcenter.TargetHistory:
-		s.router.Push("/history/" + action.TargetID)
+		if meta, ok := s.paletteSessionMeta(action.TargetID); ok {
+			s.openHistoryAgentFromSidebar(meta)
+			return
+		}
+		s.openSessionSurface(action.TargetID)
 	default:
 		if name, ok := strings.CutPrefix(action.TargetID, deviceActionPrefix); ok {
 			s.switchDeviceAction(name)

@@ -680,7 +680,7 @@ func (s *Shell) automationsRunRow(c *ui.Context, a automations.Automation, run a
 			}
 			if key := automationChatSessionKey(a.Repo, run.Agent, run.StartedAt, s.hist.sessions); key != "" {
 				if compactButton(c, "View in Chat").Clicked() {
-					s.router.Push(routeHistory + "/" + key)
+					s.openSessionSurface(key)
 				}
 			}
 		})

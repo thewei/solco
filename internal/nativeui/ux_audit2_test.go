@@ -59,6 +59,7 @@ func TestWorkspaceRowIsSelectedInTabBarMode(t *testing.T) {
 // unfolds the Session details table on the right.
 func openRowInfo(t *testing.T, tester *ui.Tester, title string) {
 	t.Helper()
+	settleFrames(tester, 6)
 	if err := tester.Click(title); err != nil {
 		t.Fatalf("session row %q missing: %v; texts=%q", title, err, tester.Texts())
 	}

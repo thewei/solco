@@ -33,7 +33,7 @@ func (s *Shell) shortcutSections() (left, right []shortcutSection) {
 
 	left = []shortcutSection{
 		{Title: "Go to", Rows: []shortcutRow{
-			accel("Workspace", accelWorkspace), accel("Sessions", accelSessions),
+			accel("Workspace", accelWorkspace),
 			accel("Hosts", accelHosts), accel("Automations", accelAutomations),
 		}},
 		{Title: "Tabs", Rows: []shortcutRow{

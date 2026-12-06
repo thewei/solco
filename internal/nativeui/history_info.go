@@ -2,8 +2,8 @@ package nativeui
 
 /**
  * [INPUT]: 依赖 history.SessionMeta / SessionUsage、historyPreview 的懒加载用量、共享 Design Tokens、gorex 图标按钮与 regularButton
- * [OUTPUT]: 提供会话详情表 sessionInfoTable（时间、文件夹、会话 ID、继续命令、换 Agent 命令、用量、路由、源文件、内容操作；命令/ID/路径各带复制）、行内动作条 sessionRowActions，以及详情页的可折叠详情卡 historyDetailInfo
- * [POS]: Sessions 列表展开行与 /history/{id} 共用的唯一详情表面；只读，用量由 history_preview.go 现读，不存任何会话内容
+ * [OUTPUT]: 提供会话详情表 sessionInfoTable（时间、文件夹、会话 ID、继续命令、换 Agent 命令、用量、路由、源文件、内容操作；命令/ID/路径各带复制）、行尾悬停才出现的菜单槽 rowMenuSlot，以及读者面的可折叠详情卡 historyDetailInfo
+ * [POS]: 读者面（session_surface.go）的唯一详情表面；只读，用量由 history_preview.go 现读，不存任何会话内容
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 
@@ -126,9 +126,8 @@ func (s *Shell) copyIconButton(c *ui.Context, text, what string) {
 }
 
 // sessionInfoTable is the detail table of one session. info carries the lazy
-// usage read; withView adds the "View Session" action (the list's way into
-// the transcript — the detail page is already there).
-func (s *Shell) sessionInfoTable(c *ui.Context, meta history.SessionMeta, info historyPreview, withView bool) {
+// usage read.
+func (s *Shell) sessionInfoTable(c *ui.Context, meta history.SessionMeta, info historyPreview) {
 	sp := Spacing()
 	t := c.Theme()
 	tokens := designTokens(t.Dark)
@@ -206,9 +205,6 @@ func (s *Shell) sessionInfoTable(c *ui.Context, meta history.SessionMeta, info h
 		}
 		row("Transcript", func() {
 			ui.Row(c).Gap(sp.S).AlignItems(ui.Center).Children(func() {
-				if withView && regularButton(c, "View Session").Clicked() {
-					s.router.Push("/history/" + meta.Key)
-				}
 				if regularButton(c, "Export as Markdown").Clicked() {
 					s.exportSessionMarkdown(meta)
 				}
@@ -218,28 +214,6 @@ func (s *Shell) sessionInfoTable(c *ui.Context, meta history.SessionMeta, info h
 			})
 		})
 	})
-}
-
-// sessionRowActions is the strip under the pointer: Continue / Go to Pane and
-// ⓘ while shown, and the ⋯ always (rowMenuSlot keeps it built, see there).
-func (s *Shell) sessionRowActions(c *ui.Context, meta history.SessionMeta, infoOpen, shown bool, menu func(*ui.Menu)) {
-	t := c.Theme()
-	k := gorexColorsOf(t.Dark)
-	if shown {
-		if live, ok := s.liveSessionFor(meta); ok {
-			if regularPrimaryButton(c, "Go to Pane").Shrink(0).Clicked() {
-				s.goToPane(live.PaneID)
-			}
-		} else if regularButton(c, "Continue").Disabled(!s.canContinue()).Shrink(0).Clicked() {
-			s.requestContinue(meta, nil)
-		}
-		if gorexIconButton(c, k, iconInfo, "Session info", "Session info", infoOpen, gorexRowBtn+4, gorexRowGlyph+2).
-			Shrink(0).Clicked() {
-			s.toggleHistoryPreview(meta.Key)
-		}
-	}
-	rowMenuSlot(c, "session-more:"+meta.Key, "More actions for "+fallbackText(meta.Title, history.Untitled),
-		iconActions, shown, gorexRowBtn+4, gorexRowGlyph+2, menu)
 }
 
 // rowMenuSlot is a hover-revealed row button that opens a menu. MyGo hands a
@@ -305,7 +279,7 @@ func (s *Shell) historyDetailInfo(c *ui.Context, key string) {
 	}
 	ui.Column(c).FillWidth().Padding(sp.S, sp.XL, sp.M, sp.XL).Children(func() {
 		ui.Column(c).FillWidth().Padding(sp.M, sp.L).Radius(Radius().Row).Background(tokens.Content).Children(func() {
-			s.sessionInfoTable(c, *meta, s.hist.detailInfo, false)
+			s.sessionInfoTable(c, *meta, s.hist.detailInfo)
 		})
 	})
 }

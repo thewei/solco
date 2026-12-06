@@ -40,7 +40,7 @@ func TestBuildCommandCenterActionsFromSnapshot(t *testing.T) {
 	}
 	for _, id := range []string{
 		"nav.project.w1", "nav.tab.t1", "nav.pane.p1",
-		"agent.open.term-1", "app.history", "app.settings",
+		"agent.open.term-1", "app.hosts", "app.settings",
 	} {
 		if _, ok := byID[id]; !ok {
 			t.Fatalf("registry missing %q", id)
@@ -128,7 +128,7 @@ func TestGroupCommandCenterResults(t *testing.T) {
 // palette-open shortcuts (Cmd+Shift+P / Cmd+P) work from the shell chrome.
 func TestCommandCenterKeys(t *testing.T) {
 	shell := commandCenterShell(t)
-	shell.router.Replace(routeHistory)
+	shell.router.Replace("/settings/general")
 	tester := ui.NewTester(shell.View, 1200, 800)
 
 	// Cmd+Shift+P opens the All palette; Cmd+P opens Navigation.
@@ -333,5 +333,39 @@ func TestEveryCommandRowHasALeadingGlyph(t *testing.T) {
 		if commandCenterGlyphs[action.ID] == nil {
 			t.Errorf("command %q (%s) has no leading glyph: add it to commandCenterGlyphs", action.Title, action.ID)
 		}
+	}
+}
+
+// TestCommandCenterFindsClosedSessions pins the Sessions search that replaced
+// the retired page's search field: closed sessions are offered only once a
+// query is typed, come from the catalog slices already in memory (no IO), and
+// open as the workspace's reader surface.
+func TestCommandCenterFindsClosedSessions(t *testing.T) {
+	shell := newMultiAgentHistoryShell(t)
+	settleFrames(ui.NewTester(shell.View, 1200, 800), 6) // the sidebar loads its window
+	index := commandcenter.Build(shell.buildCommandCenterActions())
+
+	for _, result := range index.Query("", commandcenter.ScopeAll) {
+		if result.Action.Section == "Sessions" {
+			t.Fatalf("the empty palette lists a session: %q", result.Action.Title)
+		}
+	}
+	var hit *commandcenter.Result
+	for _, result := range index.Query("settings groups", commandcenter.ScopeAll) {
+		if result.Action.Kind == commandcenter.TargetHistory {
+			hit = &result
+			break
+		}
+	}
+	if hit == nil || hit.Action.Title != "Rename the settings groups" || hit.Action.TargetID != "pi:p2" {
+		t.Fatalf("query did not find the closed session: %+v", hit)
+	}
+	if len(index.Query("settings groups", commandcenter.ScopeNavigation)) != 0 {
+		t.Fatal("sessions must not leak into the Navigation scope")
+	}
+
+	shell.executeCommandCenterResult(*hit)
+	if shell.surface.current() != WorkspaceSurfaceSession || shell.hist.readKey != "pi:p2" {
+		t.Fatalf("choosing the session left surface=%q readKey=%q", shell.surface.current(), shell.hist.readKey)
 	}
 }

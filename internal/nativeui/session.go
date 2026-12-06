@@ -18,12 +18,12 @@ import (
 
 // persistableRoute maps the current router path onto the route restored at
 // next launch. Stable top-level routes and Settings sections come back
-// verbatim; context-scoped detail routes (a specific history session, agent
-// inspector pane, or chat binding) normalize to the workspace page because
+// verbatim; context-scoped detail routes (an agent inspector
+// pane, or chat binding) normalize to the workspace page because
 // their targets may no longer exist.
 func persistableRoute(path string) string {
 	switch path {
-	case routeWorkspace, routeHosts, routeHistory, routeAutomations:
+	case routeWorkspace, routeHosts, routeAutomations:
 		return path
 	}
 	if strings.HasPrefix(path, "/settings/") {
@@ -38,8 +38,8 @@ func migrateRoute(path string) string {
 	switch path {
 	case "/usage", routeQuota, "/settings/usage":
 		return usageSettingsPath
-	case "/history-projects":
-		return routeHistory
+	case routeHistory, "/history-projects":
+		return routeWorkspace // the Sessions page retired 2026-12-06
 	}
 	return path
 }

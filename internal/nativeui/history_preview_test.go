@@ -2,8 +2,8 @@ package nativeui
 
 /**
  * [INPUT]: 依赖真实 Codex rollout 夹具、官方 MyGo headless Tester 与 HistoryListView 假体
- * [OUTPUT]: 验证行内详情：点击展开不跳页、再点收起、View Session 才进入详情、详情表字段与用量/路由行、命令构造、过期用量读取被代际丢弃
- * [POS]: Sessions 列表就地详情回归；用量每次展开现读原始会话文件，不缓存
+ * [OUTPUT]: 验证侧栏会话行点击打开 reader 面、详情卡折叠与字段、用量/路由行、命令构造
+ * [POS]: Session reader 详情卡回归；用量每次展开现读原始会话文件，不缓存
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 
@@ -18,36 +18,36 @@ import (
 
 const previewTestKey = "codex:22222222-aaaa-bbbb-cccc-000000000002"
 
-// TestHistoryRowClickOpensTheSession pins the row click (2026-10-30 UX audit):
-// reading is what a click is for, so it goes to the session page.
-func TestHistoryRowClickOpensTheSession(t *testing.T) {
+// TestHistoryRowClickOpensTheReader pins the sidebar row click (2026-12-06):
+// a closed session opens as the workspace's reader surface, not a page.
+func TestHistoryRowClickOpensTheReader(t *testing.T) {
 	shell, _, _ := newHistoryTestShell(t)
-	shell.router.Replace(routeHistory)
+	shell.router.Replace(routeWorkspace)
 	tester := ui.NewTester(shell.View, 1200, 800)
-	tester.Frame()
+	settleFrames(tester, 6)
 	if err := tester.Click("Build history"); err != nil {
-		t.Fatal(err)
+		t.Fatalf("closed session row missing from the sidebar: %v; texts=%q", err, tester.Texts())
 	}
-	if got := shell.router.Path(); got != "/history/"+previewTestKey {
-		t.Fatalf("a row click went to %q, want the session page", got)
+	tester.Frame()
+	if shell.router.Path() != routeWorkspace || shell.surface.current() != WorkspaceSurfaceSession || shell.hist.readKey != previewTestKey {
+		t.Fatalf("a row click left route=%q surface=%q readKey=%q", shell.router.Path(), shell.surface.current(), shell.hist.readKey)
 	}
 }
 
-// TestHistoryRowInfoUnfoldsDetailInPlace pins the master-detail flow: clicking
-// a session in the sidebar opens its detail pane on the right where Session
-// details unfolds the metadata table and folds again on a second click.
+// TestHistoryRowInfoUnfoldsDetailInPlace pins the reader's details card:
+// Session details unfolds the metadata table and folds again on a second click.
 func TestHistoryRowInfoUnfoldsDetailInPlace(t *testing.T) {
 	shell, _, _ := newHistoryTestShell(t)
-	shell.router.Replace(routeHistory)
+	shell.router.Replace(routeWorkspace)
 	tester := ui.NewTester(shell.View, 1200, 800)
-	tester.Frame()
+	settleFrames(tester, 6)
 
 	if tester.HasText("Session ID") {
 		t.Fatalf("the table must not show before a session is opened; texts=%q", tester.Texts())
 	}
 	openRowInfo(t, tester, "Build history")
-	if got := shell.router.Path(); got != "/history/"+previewTestKey {
-		t.Fatalf("row click went to %q, want %q", got, "/history/"+previewTestKey)
+	if shell.surface.current() != WorkspaceSurfaceSession || shell.hist.readKey != previewTestKey {
+		t.Fatalf("row click left surface=%q readKey=%q", shell.surface.current(), shell.hist.readKey)
 	}
 	for _, want := range []string{"Time", "Folder", "Session ID", "Continue", "File", "Transcript", "Export as Markdown", "Copy Resume Command"} {
 		if !tester.HasText(want) {
@@ -65,32 +65,13 @@ func TestHistoryRowInfoUnfoldsDetailInPlace(t *testing.T) {
 	}
 }
 
-// TestHistoryDetailOpensTranscriptOnlyOnRequest pins that clicking a session
-// opens its detail route directly while keeping Session details collapsed.
-func TestHistoryDetailOpensTranscriptOnlyOnRequest(t *testing.T) {
-	shell, _, _ := newHistoryTestShell(t)
-	shell.router.Replace(routeHistory)
-	tester := ui.NewTester(shell.View, 1200, 800)
-	tester.Frame()
-	if err := tester.Click("Build history"); err != nil {
-		t.Fatal(err)
-	}
-	settleFrames(tester, 12)
-	if got := shell.router.Path(); got != "/history/"+previewTestKey {
-		t.Fatalf("row click went to %q", got)
-	}
-	if tester.HasText("Session ID") || !tester.HasText("Session details") {
-		t.Fatalf("Session details should start folded; texts=%q", tester.Texts())
-	}
-}
-
 // TestHistoryDetailShowsUsageAndRouting pins the usage and routing rows once
-// the lazy read has landed inside the right-pane Session details card.
+// the lazy read has landed inside the reader's Session details card.
 func TestHistoryDetailShowsUsageAndRouting(t *testing.T) {
 	shell, _, _ := newHistoryTestShell(t)
-	shell.router.Replace(routeHistory)
+	shell.router.Replace(routeWorkspace)
 	tester := ui.NewTester(shell.View, 1200, 800)
-	tester.Frame()
+	settleFrames(tester, 6)
 	openRowInfo(t, tester, "Build history")
 	shell.hist.detailInfo.key = previewTestKey
 	shell.hist.detailInfo.usage = &history.SessionUsage{
@@ -105,14 +86,11 @@ func TestHistoryDetailShowsUsageAndRouting(t *testing.T) {
 	}
 }
 
-// TestHistoryDetailInfoCardFoldsOnDetailPage pins the detail page's card: a
-// strip, collapsed by default, that unfolds the same table.
-func TestHistoryDetailInfoCardFoldsOnDetailPage(t *testing.T) {
+// TestHistoryDetailInfoCardStartsFolded pins the reader's card: a strip,
+// collapsed by default, that unfolds the same table.
+func TestHistoryDetailInfoCardStartsFolded(t *testing.T) {
 	shell, _, _ := newHistoryTestShell(t)
-	shell.router.Replace(routeHistory)
-	shell.router.Push("/history/" + previewTestKey)
-	tester := ui.NewTester(shell.View, 1200, 800)
-	tester.Frame()
+	tester := openReader(shell, previewTestKey)
 	if !tester.HasText("Session details") || tester.HasText("Session ID") {
 		t.Fatalf("the card must start collapsed; texts=%q", tester.Texts())
 	}
@@ -120,8 +98,8 @@ func TestHistoryDetailInfoCardFoldsOnDetailPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	tester.Frame()
-	if !tester.HasText("Session ID") || tester.HasText("View Session") {
-		t.Fatalf("unfolded card wrong (no View Session on the detail page); texts=%q", tester.Texts())
+	if !tester.HasText("Session ID") {
+		t.Fatalf("unfolded card wrong; texts=%q", tester.Texts())
 	}
 }
 
@@ -174,24 +152,5 @@ func TestSessionCommands(t *testing.T) {
 	ide := history.SessionMeta{Agent: history.AgentAntigravity, ID: "a2", FilePath: "/h/.gemini/antigravity/brain/a2/.system_generated/logs/transcript_full.jsonl"}
 	if got := sessionResumeCommand(ide); !strings.HasPrefix(got, "# no known resume command") {
 		t.Fatalf("an IDE conversation must not offer the CLI resume: %q", got)
-	}
-}
-
-// TestHistoryDetailDropsSupersededUsage pins the generation guard: a read
-// that lands after the detail was closed (or moved) must not refill it.
-func TestHistoryDetailDropsSupersededUsage(t *testing.T) {
-	shell, _, _ := newHistoryTestShell(t)
-	shell.router.Replace(routeHistory)
-	tester := ui.NewTester(shell.View, 1200, 800)
-	tester.Frame()
-	shell.hist.service = nil // keep the list as seeded
-	generation := shell.hist.previewGen.Load()
-	shell.openHistoryPreview(previewTestKey)
-	if shell.hist.previewGen.Load() == generation {
-		t.Fatal("an open must bump the generation")
-	}
-	shell.closeHistoryPreview()
-	if shell.hist.preview.key != "" || shell.hist.preview.usage != nil {
-		t.Fatalf("a closed detail was refilled: %+v", shell.hist.preview)
 	}
 }

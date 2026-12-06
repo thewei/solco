@@ -129,8 +129,8 @@ func TestVoiceSettingsLiveOnTheirOwnPage(t *testing.T) {
 }
 
 // TestAgentGroupDrawsSharedGitFactsOnce: three agents in one repository show
-// the branch and the diff once, on the Workspace label; an agent in another
-// repository keeps its own facts on its row.
+// the branch and the diff once, on the Workspace label (the agent row itself
+// is one line since 2026-12-06 and carries no facts of its own).
 func TestAgentGroupDrawsSharedGitFactsOnce(t *testing.T) {
 	s := NewShell()
 	s.loading = false
@@ -157,8 +157,13 @@ func TestAgentGroupDrawsSharedGitFactsOnce(t *testing.T) {
 	if count["main"] != 1 || count["+2842"] != 1 || count["68"] != 1 {
 		t.Fatalf("shared facts drawn main=%d +2842=%d files=%d times, want once each; texts=%q", count["main"], count["+2842"], count["68"], tester.Texts())
 	}
-	if count["feat/x"] != 1 || count["+5"] != 1 {
-		t.Fatalf("the other repository's agent lost its own facts; texts=%q", tester.Texts())
+	// The row carries no facts of its own, so a worktree agent's branch and
+	// diff live in its hover tip; the popover's second line makes it redundant.
+	if got := agentCardTip(card("t3", "third", "p3"), s.cardTipFacts(card("t3", "third", "p3"), false)); got != "third\nsolco\nfeat/x · +5 −0" {
+		t.Fatalf("worktree agent tip = %q", got)
+	}
+	if got := s.cardTipFacts(card("t1", "first", "p1"), true); got != "" {
+		t.Fatalf("a card with its own second line must not repeat facts in the tip, got %q", got)
 	}
 }
 

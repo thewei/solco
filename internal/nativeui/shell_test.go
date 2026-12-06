@@ -79,7 +79,7 @@ func TestNativeShellSkeleton(t *testing.T) {
 	s.selected = "tab:t1"
 
 	tester := ui.NewTester(s.View, 1200, 800)
-	for _, text := range []string{"Solco", "Search", "History view", "Workspace", "Default", "main", "Settings"} {
+	for _, text := range []string{"Solco", "Search", "Workspace", "Default", "main", "Settings"} {
 		if !tester.HasText(text) {
 			t.Fatalf("native shell missing %q; texts=%q", text, tester.Texts())
 		}
@@ -152,18 +152,8 @@ func TestRouterMovesBetweenNativePages(t *testing.T) {
 	if got := s.router.Path(); got != routeWorkspace {
 		t.Fatalf("initial route = %q", got)
 	}
-	// The persistent header switch (2026-10-07): the History icon button is
-	// on every route, and it pushes the History inner page.
-	if err := tester.Click("History view"); err != nil {
-		t.Fatal(err)
-	}
-	if got := s.router.Path(); got != routeHistory {
-		t.Fatalf("history route = %q", got)
-	}
-	if !tester.HasText("Sessions") {
-		t.Fatalf("sessions page did not render; texts=%q", tester.Texts())
-	}
-
+	s.router.Push(routeHosts)
+	tester.Frame()
 	s.router.Back()
 	tester.Frame()
 	if got := s.router.Path(); got != routeWorkspace {
@@ -171,21 +161,8 @@ func TestRouterMovesBetweenNativePages(t *testing.T) {
 	}
 	s.router.Forward()
 	tester.Frame()
-	if got := s.router.Path(); got != routeHistory {
+	if got := s.router.Path(); got != routeHosts {
 		t.Fatalf("route after forward = %q", got)
-	}
-
-	// Repeating the active view's click exits the inner page back to
-	// Terminal (the first-level view).
-	if err := tester.Click("History view"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Frame()
-	if got := s.router.Path(); got != routeWorkspace {
-		t.Fatalf("repeat History click route = %q, want the workspace", got)
-	}
-	if onTerminal, _, _ := s.viewSwitchActive(); !onTerminal {
-		t.Fatal("exiting the inner page must land on the Terminal view")
 	}
 }
 

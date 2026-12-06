@@ -12,10 +12,62 @@ import (
 
 /**
  * [INPUT]: 依赖 mygo/ui 的 ButtonBase、Spinner，agent_visual 的品牌 mark 与状态点、git_meta 的 git 事实、gorexIconButton 与 iconCheck
- * [OUTPUT]: 对外提供 Shell.agentCardRow（侧栏 Agents 区与 Agent 活动浮层共享的两行卡片，可选行尾控件）、Shell.agentReviewAction（共享的 Mark Reviewed 尾部勾号动作按钮）与 agentCardTextInset（卡片文字起点，卡片下方的说明行对齐用）；第一行 = 会话标题（agentCardLabel 以标题为主名，多卡同项目时 a11y 标签追项目消歧），第二行 = 项目名 + git 事实（同一 muted 样式）
- * [POS]: Agent 卡片的唯一呈现实现（2026-10-07；2026-10-30 用户拍板：标题上移第一行、项目名下到第二行，推翻 F118 的「项目名即标题」）：品牌 mark + 角落状态点 + 标题行 + 项目/事实行；工作中卡片尾随 Spinner（card.Working，与目录 Working 桶同一语义）；点击语义留给调用方
+ * [OUTPUT]: 对外提供 Shell.agentCardRow（侧栏 Agents 区的单行卡片与 Agent 活动浮层的两行卡片，secondLine 选择；可选行尾控件）、Shell.agentReviewAction（共享的 Mark Reviewed 尾部勾号动作按钮）与 agentCardTextInset（卡片文字起点，卡片下方的说明行对齐用）；第一行 = 会话标题（agentCardLabel 以标题为主名，多卡同项目时 a11y 标签追项目消歧），第二行（仅 Agent 活动浮层）= 项目名 + git 事实；2026-12-06 侧栏行去掉第二行（项目名与 git 事实进悬停提示 agentCardTip/gitFactsText/cardTipFacts），ports 徽标 servicePortBadge 只显数字（单个显 :端口，前缀小服务器图标），历史行 historyAgentRowWith 同为单行、悬停才显操作槽并让出年龄标
+ * [POS]: Agent 卡片的唯一呈现实现（2026-10-07；2026-10-30 用户拍板：标题上移第一行、项目名下到第二行，推翻 F118 的「项目名即标题」）：品牌 mark + 角落状态点 + 标题行（+ 浮层的项目/事实行）；工作中卡片尾随 Spinner（card.Working，与目录 Working 桶同一语义）；点击语义留给调用方
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
+
+// agentCardMinHeight is the row's floor: one line of title, or two when the
+// popover's project / git line is drawn.
+func agentCardMinHeight(secondLine bool) float32 {
+	if secondLine {
+		return 38
+	}
+	return 30
+}
+
+// agentCardTip is the hover text of a card's title: the full title, then the
+// project it belongs to and the repository's git facts — the sidebar row no
+// longer prints either (2026-12-06).
+func agentCardTip(card agent.AgentCardModel, facts string) string {
+	lines := []string{card.Title}
+	if card.ProjectName != "" && card.ProjectName != card.Title {
+		lines = append(lines, card.ProjectName)
+	}
+	if facts != "" {
+		lines = append(lines, facts)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// gitFactsText is gitFactsView as one line of plain text: "main · 3 files ·
+// +12 −4"; "" when the facts are unknown or empty.
+func gitFactsText(branch string, adds, dels, files int, ok bool) string {
+	if !ok {
+		return ""
+	}
+	var parts []string
+	if branch != "" {
+		parts = append(parts, branch)
+	}
+	if files != 0 {
+		parts = append(parts, pluralFiles(files))
+	}
+	if adds != 0 || dels != 0 {
+		parts = append(parts, "+"+itoa(adds)+" −"+itoa(dels))
+	}
+	return strings.Join(parts, " · ")
+}
+
+// cardTipFacts is the git line of a card's hover tip: only where the card
+// draws no second line of its own (the sidebar), so the popover never says
+// it twice.
+func (s *Shell) cardTipFacts(card agent.AgentCardModel, secondLine bool) string {
+	if secondLine {
+		return ""
+	}
+	return gitFactsText(s.gitMetaForCWD(s.agentCWD(card)))
+}
 
 // agentCardLabel builds the card's accessibility label. The session title
 // is the primary name (2026-10-30 user request — the project name moved to
@@ -70,15 +122,15 @@ const (
 // element carries the Clicked/ContextMenu surface. A caller may add one
 // control at the trailing edge (trailing), which draws inside the row after
 // the spinner and the unread dot.
-func (s *Shell) agentCardRow(c *ui.Context, card agent.AgentCardModel, selected bool, dupProjects map[string]bool, hideProject, hideFacts bool, trailing func()) ui.Element {
-	return s.agentCardRowWith(c, card, selected, dupProjects, hideProject, hideFacts, nil, func(bool) {
+func (s *Shell) agentCardRow(c *ui.Context, card agent.AgentCardModel, selected bool, dupProjects map[string]bool, secondLine bool, trailing func()) ui.Element {
+	return s.agentCardRowWith(c, card, selected, dupProjects, secondLine, nil, func(bool) {
 		if trailing != nil {
 			trailing()
 		}
 	})
 }
 
-func (s *Shell) agentCardRowWith(c *ui.Context, card agent.AgentCardModel, selected bool, dupProjects map[string]bool, hideProject, hideFacts bool, leading func(), trailing func(hovered bool)) ui.Element {
+func (s *Shell) agentCardRowWith(c *ui.Context, card agent.AgentCardModel, selected bool, dupProjects map[string]bool, secondLine bool, leading func(), trailing func(hovered bool)) ui.Element {
 	t := c.Theme()
 	tokens := designTokens(t.Dark)
 	mark := agentMark(card.Provider, t.Dark)
@@ -87,7 +139,7 @@ func (s *Shell) agentCardRowWith(c *ui.Context, card agent.AgentCardModel, selec
 	ui.Box(c.Key("agent:" + card.PaneID)).Transition(treeRowMotion).Children(func() { // an Agent that starts grows in; one that exits fades out
 		row = ui.ButtonBase(c).
 			FillWidth().
-			MinHeight(38).
+			MinHeight(agentCardMinHeight(secondLine)).
 			Radius(6).
 			Padding(0, agentCardPadX).
 			Gap(agentCardGap).
@@ -113,15 +165,18 @@ func (s *Shell) agentCardRowWith(c *ui.Context, card agent.AgentCardModel, selec
 				if agentTitleMuted(card) && !s.isCurrentWorkspaceAgent(card) {
 					titleColor = t.TextMuted
 				}
-				tipped(c, ui.Text(c, card.Title).FontSize(Typography().Body).TextColor(titleColor).SingleLine(), card.Title)
-				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-					if card.ProjectName != "" && !hideProject {
-						tipped(c, ui.Text(c, card.ProjectName).FontSize(Typography().Micro).TextColor(t.TextMuted).SingleLine(), card.ProjectName)
-					}
-					if !hideFacts {
+				tipped(c, ui.Text(c, card.Title).FontSize(Typography().Body).TextColor(titleColor).SingleLine().Ellipsis("…"), agentCardTip(card, s.cardTipFacts(card, secondLine)))
+				if secondLine {
+					// Only the Agent activity popover draws it: it spans
+					// Workspaces with no group label above the cards. The
+					// sidebar is one line (2026-12-06).
+					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+						if card.ProjectName != "" {
+							tipped(c, ui.Text(c, card.ProjectName).FontSize(Typography().Micro).TextColor(t.TextMuted).SingleLine(), card.ProjectName)
+						}
 						s.agentFactsView(c, card)
-					}
-				})
+					})
+				}
 			})
 			if card.Unread {
 				ui.Box(c).Size(6, 6).Radius(3).Background(tokens.StatusColor(ToneAttention, t.Dark)).Shrink(0)
@@ -605,10 +660,7 @@ func (s *Shell) serviceToggle(c *ui.Context, card agent.AgentCardModel, act pane
 	} else {
 		tip += " — click to show"
 	}
-	badge := ":" + itoa(int(act.Ports[0]))
-	if len(act.Ports) > 1 {
-		badge = itoa(len(act.Ports)) + " ports"
-	}
+	badge := servicePortBadge(act)
 	var btn ui.Element
 	ui.Box(c.Key("svcfold:" + key)).Shrink(0).Children(func() {
 		btn = tipped(c, ui.ButtonBase(c).Height(20).Padding(0, 4, 0, 0).Radius(treeRowRadius).Gap(2).AlignItems(ui.Center).
@@ -619,6 +671,9 @@ func (s *Shell) serviceToggle(c *ui.Context, card agent.AgentCardModel, act pane
 		btn.Transition(rowFade)
 		btn.Children(func() {
 			treeChevron(c, true, expanded, t.TextMuted)
+			// The server glyph tells this count from the sub-agent chip's
+			// (2026-12-06): the word "ports" gave way to it.
+			ui.Icon(c, iconServer).Size(10, 10).TextColor(t.TextMuted).Shrink(0).PassThrough()
 			ui.Text(c, badge).FontSize(Typography().Micro).TextColor(t.TextMuted).SingleLine().Shrink(0).PassThrough()
 		})
 	})
@@ -626,6 +681,19 @@ func (s *Shell) serviceToggle(c *ui.Context, card agent.AgentCardModel, act pane
 		s.toggleAgentServiceFold(card)
 		s.fitQuickPanel()
 	}
+}
+
+// servicePortBadge is the card toggle's compact text (2026-12-06): the one
+// port a single listener holds (":3000"), the bare count when several do
+// ("2"); the tooltip carries the sentence. Empty when nothing listens.
+func servicePortBadge(act paneServiceActivity) string {
+	switch len(act.Ports) {
+	case 0:
+		return ""
+	case 1:
+		return ":" + itoa(int(act.Ports[0]))
+	}
+	return itoa(len(act.Ports))
 }
 
 // serviceRow is one nested service: the process in bold, its ports muted, the
@@ -750,38 +818,28 @@ func (s *Shell) subagentRow(c *ui.Context, parent agent.AgentCardModel, sub hist
 	return row
 }
 
-// historyAgentRow renders a closed historical conversation in the sidebar
-// Agents timeline: muted provider mark, gray title, optional project name, and
-// relative age. Clicking opens the continuation confirmation flow.
-func (s *Shell) historyAgentRow(c *ui.Context, summary history.SessionSummary, hideProject bool) ui.Element {
-	return s.historyAgentRowWith(c, summary, false, false, hideProject, nil, nil)
-}
-
-func (s *Shell) historyAgentRowWith(c *ui.Context, summary history.SessionSummary, selected, ticked, hideProject bool, leading func(), trailing func(hovered bool)) ui.Element {
+// historyAgentRowWith renders a closed historical conversation in the sidebar
+// Agents list, one line: muted provider mark, gray title and the relative age
+// (the project, Agent and model are in the tooltip). The caller owns the
+// click; trailing draws the hover-only actions.
+func (s *Shell) historyAgentRowWith(c *ui.Context, summary history.SessionSummary, selected bool, leading func(), trailing func(hovered bool)) ui.Element {
 	t := c.Theme()
 	tokens := designTokens(t.Dark)
 	meta := summary.Meta
 	title := fallbackText(strings.TrimSpace(meta.Title), history.Untitled)
-	projectName := fallbackText(strings.TrimSpace(meta.ProjectName), shortDir(meta.ProjectPath))
-	subText := projectName
-	if hideProject || subText == "" {
-		subText = meta.Agent.DisplayName()
-		if meta.Model != nil && *meta.Model != "" {
-			subText += " · " + *meta.Model
-		}
-	}
+	tip := historyRowTip(summary)
 	mark := agentMark(meta.Agent, t.Dark)
 	var row ui.Element
 	ui.Box(c.Key("hist:" + meta.Key)).FillWidth().Children(func() {
 		row = ui.ButtonBase(c).
 			FillWidth().
-			MinHeight(34).
+			MinHeight(agentCardMinHeight(false)).
 			Radius(6).
-			Padding(3, agentCardPadX).
+			Padding(0, agentCardPadX).
 			Gap(agentCardGap).
 			AlignItems(ui.Center).
 			Label(title)
-		if tint, ok := rowTint(tokens, selected || ticked, row.Hovered()); ok {
+		if tint, ok := rowTint(tokens, selected, row.Hovered()); ok {
 			row.Background(tint)
 		}
 		row.Transition(rowFade)
@@ -790,7 +848,7 @@ func (s *Shell) historyAgentRowWith(c *ui.Context, summary history.SessionSummar
 				leading()
 			}
 			markBox := ui.Box(c).Size(agentCardMark, agentCardMark).Shrink(0)
-			if !selected && !ticked {
+			if !selected {
 				markBox.Opacity(0.55)
 			}
 			markBox.Children(func() {
@@ -798,15 +856,14 @@ func (s *Shell) historyAgentRowWith(c *ui.Context, summary history.SessionSummar
 			})
 			ui.Column(c).Grow(1).MinWidth(0).Gap(0).Children(func() {
 				titleColor := t.TextMuted
-				if selected || ticked {
+				if selected {
 					titleColor = t.Text
 				}
-				tipped(c, ui.Text(c, title).FontSize(Typography().Body).TextColor(titleColor).SingleLine().Ellipsis("…"), title)
-				if subText != "" {
-					tipped(c, ui.Text(c, subText).FontSize(Typography().Micro).TextColor(t.TextMuted.Alpha(0.75)).SingleLine().Ellipsis("…"), subText)
-				}
+				tipped(c, ui.Text(c, title).FontSize(Typography().Body).TextColor(titleColor).SingleLine().Ellipsis("…"), tip)
 			})
-			if meta.UpdatedAt > 0 {
+			// The age gives its place to the hover actions: one line has no
+			// room for both (2026-12-06).
+			if meta.UpdatedAt > 0 && !(trailing != nil && row.Hovered()) {
 				if ago := agentAgo(time.UnixMilli(meta.UpdatedAt), s.clock()); ago != "" {
 					ui.Text(c, ago).FontSize(Typography().Micro).TextColor(t.TextMuted.Alpha(0.75)).SingleLine().Shrink(0).PassThrough()
 				}
@@ -817,4 +874,20 @@ func (s *Shell) historyAgentRowWith(c *ui.Context, summary history.SessionSummar
 		})
 	})
 	return row
+}
+
+// historyRowTip is the hover text of a closed session's title: the title, then
+// the project, the Agent and the model it ran with — what the row's second
+// line used to print (2026-12-06).
+func historyRowTip(summary history.SessionSummary) string {
+	meta := summary.Meta
+	title := fallbackText(strings.TrimSpace(meta.Title), history.Untitled)
+	facts := []string{fallbackText(strings.TrimSpace(meta.ProjectName), shortDir(meta.ProjectPath)), meta.Agent.DisplayName()}
+	if meta.Model != nil && *meta.Model != "" {
+		facts = append(facts, *meta.Model)
+	}
+	if line := strings.Join(nonEmptyStrings(facts), " · "); line != "" {
+		return title + "\n" + line
+	}
+	return title
 }

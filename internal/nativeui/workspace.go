@@ -63,6 +63,10 @@ func (s *Shell) workspaceCenter(c *ui.Context) {
 			// The panel's picked item as a card, in place of the Terminal or
 			// Chat it was opened from (detail_surface.go).
 			s.detailCardHost(c)
+		case WorkspaceSurfaceSession:
+			// A closed session read-only through the shared Chat view
+			// (session_surface.go), on the content card every page wears.
+			gorexContentCard(c, gorexColorsOf(t.Dark), func() { s.historyDetailPage(c, s.hist.readKey) })
 		default:
 			// The Terminal find bar must mount above the canvas: ⌘F only
 			// flips terminalFind.open, without this row the bar never
@@ -112,7 +116,6 @@ func (s *Shell) workspaceHomeCenter(c *ui.Context) {
 			// The sidebar header's hover "+" was the only way to a Workspace
 			// (device E2E 2026-11-03): the empty center names it too.
 			ghostPill(c, "home-new-workspace", "New Workspace from Folder…", s.createWorkspaceFromFolder)
-			ghostPill(c, "home-sessions", "Sessions", s.showViewHistory)
 			ghostPill(c, "home-hosts", "Hosts", s.showViewHosts)
 		})
 	})
@@ -476,6 +479,11 @@ func (s *Shell) reconcilePaneSurface() {
 		// must not pull the reader out of it.
 		if s.selectedPaneID != s.surface.detailPaneID() {
 			s.showPaneSurface(s.selectedPaneID)
+		}
+	case WorkspaceSurfaceSession:
+		// Same rule for the session reader: selecting another pane leaves it.
+		if s.selectedPaneID != s.surface.sessionPaneID() {
+			s.closeSessionSurface()
 		}
 	}
 }

@@ -10,7 +10,7 @@ import (
 
 /**
  * [INPUT]: 依赖 mygo/ui 的 Context/TitleBar（窗口控件带几何）、gorex_style 的图标按钮与配色、tooltip.go 的 tipped/tipKeys 与 shortcuts.go 的 sidebarToggleBinding/Shell.shortcutKeycaps（tooltip 键帽取自有效绑定）、commandcenter 的面板作用域、router 路由态、runtime/time
- * [OUTPUT]: 对外提供 Shell.titlebar（窗口标题栏：红绿灯对齐、身份区——Terminal/Chat 为面包屑单行及右侧当前分支/diff 统计，选中 Pane 的目录住在末级 crumb 的悬停弹层 breadcrumb_switcher.go crumbPathTip，Commit 与各内页为 route_header.go 的单行 Title 大字标题、工具区、Windows 控件）、titlebarHeight（灯带对齐的行高纯函数，所有路由同一 42 下限）、showViewTerminal/showViewChat/showViewHistory（三个视图的唯一切换入口）、sidebarToggle（侧栏顶带悬浮 chrome 的左右分布：左组=侧栏收起钮+Search（⌘K 的 Command Center 搜索面板）固定在红绿灯右侧，右组=Router Back/Forward 贴侧栏右缘随滑动移动，收起后并入左组右侧）、chromeHistoryButton（历史按钮的无历史灭活态）
+ * [OUTPUT]: 对外提供 Shell.titlebar（窗口标题栏：红绿灯对齐、身份区——Terminal/Chat 为面包屑单行及右侧当前分支/diff 统计，选中 Pane 的目录住在末级 crumb 的悬停弹层 breadcrumb_switcher.go crumbPathTip，Commit 与各内页为 route_header.go 的单行 Title 大字标题、工具区、Windows 控件）、titlebarHeight（灯带对齐的行高纯函数，所有路由同一 42 下限）、showViewTerminal/showViewChat（两个视图的唯一切换入口）、sidebarToggle（侧栏顶带悬浮 chrome 的左右分布：左组=侧栏收起钮+Search（⌘K 的 Command Center 搜索面板）固定在红绿灯右侧，右组=Router Back/Forward 贴侧栏右缘随滑动移动，收起后并入左组右侧）、chromeHistoryButton（历史按钮的无历史灭活态）
  * [POS]: nativeui 的窗口 chrome 所有者，被 shell.View 顶部消费；高度与 MyGo 红灯带对齐（F142），页面标题与页面动作的唯一归属（2026-10-14：内页只画内容）；页面历史与 Search 收口在侧栏顶带的悬浮 chrome（2026-10-29 用户要求：左右分布——左组侧栏钮+搜索钮居左，右组历史钮居右贴侧栏缘），右侧工具簇 titlebarTools 只剩页面 Actions、Agent 活动浮层入口与最右的右侧面板开关（side_panel.go sidePanelToggleButton，⌥⌘B，2026-11-07；窗口置顶图钉已于 2026-10-31 迁入菜单栏 Window 菜单，见 window_actions.go KeepWindowOnTopFromMenu）；内容列让位宽度 sidebarToggleClearance 覆盖收起态最宽的四钮行
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -263,15 +263,11 @@ func (s *Shell) windowControls(c *ui.Context, k *gorexColors) {
 }
 
 // viewSwitchActive reports which of the header views is on screen: the two
-// workspace surfaces answer through the surface state machine (a Commit lights
-// neither), every /history* route counts as the History view.
-func (s *Shell) viewSwitchActive() (terminal, chat, history bool) {
-	path := s.router.Path()
-	if isHistoryRoute(path) {
-		return false, false, true
-	}
-	if path != routeWorkspace {
-		return false, false, false
+// workspace surfaces answer through the surface state machine (a Commit or a
+// session reader lights neither).
+func (s *Shell) viewSwitchActive() (terminal, chat bool) {
+	if s.router.Path() != routeWorkspace {
+		return false, false
 	}
 	switch s.surface.current() {
 	case WorkspaceSurfaceTerminal, WorkspaceSurfaceDetail:
@@ -281,7 +277,7 @@ func (s *Shell) viewSwitchActive() (terminal, chat, history bool) {
 	case WorkspaceSurfaceChat:
 		chat = true
 	}
-	return terminal, chat, history
+	return terminal, chat
 }
 
 // showViewTerminal lands on the first-level Terminal view from anywhere.
@@ -300,12 +296,12 @@ func (s *Shell) showViewChat() {
 	if s.holdCommitNavigation() {
 		return
 	}
-	if _, chat, _ := s.viewSwitchActive(); chat {
+	if _, chat := s.viewSwitchActive(); chat {
 		s.showViewTerminal()
 		return
 	}
-	// Check before changing the route: Settings/History should never be
-	// replaced by an empty Chat because a plain shell is selected.
+	// Check before changing the route: Settings should never be replaced by
+	// an empty Chat because a plain shell is selected.
 	if !s.workspaceChatAvailable() {
 		s.chatUnavailableNotice()
 		return
@@ -314,31 +310,4 @@ func (s *Shell) showViewChat() {
 		s.router.Push(routeWorkspace)
 	}
 	s.showSurface(WorkspaceSurfaceChat)
-}
-
-// showHistoryIndex is the single parent-navigation intent for History.
-// Nested History pages never fall back to the previous unrelated route.
-func (s *Shell) showHistoryIndex() {
-	if s.router.Path() == routeHistory {
-		return
-	}
-	s.router.Push(routeHistory)
-}
-
-func (s *Shell) enterHistoryView() {
-	s.hist.autoSelect = true
-	s.showHistoryIndex()
-}
-
-// showViewHistory: from another page open Sessions; while already on any
-// Sessions route (list or detail), exit back to the workspace pane.
-func (s *Shell) showViewHistory() {
-	if s.holdCommitNavigation() {
-		return
-	}
-	if isHistoryRoute(s.router.Path()) {
-		s.landSelectedPane()
-		return
-	}
-	s.enterHistoryView()
 }

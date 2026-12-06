@@ -41,11 +41,6 @@ func headerRoutes() []headerRoute {
 			s.router.Replace(routeHosts)
 			return s
 		}},
-		{"sessions", "Sessions", func(t *testing.T) *Shell {
-			s := newMultiAgentHistoryShell(t)
-			s.router.Replace(routeHistory)
-			return s
-		}},
 		{"settings", "Settings", func(t *testing.T) *Shell {
 			s := NewShell()
 			s.router.Replace("/settings/general")
@@ -118,18 +113,16 @@ func TestInnerTitlesAreBreadcrumbs(t *testing.T) {
 func TestPagesDrawNoHeaderOfTheirOwn(t *testing.T) {
 	hosts := NewShell()
 	hosts.hosts.loaded = true
-	sessions := newMultiAgentHistoryShell(t)
 	settings := NewShell()
 	for _, tc := range []struct {
 		name  string
 		title string
 		page  func(c *ui.Context)
 		// sidebarRefresh marks the page whose sidebar owns the one Refresh
-		// (the Hosts list, the Sessions project head).
+		// (the Hosts list).
 		sidebarRefresh bool
 	}{
 		{"hosts", "Hosts", hosts.hostsPage, true},
-		{"sessions", "Sessions", sessions.historyPage, true},
 		{"settings", "General", func(c *ui.Context) { settingsPage(c, func() { settings.settingsGeneral(c) }) }, false},
 	} {
 		tester := ui.NewTester(tc.page, 900, 700)
@@ -154,7 +147,6 @@ func TestSidebarListsStartAtTheirFirstEntry(t *testing.T) {
 		nav   func(c *ui.Context)
 	}{
 		{"settings", "Settings", s.settingsNav},
-		{"sessions", "Sessions", s.historyNav},
 	} {
 		tester := ui.NewTester(tc.nav, 260, 600)
 		tester.Frame()
@@ -174,7 +166,6 @@ func TestEachRouteHasOneRefreshAndItIsAnIcon(t *testing.T) {
 		setup   func(t *testing.T) *Shell
 	}{
 		{"hosts", "Refresh", headerRouteSetup("hosts")},
-		{"sessions", "Refresh sessions", headerRouteSetup("sessions")},
 		{"agents", "Refresh", func(t *testing.T) *Shell {
 			s := NewShell()
 			s.providers.loaded = true // never start a real audit
@@ -237,24 +228,23 @@ func TestInnerSidebarsShareOneInset(t *testing.T) {
 	}
 }
 
-// TestSessionBarLeadsBackToTheList pins the detail route's title bar: the
-// Sessions crumb is the way back, as Settings › Git's parent names its page.
-func TestSessionBarLeadsBackToTheList(t *testing.T) {
+// TestSessionReaderBarLeadsBackToAgents pins the reader's title bar: the
+// Agents crumb is the way back, as Settings › Git's parent names its page.
+func TestSessionReaderBarLeadsBackToAgents(t *testing.T) {
 	s := newMultiAgentHistoryShell(t)
-	s.router.Replace(routeHistory)
-	tester := ui.NewTester(s.View, 1200, 800)
-	settleFrames(tester, 2)
-	s.router.Replace(routeHistory + "/pi:p2")
+	tester := openReader(s, "pi:p2")
 	settleFrames(tester, 12)
 	if !tester.HasText("Rename the settings groups") || !tester.HasText("alpha · Pi") {
 		t.Fatalf("the title bar must carry the session title and its facts; texts=%q", tester.Texts())
 	}
-	if err := tester.Click("Sessions"); err != nil {
-		t.Fatalf("no Sessions crumb to go back with: %v; texts=%q", err, tester.Texts())
+	spec, ok := s.routeHeader()
+	if !ok || spec.parent != "Agents" || spec.onParent == nil {
+		t.Fatalf("reader header = %+v, want an Agents parent that leads back", spec)
 	}
+	spec.onParent()
 	settleFrames(tester, 3)
-	if got := s.router.Path(); got != routeHistory {
-		t.Fatalf("Sessions crumb led to %q, want the list", got)
+	if s.surface.current() == WorkspaceSurfaceSession || s.hist.readKey != "" {
+		t.Fatalf("the Agents crumb left the reader up: surface=%q readKey=%q", s.surface.current(), s.hist.readKey)
 	}
 }
 
@@ -271,11 +261,11 @@ func TestLongSessionTitleCannotPushTheBarsToolsOut(t *testing.T) {
 	}
 	catalog.Put(meta, meta.UpdatedAt, "")
 	s := NewShell(WithHistory(history.NewHistoryService(catalog, nil)))
-	s.router.Replace(routeHistory)
 	const width = 760
-	tester := ui.NewTester(s.View, width, 600)
-	settleFrames(tester, 2)
-	s.router.Replace(routeHistory + "/pi:long")
+	tester := ui.NewTester(s.View, 1200, 600)
+	settleFrames(tester, 6) // wide first: the sidebar loads the catalog the reader's header reads
+	tester.SetSize(width, 600)
+	s.openSessionSurface("pi:long")
 	settleFrames(tester, 12)
 	title, ok := tester.Find(long)
 	if !ok {
@@ -307,9 +297,8 @@ func TestActionsIsTheFirstOfTheTrailingTools(t *testing.T) {
 		{"workspace", func(t *testing.T) *Shell { return crumbShell("Solco", "main", "editor") }},
 		{"session", func(t *testing.T) *Shell {
 			s := newMultiAgentHistoryShell(t)
-			s.router.Replace(routeHistory)
-			settleFrames(ui.NewTester(s.View, 1200, 800), 3) // loads the catalog the detail reads
-			s.router.Replace(routeHistory + "/pi:p2")
+			settleFrames(ui.NewTester(s.View, 1200, 800), 6) // loads the catalog the reader reads
+			s.openSessionSurface("pi:p2")
 			return s
 		}},
 	}
@@ -354,9 +343,8 @@ func TestActionsIsTheFirstOfTheTrailingTools(t *testing.T) {
 // rendering: parents, the way back, the facts and the Actions.
 func TestRouteHeaderIdentity(t *testing.T) {
 	s := newMultiAgentHistoryShell(t)
-	s.router.Replace(routeHistory)
-	// Rendering the list loads the catalog the detail header reads its meta from.
-	settleFrames(ui.NewTester(s.View, 1200, 800), 3)
+	// Rendering the sidebar loads the catalog the reader header reads its meta from.
+	settleFrames(ui.NewTester(s.View, 1200, 800), 6)
 
 	s.router.Replace(routeWorkspace)
 	if _, ok := s.routeHeader(); ok {
@@ -368,14 +356,8 @@ func TestRouteHeaderIdentity(t *testing.T) {
 	}
 	s.closeSidePanel()
 
-	s.router.Replace(routeHistory)
-	spec, ok := s.routeHeader()
-	if !ok || spec.title != "Sessions" || spec.parent != "" {
-		t.Fatalf("sessions list header = %+v", spec)
-	}
-
 	s.router.Replace("/settings/git")
-	spec, _ = s.routeHeader()
+	spec, _ := s.routeHeader()
 	if spec.parent != "Settings" || spec.title != "Git" || spec.onParent != nil {
 		t.Fatalf("settings section header = %+v", spec)
 	}
@@ -389,12 +371,13 @@ func TestRouteHeaderIdentity(t *testing.T) {
 		t.Fatalf("hosts header must name the config it indexes in its tooltip only: %+v", spec)
 	}
 
-	// Session detail: back parent, session title, facts and its action menu.
-	s.router.Replace(routeHistory + "/pi:p2")
+	// Session reader: back parent, session title, facts and its action menu.
+	s.router.Replace(routeWorkspace)
+	s.openSessionSurface("pi:p2")
 	spec, _ = s.routeHeader()
-	if spec.parent != "Sessions" || spec.onParent == nil ||
+	if spec.parent != "Agents" || spec.onParent == nil ||
 		spec.title != "Rename the settings groups" || spec.facts != "alpha · Pi" || spec.actions == nil {
-		t.Fatalf("session detail header = %+v", spec)
+		t.Fatalf("session reader header = %+v", spec)
 	}
 }
 

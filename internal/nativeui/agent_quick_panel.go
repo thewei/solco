@@ -162,7 +162,7 @@ func (s *Shell) quickPanelEntryRow(c *ui.Context, entry StatusCenterEntry, dupPr
 	card := entry.Card
 	var row ui.Element
 	ui.Box(c).FillWidth().Children(func() {
-		row = s.agentCardRow(c, card, false, dupProjects, false, false, func() {
+		row = s.agentCardRow(c, card, false, dupProjects, true, func() {
 			s.agentReviewAction(c, card, s.fitQuickPanel)
 		})
 		// Sub-agents hang under the agent that spawned them, running or

@@ -2,7 +2,7 @@ package nativeui
 
 /**
  * [INPUT]: 依赖真实临时 Provider 会话文件、真实 HistoryService / sessiontrash.Store 与官方 MyGo headless Tester
- * [OUTPUT]: 验证 Sessions 删除 = 移入回收站（行菜单/批量/详情页/预览）与撤销、回收站视图（列表/筛选/放回/永久删除与清空的确认）、运行中 Agent 会话与刚写入会话的保护
+ * [OUTPUT]: 验证删除 = 移入回收站（侧栏行菜单/reader Actions）与撤销、Settings › Sessions 回收站（放回/永久删除与清空的确认）、运行中 Agent 会话与刚写入会话的保护
  * [POS]: 回收站回归；全程只动临时目录里的夹具会话，绝不触碰用户真实 Agent 会话
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -95,12 +95,22 @@ func (f *trashFixture) codex(id, cwd, title, stamp string, age time.Duration) {
 	f.write("codex:"+id, filepath.Join(f.home, ".codex", "sessions", "2026", "08", "02", "rollout-2026-08-02T09-15-00-"+id+".jsonl"), body, age)
 }
 
-// page opens the Sessions page and lets the list and the Trash load.
+// page opens the workspace — whose sidebar Agents list is where closed
+// sessions live — and lets the list load.
 func (f *trashFixture) page() *ui.Tester {
-	f.shell.router.Replace(routeHistory)
+	f.shell.router.Replace(routeWorkspace)
 	tester := ui.NewTester(f.shell.View, 1200, 800)
 	tester.Frame()
 	tester.Frame()
+	return tester
+}
+
+// trashPage opens Settings › Sessions — where the Trash is browsed — and lets
+// it load.
+func (f *trashFixture) trashPage() *ui.Tester {
+	f.shell.router.Replace("/settings/sessions")
+	tester := ui.NewTester(f.shell.View, 1200, 800)
+	settleFrames(tester, 4)
 	return tester
 }
 
@@ -190,14 +200,10 @@ func TestRowMenuMovesASessionToTrashAndOffersUndo(t *testing.T) {
 	if !tester.HasText("Moved to Trash") || !tester.HasText("Undo") {
 		t.Fatalf("no Undo toast; texts=%q", tester.Texts())
 	}
-	if _, ok := tester.Find("Trash"); !ok || !tester.HasText("1") {
-		t.Fatalf("the Trash toggle with its count is missing; texts=%q", tester.Texts())
-	}
 }
 
 // TestUndoPutsTheSessionBack pins the way back: Undo returns the file to its
-// exact place and the row to the list, and the Trash toggle goes away again
-// with nothing left in it.
+// exact place and the row to the list.
 func TestUndoPutsTheSessionBack(t *testing.T) {
 	f := newTrashFixture(t)
 	tester := f.page()
@@ -221,156 +227,20 @@ func TestUndoPutsTheSessionBack(t *testing.T) {
 	if !tester.HasText("Review the release notes") {
 		t.Fatalf("the restored session is not back in the list; texts=%q", tester.Texts())
 	}
-	if _, ok := tester.Find("Trash"); ok {
-		t.Fatalf("the Trash toggle stays with nothing in it; texts=%q", tester.Texts())
-	}
-}
-
-// TestTrashViewListsReadBackRowsAndPutsThemBack pins the Trash view: rows
-// are read back from the trashed files (titles, projects, Agents), a click
-// ticks instead of opening, the bar's Put Back returns the ticked entries.
-func TestTrashViewListsReadBackRowsAndPutsThemBack(t *testing.T) {
-	f := newTrashFixture(t)
-	tester := f.page()
-	f.shell.moveSessionsToTrash([]history.SessionMeta{f.meta(trashKeyRelease), f.meta(trashKeyFlaky)})
-	tester.Frame()
-
-	if err := tester.Click("Trash"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Frame()
-	tester.Frame()
-	if !f.shell.hist.showTrash {
-		t.Fatal("the toggle did not open the Trash")
-	}
-	for _, want := range []string{"Review the release notes", "Fix the flaky terminal test", "2 in Trash"} {
-		if !tester.HasText(want) {
-			t.Fatalf("Trash view missing %q; texts=%q", want, tester.Texts())
-		}
-	}
-	if tester.HasText("Tighten sidebar spacing") {
-		t.Fatalf("a live session leaked into the Trash view; texts=%q", tester.Texts())
-	}
-
-	if tester.HasText("0 selected") || tester.HasText("Select All") {
-		t.Fatalf("the batch bar must wait for a tick in the Trash; texts=%q", tester.Texts())
-	}
-	if err := tester.Click("Review the release notes"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Frame()
-	if f.shell.router.Path() != routeHistory || f.shell.hist.preview.key != "" {
-		t.Fatalf("a Trash row click must tick, not open: path=%q preview=%q", f.shell.router.Path(), f.shell.hist.preview.key)
-	}
-	if !tester.HasText("1 selected") {
-		t.Fatalf("selection bar missing; texts=%q", tester.Texts())
-	}
-	if err := tester.Click("Put Back"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Frame()
-	tester.Frame()
-
-	if !pathExists(f.paths[trashKeyRelease]) || pathExists(f.paths[trashKeyFlaky]) {
-		t.Fatal("Put Back must restore exactly the ticked entry")
-	}
-	if f.inTrash() != 1 || !tester.HasText("1 in Trash") {
-		t.Fatalf("Trash after Put Back: %d; texts=%q", f.inTrash(), tester.Texts())
-	}
-	if tester.HasText("Review the release notes") {
-		t.Fatalf("the restored entry is still listed in the Trash; texts=%q", tester.Texts())
-	}
-}
-
-// TestTrashViewOpensEveryProject pins that the Trash shows all it holds:
-// unlike the session list, where only the latest project starts open, no
-// project hides its entries behind a fold (here: two projects in the Trash).
-func TestTrashViewOpensEveryProject(t *testing.T) {
-	f := newTrashFixture(t)
-	tester := f.page()
-	f.shell.moveSessionsToTrash([]history.SessionMeta{f.meta(trashKeyFlaky), f.meta(trashKeySettings)})
-	f.shell.setHistoryTrashView(true)
-	settleFrames(tester, 4)
-	for _, want := range []string{"Fix the flaky terminal test", "Rename the settings groups"} {
-		if !tester.HasText(want) {
-			t.Fatalf("the Trash hid %q behind a fold; texts=%q", want, tester.Texts())
-		}
-	}
-}
-
-// TestTrashViewFiltersByAgentAndSearch pins that the tabs and the search
-// field work over the Trash too, with counts of what the Trash holds.
-func TestTrashViewFiltersByAgentAndSearch(t *testing.T) {
-	f := newTrashFixture(t)
-	tester := f.page()
-	f.shell.moveSessionsToTrash([]history.SessionMeta{f.meta(trashKeyRelease), f.meta(trashKeySettings), f.meta(trashKeyFlaky)})
-	f.shell.setHistoryTrashView(true)
-	tester.Frame()
-	tester.Frame()
-
-	if got, want := f.shell.historyTabCount(history.AgentClaudeCode), 2; got != want {
-		t.Fatalf("Claude Code Trash count = %d, want %d", got, want)
-	}
-	if got := f.shell.historyTabCount(history.AgentCodex); got != 1 {
-		t.Fatalf("Codex Trash count = %d, want 1", got)
-	}
-	if err := tester.Click("Filter and sort sessions"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Frame()
-	if err := tester.ChooseMenuItem("Codex (1)"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Frame()
-	if !tester.HasText("Fix the flaky terminal test") || tester.HasText("Review the release notes") {
-		t.Fatalf("the Codex filter is not scoped; texts=%q", tester.Texts())
-	}
-	if err := tester.Click("Codex ×"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Frame()
-
-	f.shell.hist.query = "settings"
-	f.shell.applyHistoryFilters()
-	tester.Frame()
-	if !tester.HasText("Rename the settings groups") || tester.HasText("Review the release notes") {
-		t.Fatalf("search did not narrow the Trash; texts=%q", tester.Texts())
-	}
-	f.shell.hist.query = "zzz-nothing"
-	f.shell.applyHistoryFilters()
-	tester.Frame()
-	if !tester.HasText("No matching sessions") {
-		t.Fatalf("an empty filtered Trash must say so; texts=%q", tester.Texts())
-	}
-
-	// Leaving the Trash resets the tab, so the catalog never opens scoped to
-	// a Provider only the Trash had.
-	f.shell.hist.query = ""
-	f.shell.hist.provider = string(history.AgentCodex)
-	f.shell.setHistoryTrashView(false)
-	if f.shell.hist.provider != "" || f.shell.hist.showTrash {
-		t.Fatalf("leaving the Trash kept provider=%q showTrash=%v", f.shell.hist.provider, f.shell.hist.showTrash)
-	}
 }
 
 // TestDeleteForeverAsksFirstAndRemovesTheFile pins permanent deletion: the
-// row menu's Delete Forever only opens a confirm; Cancel changes nothing,
+// Trash row's Delete Forever only opens a confirm; Cancel changes nothing,
 // Confirm removes the file from the Mac for good.
 func TestDeleteForeverAsksFirstAndRemovesTheFile(t *testing.T) {
 	f := newTrashFixture(t)
-	tester := f.page()
 	f.shell.moveSessionsToTrash([]history.SessionMeta{f.meta(trashKeySpacing)})
-	f.shell.setHistoryTrashView(true)
-	tester.Frame()
-	tester.Frame()
+	tester := f.trashPage()
 
-	if err := tester.RightClick("Tighten sidebar spacing"); err != nil {
-		t.Fatal(err)
+	if !tester.HasText("Tighten sidebar spacing") || !tester.HasText("Put Back") {
+		t.Fatalf("the Trash row is missing; texts=%q", tester.Texts())
 	}
-	if menu := tester.Menu(); !containsText(menu, "Put Back") || !containsText(menu, "Delete Forever…") {
-		t.Fatalf("Trash row menu = %q", menu)
-	}
-	if err := tester.ChooseMenuItem("Delete Forever…"); err != nil {
+	if err := tester.Click("Delete Forever…"); err != nil {
 		t.Fatal(err)
 	}
 	tester.Frame()
@@ -385,18 +255,14 @@ func TestDeleteForeverAsksFirstAndRemovesTheFile(t *testing.T) {
 		t.Fatalf("Cancel must leave the Trash alone (open=%v, trash=%d)", f.shell.confirmOpen, f.inTrash())
 	}
 
-	if err := tester.RightClick("Tighten sidebar spacing"); err != nil {
-		t.Fatal(err)
-	}
-	if err := tester.ChooseMenuItem("Delete Forever…"); err != nil {
+	if err := tester.Click("Delete Forever…"); err != nil {
 		t.Fatal(err)
 	}
 	tester.Frame()
 	if err := tester.Click("Confirm"); err != nil {
 		t.Fatal(err)
 	}
-	tester.Frame()
-	tester.Frame()
+	settleFrames(tester, 3)
 	if f.inTrash() != 0 || pathExists(f.paths[trashKeySpacing]) {
 		t.Fatalf("Confirm left the session behind (trash=%d)", f.inTrash())
 	}
@@ -405,16 +271,27 @@ func TestDeleteForeverAsksFirstAndRemovesTheFile(t *testing.T) {
 	}
 }
 
-// TestEmptyTrashConfirmsThenClears pins the toolbar's Empty Trash.
+// TestPutBackFromSettingsRestoresTheFile pins the Trash row's Put Back.
+func TestPutBackFromSettingsRestoresTheFile(t *testing.T) {
+	f := newTrashFixture(t)
+	f.shell.moveSessionsToTrash([]history.SessionMeta{f.meta(trashKeyRelease)})
+	tester := f.trashPage()
+	if err := tester.Click("Put Back"); err != nil {
+		t.Fatalf("no Put Back on the Trash row: %v; texts=%q", err, tester.Texts())
+	}
+	settleFrames(tester, 3)
+	if !pathExists(f.paths[trashKeyRelease]) || f.inTrash() != 0 {
+		t.Fatalf("Put Back left the file in the Trash (back=%v, trash=%d)", pathExists(f.paths[trashKeyRelease]), f.inTrash())
+	}
+}
+
+// TestEmptyTrashConfirmsThenClears pins Settings › Sessions' Empty Trash.
 func TestEmptyTrashConfirmsThenClears(t *testing.T) {
 	f := newTrashFixture(t)
-	tester := f.page()
 	f.shell.moveSessionsToTrash([]history.SessionMeta{f.meta(trashKeyRelease), f.meta(trashKeySpacing)})
-	f.shell.setHistoryTrashView(true)
-	tester.Frame()
-	tester.Frame()
+	tester := f.trashPage()
 
-	if err := tester.Click("Empty Trash"); err != nil {
+	if err := tester.Click("Empty Trash…"); err != nil {
 		t.Fatal(err)
 	}
 	tester.Frame()
@@ -424,48 +301,12 @@ func TestEmptyTrashConfirmsThenClears(t *testing.T) {
 	if err := tester.Click("Confirm"); err != nil {
 		t.Fatal(err)
 	}
-	tester.Frame()
-	tester.Frame()
+	settleFrames(tester, 3)
 	if f.inTrash() != 0 || len(f.shell.hist.trashItems) != 0 {
 		t.Fatalf("Empty Trash left %d entries", f.inTrash())
 	}
-	if _, ok := tester.Find("Empty Trash"); ok {
-		t.Fatalf("Empty Trash stays with nothing to empty; texts=%q", tester.Texts())
-	}
-}
-
-// TestBatchMoveToTrashFromTheSelectionBar pins the select flow's batch
-// delete: ticked rows move together and select mode ends.
-func TestBatchMoveToTrashFromTheSelectionBar(t *testing.T) {
-	f := newTrashFixture(t)
-	tester := f.page()
-	if err := tester.Click("Select sessions"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Frame()
-	for _, title := range []string{"Tighten sidebar spacing", "Fix the flaky terminal test"} {
-		if err := tester.Click(title); err != nil {
-			t.Fatal(err)
-		}
-		tester.Frame()
-	}
-	if !tester.HasText("2 selected") {
-		t.Fatalf("selection bar missing; texts=%q", tester.Texts())
-	}
-	if err := tester.Click("Move to Trash"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Frame()
-	tester.Frame()
-
-	if pathExists(f.paths[trashKeySpacing]) || pathExists(f.paths[trashKeyFlaky]) || !pathExists(f.paths[trashKeyRelease]) {
-		t.Fatal("the batch moved the wrong sessions")
-	}
-	if f.shell.hist.selecting || len(f.shell.hist.selected) != 0 {
-		t.Fatalf("a batch delete must end select mode: selecting=%v selected=%v", f.shell.hist.selecting, f.shell.hist.selected)
-	}
-	if !tester.HasText("Moved 2 sessions to Trash") {
-		t.Fatalf("batch toast missing; texts=%q", tester.Texts())
+	if !tester.HasText("Trash is empty") {
+		t.Fatalf("an emptied Trash must say so; texts=%q", tester.Texts())
 	}
 }
 
@@ -547,20 +388,20 @@ func TestPutBackNeverOverwritesAndSaysSo(t *testing.T) {
 	}
 }
 
-// TestDetailPageMoveToTrashLeavesThePage pins the detail header's menu: the
-// open session can be moved to the Trash from the page, which then returns
-// to the Sessions list instead of staring at a file that is gone.
-func TestDetailPageMoveToTrashLeavesThePage(t *testing.T) {
+// TestReaderMoveToTrashLeavesTheReader pins the reader header's menu: the
+// open session can be moved to the Trash from there, which then closes the
+// reader instead of staring at a file that is gone.
+func TestReaderMoveToTrashLeavesTheReader(t *testing.T) {
 	f := newTrashFixture(t)
 	tester := f.page()
-	f.shell.router.Replace(routeHistory + "/" + trashKeySpacing)
+	f.shell.openSessionSurface(trashKeySpacing)
 	settleFrames(tester, 12)
 	if err := tester.Click("Actions"); err != nil {
-		t.Fatalf("detail header has no actions pull-down: %v; texts=%q", err, tester.Texts())
+		t.Fatalf("reader header has no actions pull-down: %v; texts=%q", err, tester.Texts())
 	}
 	tester.Frame()
 	if !containsText(tester.Menu(), "Move to Trash") {
-		t.Fatalf("detail actions = %q", tester.Menu())
+		t.Fatalf("reader actions = %q", tester.Menu())
 	}
 	if err := tester.ChooseMenuItem("Move to Trash"); err != nil {
 		t.Fatal(err)
@@ -570,73 +411,19 @@ func TestDetailPageMoveToTrashLeavesThePage(t *testing.T) {
 	if pathExists(f.paths[trashKeySpacing]) || f.inTrash() != 1 {
 		t.Fatal("the open session was not moved")
 	}
-	if got := f.shell.router.Path(); got == routeHistory+"/"+trashKeySpacing {
-		t.Fatalf("still on %q after the session left", got)
-	}
-}
-
-// TestPreviewMoveToTrashFoldsTheRow pins the row pull-down's Move to Trash
-// TestHistoryTrashOpensAndShowsDetail pins moving a session to Trash from its
-// detail or row menu closes/clears the stale detail and moves the file.
-func TestPreviewMoveToTrashFoldsTheRow(t *testing.T) {
-	f := newTrashFixture(t)
-	tester := f.page()
-	openRowInfo(t, tester, "Tighten sidebar spacing")
-	if f.shell.router.Path() != "/history/"+trashKeySpacing {
-		t.Fatalf("path = %q", f.shell.router.Path())
-	}
-	rowTitle, ok := tester.Find("Tighten sidebar spacing")
-	if !ok {
-		t.Fatalf("row missing; texts=%q", tester.Texts())
-	}
-	tester.Move(rowTitle.X+rowTitle.W/2, rowTitle.Y+rowTitle.H/2)
-	tester.Frame()
-	if err := tester.Click("More actions for Tighten sidebar spacing"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Frame()
-	if err := tester.ChooseMenuItem("Move to Trash"); err != nil {
-		t.Fatal(err)
-	}
-	settleFrames(tester, 4)
-	if f.shell.router.Path() == "/history/"+trashKeySpacing || pathExists(f.paths[trashKeySpacing]) || f.inTrash() != 1 {
-		t.Fatalf("path=%q, file kept=%v, trash=%d", f.shell.router.Path(), pathExists(f.paths[trashKeySpacing]), f.inTrash())
-	}
-}
-
-// TestTrashingThePreviewedRowFromItsMenuClosesThePreview pins that whichever
-// path moves a session, a detail view showing it does not stay up over a file
-// that is gone.
-func TestTrashingThePreviewedRowFromItsMenuClosesThePreview(t *testing.T) {
-	f := newTrashFixture(t)
-	tester := f.page()
-	openRowInfo(t, tester, "Tighten sidebar spacing")
-	if f.shell.router.Path() != "/history/"+trashKeySpacing {
-		t.Fatalf("path = %q", f.shell.router.Path())
-	}
-	if err := tester.RightClick("Tighten sidebar spacing"); err != nil {
-		t.Fatal(err)
-	}
-	if err := tester.ChooseMenuItem("Move to Trash"); err != nil {
-		t.Fatal(err)
-	}
-	settleFrames(tester, 4)
-	if f.shell.router.Path() == "/history/"+trashKeySpacing || f.inTrash() != 1 {
-		t.Fatalf("path=%q trash=%d", f.shell.router.Path(), f.inTrash())
+	if f.shell.surface.current() == WorkspaceSurfaceSession || f.shell.hist.readKey != "" {
+		t.Fatalf("the reader is still up after the session left: surface=%q readKey=%q", f.shell.surface.current(), f.shell.hist.readKey)
 	}
 }
 
 // TestSessionsOfferNoDeleteWithoutATrash pins the degraded start: with no
-// Trash store the page has no Select, no Trash toggle and no delete item —
-// nothing that would pretend to delete.
+// Trash store the sidebar rows and the reader have no delete item — nothing
+// that would pretend to delete.
 func TestSessionsOfferNoDeleteWithoutATrash(t *testing.T) {
 	shell := newMultiAgentHistoryShell(t)
-	shell.router.Replace(routeHistory)
+	shell.router.Replace(routeWorkspace)
 	tester := ui.NewTester(shell.View, 1200, 800)
-	tester.Frame()
-	if _, ok := tester.Find("Select sessions"); ok {
-		t.Fatalf("Select without a Trash; texts=%q", tester.Texts())
-	}
+	settleFrames(tester, 6)
 	if err := tester.RightClick("Tighten sidebar spacing"); err != nil {
 		t.Fatal(err)
 	}
@@ -645,8 +432,8 @@ func TestSessionsOfferNoDeleteWithoutATrash(t *testing.T) {
 	}
 	tester.CloseMenu()
 	openRowInfo(t, tester, "Tighten sidebar spacing")
-	if shell.router.Path() != "/history/pi:p1" {
-		t.Fatalf("the row did not open its detail: %q", shell.router.Path())
+	if shell.surface.current() != WorkspaceSurfaceSession || shell.hist.readKey != "pi:p1" {
+		t.Fatalf("the row did not open its reader: surface=%q readKey=%q", shell.surface.current(), shell.hist.readKey)
 	}
 	if tester.HasText("Move to Trash") {
 		t.Fatalf("the detail offers a delete without a Trash; texts=%q", tester.Texts())
@@ -748,43 +535,5 @@ func TestRowMenuDeliversAwayFromTheRow(t *testing.T) {
 	tester.Frame()
 	if f.inTrash() != 1 || pathExists(f.paths[trashKeySpacing]) {
 		t.Fatalf("away-choice Move to Trash did not fire: inTrash=%d kept=%v", f.inTrash(), pathExists(f.paths[trashKeySpacing]))
-	}
-}
-
-// TestTrashRowMenuDeliversAwayFromTheRow is the same rule for the Trash's ▾,
-// which replaces the date under the pointer; a click on the row still ticks.
-func TestTrashRowMenuDeliversAwayFromTheRow(t *testing.T) {
-	f := newTrashFixture(t)
-	tester := f.page()
-	f.shell.moveSessionsToTrash([]history.SessionMeta{f.meta(trashKeyRelease)})
-	tester.Frame()
-	if err := tester.Click("Trash"); err != nil {
-		t.Fatal(err)
-	}
-	for i := 0; i < 20; i++ { // let the row's entrance motion settle
-		tester.Frame()
-	}
-	title, ok := tester.Find("Review the release notes")
-	if !ok {
-		t.Fatalf("Trash row missing; texts=%q", tester.Texts())
-	}
-	tester.Move(title.X+title.W/2, title.Y+title.H/2)
-	tester.Frame()
-	tester.Frame()
-	if err := tester.Click("Actions for Review the release notes"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Frame()
-	if len(f.shell.hist.selected) != 0 {
-		t.Fatalf("opening the ▾ ticked the row: %v", f.shell.hist.selected)
-	}
-	tester.Move(1150, 780)
-	if err := tester.ChooseMenuItem("Put Back"); err != nil {
-		t.Fatal(err)
-	}
-	tester.Frame()
-	tester.Frame()
-	if !pathExists(f.paths[trashKeyRelease]) || f.inTrash() != 0 {
-		t.Fatalf("Put Back from the away-choice did not restore: in trash %d", f.inTrash())
 	}
 }

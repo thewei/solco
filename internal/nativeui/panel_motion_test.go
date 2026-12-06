@@ -76,7 +76,7 @@ func TestWorkspaceRouteHasNoRightRailAcrossWidths(t *testing.T) {
 		if size[0] < int(windowCompactBelow) {
 			wantSidebar = false
 		}
-		if got := tt.HasText("History view"); got != wantSidebar {
+		if got := tt.HasText("Filter Workspace"); got != wantSidebar {
 			t.Fatalf("at %dx%d the sidebar's search row shown = %v, want %v", size[0], size[1], got, wantSidebar)
 		}
 	}

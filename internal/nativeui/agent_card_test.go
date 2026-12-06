@@ -511,3 +511,73 @@ func TestAgentTitleMutedSemantics(t *testing.T) {
 		}
 	}
 }
+
+// TestServicePortBadge pins the compact badge on a card's service toggle
+// (2026-12-06): the bare count when several ports listen, the one port when
+// a single one does — no "ports" word, the tooltip carries the sentence.
+func TestServicePortBadge(t *testing.T) {
+	for _, tc := range []struct {
+		ports []uint16
+		want  string
+	}{
+		{nil, ""},
+		{[]uint16{3000}, ":3000"},
+		{[]uint16{3000, 5173}, "2"},
+		{[]uint16{3000, 5173, 8080}, "3"},
+	} {
+		if got := servicePortBadge(paneServiceActivity{Ports: tc.ports}); got != tc.want {
+			t.Fatalf("servicePortBadge(%v) = %q, want %q", tc.ports, got, tc.want)
+		}
+	}
+}
+
+// TestSidebarAgentCardIsOneLine: the sidebar's Agent row is the title alone
+// (2026-12-06). The project name and git facts were a second, redundant line
+// (the Workspace group or the tooltip already say them) and the sidebar is
+// short of width; the project stays in the tooltip and the a11y label.
+func TestSidebarAgentCardIsOneLine(t *testing.T) {
+	s := subagentSidebarShell(nil)
+	tester := ui.NewTester(s.View, 1200, 800)
+	if !tester.HasText("pricing page") {
+		t.Fatalf("the card title must be drawn; texts=%q", tester.Texts())
+	}
+	if tester.HasText("website") {
+		t.Fatalf("the card must not carry a project second line; texts=%q", tester.Texts())
+	}
+}
+
+// TestAgentCardTipNamesTheProject: with the second line gone the hover tip is
+// where the project is read.
+func TestAgentCardTipNamesTheProject(t *testing.T) {
+	card := agent.AgentCardModel{Title: "pricing page", ProjectName: "website"}
+	if got := agentCardTip(card, ""); got != "pricing page\nwebsite" {
+		t.Fatalf("tip = %q", got)
+	}
+	if got := agentCardTip(agent.AgentCardModel{Title: "solo"}, ""); got != "solo" {
+		t.Fatalf("tip without a project = %q", got)
+	}
+	if got := agentCardTip(card, "main · 3 files · +12 −4"); got != "pricing page\nwebsite\nmain · 3 files · +12 −4" {
+		t.Fatalf("tip with git facts = %q", got)
+	}
+}
+
+// TestGitFactsTextReadsLikeTheRowDidBeforeTheSecondLineWentAway pins the
+// hover line that carries the branch and diff the sidebar row stopped drawing.
+func TestGitFactsTextReadsLikeTheRowDidBeforeTheSecondLineWentAway(t *testing.T) {
+	for _, tc := range []struct {
+		branch           string
+		adds, dels, file int
+		ok               bool
+		want             string
+	}{
+		{"main", 12, 4, 3, true, "main · 3 files · +12 −4"},
+		{"feat/x", 5, 0, 1, true, "feat/x · 1 file · +5 −0"},
+		{"main", 0, 0, 0, true, "main"},
+		{"", 0, 0, 0, true, ""},
+		{"main", 1, 1, 1, false, ""},
+	} {
+		if got := gitFactsText(tc.branch, tc.adds, tc.dels, tc.file, tc.ok); got != tc.want {
+			t.Errorf("gitFactsText(%+v) = %q, want %q", tc, got, tc.want)
+		}
+	}
+}

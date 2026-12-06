@@ -1,9 +1,9 @@
 package nativeui
 
 /**
- * [INPUT]: 依赖 sessiontrash.Store（经 SessionTrashView 接缝）、HistoryService.Forget/Scan、Sessions 列表/选择状态与 Herdr 投影里 Agent 的会话身份
- * [OUTPUT]: 提供 Sessions 回收站：移入（带撤销提示）、放回、永久删除/清空（二次确认）、回收站视图的行/计数/筛选（随 Sessions 范围），以及对运行中 Agent 会话与刚写入会话的保护
- * [POS]: Sessions 页的删除层；只经 internal/sessiontrash 搬动 Provider 会话文件，不新增 Herdr 方法；日志只记操作名、数量与稳定 id，从不记标题或正文
+ * [INPUT]: 依赖 sessiontrash.Store（经 SessionTrashView 接缝）、HistoryService.Forget/Scan、侧栏历史行与读者面状态与 Herdr 投影里 Agent 的会话身份
+ * [OUTPUT]: 提供会话回收站：移入（带撤销提示）、放回、永久删除/清空（二次确认）、Settings › Sessions 页的回收站行 trashRows，以及对运行中 Agent 会话与刚写入会话的保护；移入后侧栏行即刻消失、读者面若正读它则关闭
+ * [POS]: 会话的删除层（侧栏行 ⋯ 与读者面 Actions 的 Move to Trash；浏览/放回/永久删除在 Settings）；只经 internal/sessiontrash 搬动 Provider 会话文件，不新增 Herdr 方法；日志只记操作名、数量与稳定 id，从不记标题或正文
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 
@@ -75,7 +75,15 @@ func (s *Shell) requestTrashList() {
 	})
 }
 
-// trashSummary projects one Trash entry onto the list row the Sessions page
+// ensureTrashLoaded asks for the Trash listing once; Settings › Sessions calls
+// it every frame it is on screen.
+func (s *Shell) ensureTrashLoaded() {
+	if s.hist.trash != nil && !s.hist.trashRequested {
+		s.requestTrashList()
+	}
+}
+
+// trashSummary projects one Trash entry onto the row Settings › Sessions
 // draws: the row key is the entry id (what Put Back and Delete Forever take),
 // the date column shows when it was deleted, and an entry whose file cannot
 // be read still gets a row named after its file.
@@ -94,67 +102,14 @@ func trashSummary(item sessiontrash.Item) history.SessionSummary {
 	return summary
 }
 
-// trashRows is the Trash view's list: the entries that pass the Agent tab and
-// the search field, newest deletion first.
+// trashRows is the Trash list Settings draws: every entry, in the order the
+// store lists them (newest deletion first).
 func (s *Shell) trashRows() []history.SessionSummary {
-	query := strings.ToLower(strings.TrimSpace(s.hist.query))
 	rows := make([]history.SessionSummary, 0, len(s.hist.trashItems))
-	for _, item := range s.trashScoped() {
-		if s.hist.provider != "" && string(item.Agent) != s.hist.provider {
-			continue
-		}
-		row := trashSummary(item)
-		if query != "" && !trashRowMatches(row.Meta, query) {
-			continue
-		}
-		rows = append(rows, row)
+	for _, item := range s.hist.trashItems {
+		rows = append(rows, trashSummary(item))
 	}
 	return rows
-}
-
-// trashRowMatches is the Sessions search over one Trash row: title, project,
-// path, session id and Agent, case-insensitive — what the catalog search
-// covers for live sessions.
-func trashRowMatches(meta history.SessionMeta, lowerQuery string) bool {
-	for _, field := range []string{meta.Title, meta.ProjectName, meta.ProjectPath, meta.ID, string(meta.Agent), meta.Agent.DisplayName()} {
-		if strings.Contains(strings.ToLower(field), lowerQuery) {
-			return true
-		}
-	}
-	return false
-}
-
-// historyProviders is the Agent tab set of the view being shown: the
-// catalog's Providers, or — in the Trash — those with something in it.
-func (s *Shell) historyProviders() []history.AgentID {
-	if !s.hist.showTrash {
-		return s.hist.providers
-	}
-	seen := make(map[history.AgentID]bool, 4)
-	var providers []history.AgentID
-	for _, item := range s.trashScoped() {
-		if !seen[item.Agent] {
-			seen[item.Agent] = true
-			providers = append(providers, item.Agent)
-		}
-	}
-	return providers
-}
-
-// setHistoryTrashView switches the page between the sessions and the Trash.
-// The Agent tab resets (the two views list different Providers) and a
-// selection never outlives the view it was made in.
-func (s *Shell) setHistoryTrashView(on bool) {
-	if s.hist.showTrash == on {
-		return
-	}
-	s.hist.showTrash = on
-	s.hist.selecting = false
-	s.hist.provider = ""
-	if on {
-		s.requestTrashList()
-	}
-	s.applyHistoryFilters()
 }
 
 // sessionInUse reports whether a running Agent (as Herdr measured it) is
@@ -183,22 +138,6 @@ func (s *Shell) sessionInUse(meta history.SessionMeta) bool {
 		}
 	}
 	return false
-}
-
-// sessionMetasForKeys resolves session keys against the loaded list, in the
-// order given; keys the list no longer holds are dropped.
-func (s *Shell) sessionMetasForKeys(keys []string) []history.SessionMeta {
-	byKey := make(map[string]history.SessionMeta, len(s.hist.sessions))
-	for _, summary := range s.hist.sessions {
-		byKey[summary.Meta.Key] = summary.Meta
-	}
-	metas := make([]history.SessionMeta, 0, len(keys))
-	for _, key := range keys {
-		if meta, ok := byKey[key]; ok {
-			metas = append(metas, meta)
-		}
-	}
-	return metas
 }
 
 // moveSessionsToTrash deletes sessions the reversible way: their files move
@@ -250,7 +189,7 @@ func (s *Shell) moveSessionsToTrash(metas []history.SessionMeta) {
 	})
 }
 
-// afterSessionsTrashed brings the page in line with files that just left the
+// afterSessionsTrashed brings the views in line with files that just left the
 // provider roots: catalog rows dropped, the list and counts reloaded, and
 // anything that was showing one of the sessions closed.
 func (s *Shell) afterSessionsTrashed(keys []string) {
@@ -268,18 +207,21 @@ func (s *Shell) afterSessionsTrashed(keys []string) {
 		}
 	}
 	s.hist.sessions = kept
-	for _, key := range keys {
-		delete(s.hist.selected, key)
+	// The sidebar's Agents list drops the rows at once; the reload that
+	// follows confirms it.
+	keptSidebar := s.sidebarHistory[:0:0]
+	for _, summary := range s.sidebarHistory {
+		if !gone[summary.Meta.Key] {
+			keptSidebar = append(keptSidebar, summary)
+		}
 	}
-	if gone[s.hist.preview.key] {
-		s.closeHistoryPreview()
+	s.sidebarHistory = keptSidebar
+	s.sidebarHistoryLoaded = false
+	if gone[s.hist.readKey] {
+		s.closeSessionSurface() // the reader was showing a session that just left
 	}
 	if gone[s.chatConversationID] {
 		s.releaseHistoryChat()
-	}
-	if path := s.router.Path(); strings.HasPrefix(path, routeHistory+"/") && gone[strings.TrimPrefix(path, routeHistory+"/")] {
-		s.hist.autoSelect = len(s.hist.sessions) > 0
-		s.showHistoryIndex()
 	}
 	s.requestHistoryList()
 	s.requestTrashList()
@@ -350,6 +292,7 @@ func (s *Shell) restoreFromTrash(ids []string) {
 		}
 		s.applyOnWindow(func() {
 			s.dropTrashItems(ids)
+			s.sidebarHistoryLoaded = false // the put-back row is back in the Agents list
 			s.requestHistoryList()
 			s.requestTrashList()
 			s.pendingToast = putBackText(restored, taken, failed)
@@ -389,17 +332,12 @@ func (s *Shell) confirmDeleteForever(ids []string) {
 
 // confirmEmptyTrash asks before the whole Trash is removed for good.
 func (s *Shell) confirmEmptyTrash() {
-	items := s.trashScoped()
-	if len(items) == 0 {
+	n := len(s.hist.trashItems)
+	if n == 0 {
 		return
 	}
-	where := "in the Trash"
-	if s.historyScopeRoot() != "" {
-		where = "of this project in the Trash"
-	}
 	s.openConfirm(emptyTrashConfirm, "", "Empty Trash?",
-		fmt.Sprintf("All %d session%s %s will be removed from this Mac. This can't be undone.",
-			len(items), pluralS(len(items)), where))
+		fmt.Sprintf("All %d session%s in the Trash will be removed from this Mac. This can't be undone.", n, pluralS(n)))
 }
 
 // deleteFromTrash removes confirmed entries for good.
@@ -433,19 +371,10 @@ func (s *Shell) deleteFromTrash(ids []string) {
 	})
 }
 
-// emptyTrash removes the entries the Trash view shows for good: all of them
-// under All, the project's own under its scope.
+// emptyTrash removes every Trash entry for good.
 func (s *Shell) emptyTrash() {
 	store := s.hist.trash
 	if store == nil {
-		return
-	}
-	if s.historyScopeRoot() != "" {
-		ids := make([]string, 0, len(s.hist.trashItems))
-		for _, item := range s.trashScoped() {
-			ids = append(ids, item.ID)
-		}
-		s.deleteFromTrash(ids)
 		return
 	}
 	s.dispatch(func() {
@@ -456,7 +385,6 @@ func (s *Shell) emptyTrash() {
 		slog.Info("session trash emptied", "removed", removed)
 		s.applyOnWindow(func() {
 			s.hist.trashItems = nil
-			s.clearHistorySelection()
 			s.requestTrashList()
 			if err != nil {
 				s.pendingToast = "Couldn't empty the Trash."
@@ -467,13 +395,12 @@ func (s *Shell) emptyTrash() {
 	})
 }
 
-// dropTrashItems takes entries off the Trash list (and the selection) at
-// once; the reload that follows confirms it.
+// dropTrashItems takes entries off the Trash list at once; the reload that
+// follows confirms it.
 func (s *Shell) dropTrashItems(ids []string) {
 	gone := make(map[string]bool, len(ids))
 	for _, id := range ids {
 		gone[id] = true
-		delete(s.hist.selected, id)
 	}
 	kept := s.hist.trashItems[:0:0]
 	for _, item := range s.hist.trashItems {
@@ -496,30 +423,4 @@ func (s *Shell) trashMenu(m *ui.Menu, meta history.SessionMeta) {
 	if m.Item("Delete Forever…").Chosen() {
 		s.confirmDeleteForever([]string{meta.Key})
 	}
-}
-
-// historyTrashToggle switches the list between the sessions and the Trash,
-// with the Trash total beside its label.
-func (s *Shell) historyTrashToggle(c *ui.Context) {
-	t := c.Theme()
-	toggle := tipped(c, ui.ButtonBase(c).Height(Controls().RegularHeight).Padding(0, Spacing().L).Gap(Spacing().S).
-		Radius(Radius().Row).AlignItems(ui.Center).Label("Trash"), "Deleted sessions")
-	gorexToggleFace(toggle, gorexColorsOf(t.Dark), s.hist.showTrash)
-	toggle.Children(func() {
-		ui.Icon(c, iconTrash).Size(13, 13).TextColor(t.TextMuted).PassThrough()
-		ui.Text(c, "Trash").FontSize(Typography().Body).PassThrough()
-		if count := len(s.trashScoped()); count > 0 {
-			ui.Text(c, itoa(count)).FontSize(Typography().Caption).TextColor(t.TextMuted).PassThrough()
-		}
-	})
-	if toggle.Clicked() {
-		s.setHistoryTrashView(!s.hist.showTrash)
-	}
-}
-
-// trashAvailable says whether the page offers the Trash at all: a store is
-// attached, and — like every control with nothing to act on — it shows once
-// something of the scope is in it, and stays while its view is open.
-func (s *Shell) trashAvailable() bool {
-	return s.hist.trash != nil && (len(s.trashScoped()) > 0 || s.hist.showTrash)
 }

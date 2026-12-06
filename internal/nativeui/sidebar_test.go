@@ -59,8 +59,8 @@ func TestBackFootBelongsToSettingsSessionsAndHosts(t *testing.T) {
 		}
 	}
 
-	// A session detail and Quota are Sessions pages too.
-	for _, path := range []string{"/history/codex:abc", routeQuota} {
+	// Quota is a Sessions-era page too.
+	for _, path := range []string{routeQuota} {
 		s := newMultiAgentHistoryShell(t)
 		s.router.Replace(path)
 		tester := ui.NewTester(s.View, 1200, height)
@@ -223,10 +223,10 @@ func TestProjectAndTabExpansionArePresentationState(t *testing.T) {
 }
 
 // TestSidebarSearchRowSitsAtTheTop pins U9 (2026-11-08): on every route but
-// Settings the sidebar's first row under the traffic-light band is the search
-// field with the Sessions toggle at its right end — one line, a field wider
-// than an icon button and a square button, at the same place whichever page is
-// open. The title bar carries no copy of either.
+// Settings the sidebar's first row under the traffic-light band is the
+// workspace selector and the search button — one line, at the same place
+// whichever page is open. The Sessions toggle that ended this row went with
+// the Sessions page (2026-12-06). The title bar carries no copy of either.
 func TestSidebarSearchRowSitsAtTheTop(t *testing.T) {
 	setups := []headerRoute{{"terminal", "", func(t *testing.T) *Shell {
 		s := NewShell()
@@ -240,22 +240,20 @@ func TestSidebarSearchRowSitsAtTheTop(t *testing.T) {
 		setups = append(setups, route)
 	}
 	var baseRowY float32
-	var baseToggle ui.Rect
 	for i, route := range setups {
 		tester := ui.NewTester(route.setup(t).View, 1200, 800)
 		settleFrames(tester, 3)
-		for _, label := range []string{"Search", "History view"} {
+		for _, label := range []string{"Search"} {
 			if _, ok := tester.Find(label); !ok {
 				t.Fatalf("%s: no %q in the sidebar's top row; texts=%q", route.name, label, tester.Texts())
 			}
 		}
 		searchBtn, _ := tester.Find("Search")
-		toggle, _ := tester.Find("History view")
 		leading := searchBtn
 		if ws, ok := tester.Find("Filter Workspace"); ok {
 			leading = ws
 		}
-		for name, r := range map[string]ui.Rect{"Leading": leading, "Search": searchBtn, "History view": toggle} {
+		for name, r := range map[string]ui.Rect{"Leading": leading, "Search": searchBtn} {
 			if r.X+r.W > sidebarWidth {
 				t.Errorf("%s: %q at x=%.0f–%.0f is outside the sidebar", route.name, name, r.X, r.X+r.W)
 			}
@@ -263,48 +261,25 @@ func TestSidebarSearchRowSitsAtTheTop(t *testing.T) {
 				t.Errorf("%s: %q at y=%.0f–%.0f is not the sidebar's first row under the band", route.name, name, r.Y, r.Y+r.H)
 			}
 		}
-		if leading.W <= gorexIconBtn || math.Abs(float64(toggle.W-gorexIconBtn)) > 0.5 {
-			t.Errorf("%s: leading %.1f wide, toggle %.1f wide; want a wide leading control and a %.0f-point button", route.name, leading.W, toggle.W, float32(gorexIconBtn))
-		}
-		if toggle.X < searchBtn.X+searchBtn.W-0.5 || math.Abs(float64(toggle.Y+toggle.H/2-(searchBtn.Y+searchBtn.H/2))) > 0.5 {
-			t.Errorf("%s: the Sessions toggle (%+v) must sit right of Search (%+v) on one row", route.name, toggle, searchBtn)
-		}
 		if i == 0 {
-			baseRowY, baseToggle = leading.Y, toggle
+			baseRowY = leading.Y
 			continue
 		}
-		if math.Abs(float64(leading.Y-baseRowY)) > 0.5 ||
-			math.Abs(float64(toggle.X-baseToggle.X)) > 0.5 || math.Abs(float64(toggle.Y-baseToggle.Y)) > 0.5 {
-			t.Errorf("%s: the row moved (leadingY=%.1f, toggle %+v; was %.1f, %+v) — entering a page must not move it", route.name, leading.Y, toggle, baseRowY, baseToggle)
+		if math.Abs(float64(leading.Y-baseRowY)) > 0.5 {
+			t.Errorf("%s: the row moved (leadingY=%.1f; was %.1f) — entering a page must not move it", route.name, leading.Y, baseRowY)
 		}
 	}
 }
 
-// TestSessionsToggleAndHostsPinOpenAndLeaveTheirPage pins the launchers that
-// replaced the strip: the toggle opens Sessions and, lit, leaves for the
-// Terminal; Hosts is one keystroke from the Command Center's pinned group and
-// leaves through its Back foot.
-func TestSessionsToggleAndHostsPinOpenAndLeaveTheirPage(t *testing.T) {
+// TestHostsPinOpensAndLeavesItsPage pins the launcher that replaced the strip:
+// Hosts is one keystroke from the Command Center's pinned group and leaves
+// through its Back foot.
+func TestHostsPinOpensAndLeavesItsPage(t *testing.T) {
 	s := NewShell()
 	s.loading = false
 	s.hosts.loaded = true // never read the developer's real ~/.ssh/config
 	tester := ui.NewTester(s.View, 1200, 800)
 	settleFrames(tester, 2)
-
-	if err := tester.Click("History view"); err != nil {
-		t.Fatal(err)
-	}
-	settleFrames(tester, 2)
-	if got := s.router.Path(); got != routeHistory {
-		t.Fatalf("the Sessions toggle opened %q, want %q", got, routeHistory)
-	}
-	if err := tester.Click("History view"); err != nil {
-		t.Fatal(err)
-	}
-	settleFrames(tester, 2)
-	if got := s.router.Path(); got != routeWorkspace || s.surface.current() != WorkspaceSurfaceTerminal {
-		t.Fatalf("the lit toggle went to %q/%v, want the Terminal", got, s.surface.current())
-	}
 
 	if err := tester.Click("Search"); err != nil {
 		t.Fatal(err)

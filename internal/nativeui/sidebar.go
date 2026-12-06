@@ -2,8 +2,8 @@ package nativeui
 
 /**
  * [INPUT]: 依赖 Shell 当前 Router/Workspace/Agent 投影、共享 agentCardRow/agentReviewAction 和 native Quick Panel
- * [OUTPUT]: 提供 Sidebar 的顶部搜索行（sidebarSearchRow：Workspace 侧栏与 Sessions 内页统一为工作区选择器 + Search 图标钮 + Sessions 切换钮 + 新建 `+` 菜单钮；Hosts 保留搜索框，Settings 不渲染）、Workspace/Agent/Terminal/Pin 树、Sessions（范围行 historyNav，无旧项目/分支头）/Settings/Hosts 导航、Settings/Sessions（含 Quota）/Hosts 的底部 Back（sidebarBackFoot；Sessions 与 Hosts 落到 landSelectedPane）与其余路由的底部标准页脚（设备/会话切换芯片 deviceSwitcher + Settings 钮）、右侧面板 Changes 页复用的 sidebarFilesView 文件列表与 Agent 行点击/聚焦取消 Review/右键动作（含 Mark Reviewed）；Agents 区排序（时间分组中未运行过回合的活 Agent 依 firstSeen/当前时间归入 Today 而非 Earlier）
- * [POS]: 唯一左栏宿主，Agent 详情复用 Quick Panel；搜索与 Sessions 切换在栏顶搜索行（Settings 无），Workspace/Automations/Assistants 共用标准页脚
+ * [OUTPUT]: 提供 Sidebar 的顶部搜索行（sidebarSearchRow：工作区选择器 + Search 图标钮 + 新建 `+` 菜单钮；Hosts 保留搜索框，Settings 不渲染）、Workspace/Agent/Terminal/Pin 树、Agents 区（活 Agent 卡与已结束会话行合并，2026-12-06：agentGroupItems/historyAgentItem，单行，点已结束行开 reader 面；排序菜单含 Agent 过滤）、Settings/Hosts 导航、Settings（含 Quota）/Hosts 的底部 Back（sidebarBackFoot；Hosts 落到 landSelectedPane）与其余路由的底部标准页脚（设备/会话切换芯片 deviceSwitcher + Settings 钮）、右侧面板 Changes 页复用的 sidebarFilesView 文件列表与 Agent 行点击/聚焦取消 Review/右键动作（含 Mark Reviewed）；Agents 区排序（时间分组中未运行过回合的活 Agent 依 firstSeen/当前时间归入 Today 而非 Earlier）
+ * [POS]: 唯一左栏宿主，Agent 详情复用 Quick Panel；搜索在栏顶搜索行（Settings 无），Workspace/Automations/Assistants 共用标准页脚
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 
@@ -44,11 +44,7 @@ func (s *Shell) sidebar(c *ui.Context) {
 		// The sidebar body is route-scoped: inner pages use their own
 		// navigation, and the default remains the canonical Herdr runtime
 		// navigator.
-		if isHistoryRoute(s.router.Path()) {
-			ui.Column(c).Grow(1).MinHeight(0).Padding(innerSidebarTopUnderTabs-2, 0, 0).Children(func() {
-				s.historyNav(c)
-			})
-		} else if s.sidebarInnerPage() {
+		if s.sidebarInnerPage() {
 			s.sidebarInnerNav(c)
 		} else if s.clearSidebarSelectionOnHostedPage(); ui.Sidebar(c, &s.selected, func() {
 			// Kick off the one-time background history fetch before checking
@@ -131,11 +127,10 @@ func (s *Shell) sidebar(c *ui.Context) {
 }
 
 // sidebarInnerPage reports whether the current route is an inner page:
-// Settings, History (list, detail, by-project) or Hosts. Inner pages swap the
-// sidebar body for their own navigation.
+// Settings or Hosts. Inner pages swap the sidebar body for their own
+// navigation.
 func (s *Shell) sidebarInnerPage() bool {
-	path := s.router.Path()
-	return isHistoryRoute(path) || path == routeHosts || s.sidebarInSettings()
+	return s.router.Path() == routeHosts || s.sidebarInSettings()
 }
 
 // sidebarInSettings reports whether the route is a Settings page — the one
@@ -162,22 +157,12 @@ func (s *Shell) sidebarSearchRow(c *ui.Context) {
 	k := gorexColorsOf(t.Dark)
 	typ := Typography()
 	sp := Spacing()
-	_, _, onHistory := s.viewSwitchActive()
-	historyTip := "Sessions"
-	switch s.router.Path() {
-	case routeHistory:
-		historyTip = "Back to Terminal"
-	default:
-		if onHistory {
-			historyTip = "All conversations"
-		}
-	}
 	ui.Row(c).FillWidth().Padding(0, sidebarGutter, sp.S).Gap(sp.S).AlignItems(ui.Center).Children(func() {
 		searchTip := "Search"
 		if keys := strings.Join(s.shortcutKeycaps(shortcutSearch), ""); keys != "" {
 			searchTip = "Search (" + keys + ")"
 		}
-		if !s.sidebarInnerPage() || isHistoryRoute(s.router.Path()) {
+		if !s.sidebarInnerPage() {
 			s.sidebarWorkspaceTrigger(c)
 			if gorexIconButton(c, k, iconSearch, "Search", searchTip, false, gorexIconBtn, gorexIconGlyph).Clicked() {
 				s.openCommandCenter(commandcenter.ScopeAll)
@@ -199,9 +184,6 @@ func (s *Shell) sidebarSearchRow(c *ui.Context) {
 			if field.Clicked() {
 				s.openCommandCenter(commandcenter.ScopeAll)
 			}
-		}
-		if gorexIconButton(c, k, iconHistory, "History view", historyTip, onHistory, gorexIconBtn, gorexIconGlyph).Clicked() {
-			s.showViewHistory()
 		}
 		s.sidebarNewTabButton(c, k)
 	})
@@ -266,7 +248,7 @@ func (s *Shell) sidebarSearchRowShown() bool {
 // Assistants keep the standard foot.
 func (s *Shell) sidebarBackFoot() bool {
 	path := s.router.Path()
-	return s.sidebarInSettings() || isHistoryRoute(path) || path == routeHosts || path == routeFeedback
+	return s.sidebarInSettings() || path == routeHosts || path == routeFeedback
 }
 
 // sidebarBackRow is the Back foot, labelled Back; its tooltip names the
@@ -288,14 +270,6 @@ func (s *Shell) sidebarBackRow(c *ui.Context) {
 				land()
 			}
 		})
-		if isHistoryRoute(s.router.Path()) && !s.hist.showTrash && s.hist.loaded {
-			n := len(s.hist.sessions)
-			caption := fmt.Sprintf("%d session%s", n, pluralS(n))
-			if n >= HistoryListLimit {
-				caption = fmt.Sprintf("Latest %d session%s", n, pluralS(n))
-			}
-			ui.Text(c, caption).FontSize(Typography().Micro).TextColor(c.Theme().TextMuted).SingleLine().Shrink(0)
-		}
 	})
 }
 
@@ -772,25 +746,6 @@ func (s *Shell) setSidebarWorkspace(key string) {
 			})
 		}
 	}
-	onHistory := isHistoryRoute(s.router.Path())
-	switch {
-	case next != "":
-		if s.hist.scopeAll {
-			s.hist.scopeAll = false
-			if onHistory {
-				s.hist.provider = ""
-				s.applyHistoryFilters()
-			}
-		}
-	case onHistory && !s.hist.scopeAll:
-		s.hist.scopeAll = true
-		s.hist.provider = ""
-		s.applyHistoryFilters()
-	}
-	if strings.HasPrefix(s.router.Path(), routeHistory+"/") {
-		s.hist.autoSelect = true
-		s.showHistoryIndex()
-	}
 }
 
 // matchesSidebarWorkspace reports whether an item belonging to projectID /
@@ -943,12 +898,15 @@ func (s *Shell) sidebarWorkspacePanel(c *ui.Context) {
 // sidebar workspace selector.
 func (s *Shell) filteredWorkbenchCards() []agent.AgentCardModel {
 	cards := s.workbenchCards()
-	if s.sidebarWorkspace == "" {
+	if s.sidebarWorkspace == "" && s.hist.provider == "" {
 		return cards
 	}
 	out := make([]agent.AgentCardModel, 0, len(cards))
 	for _, card := range cards {
-		if s.matchesSidebarWorkspace(card.ProjectID, s.agentCWD(card)) {
+		if s.hist.provider != "" && string(card.Provider) != s.hist.provider {
+			continue
+		}
+		if s.sidebarWorkspace == "" || s.matchesSidebarWorkspace(card.ProjectID, s.agentCWD(card)) {
 			out = append(out, card)
 		}
 	}
@@ -972,6 +930,9 @@ func (s *Shell) filteredSidebarHistory() []history.SessionSummary {
 			continue
 		}
 		if !s.matchesSidebarWorkspace("", summary.Meta.ProjectPath) {
+			continue
+		}
+		if s.hist.provider != "" && string(summary.Meta.Agent) != s.hist.provider {
 			continue
 		}
 		out = append(out, summary)
@@ -1074,11 +1035,7 @@ func (s *Shell) agentItemsWith(c *ui.Context, cards []agent.AgentCardModel, hist
 			ui.Text(c, "Show more…").FontSize(Typography().Micro).TextColor(c.Theme().TextMuted).SingleLine().PassThrough()
 		})
 		if more.Clicked() {
-			if s.sidebarWorkspace != "" {
-				s.showHistoryScope(false)
-			} else {
-				s.showHistoryScope(true)
-			}
+			s.loadMoreSidebarHistory()
 		}
 	}
 }
@@ -1087,19 +1044,9 @@ func (s *Shell) agentItemsWith(c *ui.Context, cards []agent.AgentCardModel, hist
 // Status headers, with foldable sections. Under Workspace mode, hover on the
 // group header shows "+" to start a new Pane in that project (2026-11-02).
 func (s *Shell) agentGroupItems(c *ui.Context, groups []agentGroup, dupProjects map[string]bool) {
-	s.agentGroupItemsWith(c, groups, &s.nav.agents, false, func(entry sidebarAgentEntry, hideProject bool, groupRoot string) {
-		if entry.Card != nil {
-			s.agentCardItem(c, *entry.Card, dupProjects, hideProject, groupRoot)
-		} else if entry.History != nil {
-			s.historyAgentItem(c, *entry.History, hideProject)
-		}
-	})
-}
-
-func (s *Shell) agentGroupItemsWith(c *ui.Context, groups []agentGroup, nav *listNav, hideAdd bool, renderEntry func(entry sidebarAgentEntry, hideProject bool, groupRoot string)) {
 	s.ensureLaunchKinds() // the group "+" starts the kind last used, as ⌘T does
 	isWorkspaceMode := s.agentsSortMode() == agentSortWorkspace
-	hideProject := isWorkspaceMode || s.sidebarWorkspace != ""
+	nav := &s.nav.agents
 	for _, group := range groups {
 		groupRoot, groupCWD := "", ""
 		if isWorkspaceMode {
@@ -1118,9 +1065,6 @@ func (s *Shell) agentGroupItemsWith(c *ui.Context, groups []agentGroup, nav *lis
 		if group.Name != "" {
 			t := c.Theme()
 			project := group.Project
-			if hideAdd {
-				project = nil
-			}
 			groupCards := group.liveCards()
 			ui.Box(c.Key("agent-group-gap:" + group.Key)).Height(5).Shrink(0)
 			head := ui.ButtonBase(c.Key("agent-group:"+group.Key)).FillWidth().Height(24).Radius(treeRowRadius).
@@ -1218,20 +1162,23 @@ func (s *Shell) agentGroupItemsWith(c *ui.Context, groups []agentGroup, nav *lis
 			continue
 		}
 		for _, entry := range group.Entries {
-			renderEntry(entry, hideProject, groupRoot)
+			if entry.Card != nil {
+				s.agentCardItem(c, *entry.Card, dupProjects)
+			} else if entry.History != nil {
+				s.historyAgentItem(c, *entry.History)
+			}
 		}
 	}
 }
 
 // agentCardItem draws one Agent card row and its wiring: keyboard row, click
 // (to the pane's remembered surface), context menu and the nested sub-agent /
-// server rows. hideProject hides the project label under a Workspace group or
-// single-workspace filter; groupRoot is the group's shared repository root,
-// whose git facts the group label already carries.
-func (s *Shell) agentCardItem(c *ui.Context, card agent.AgentCardModel, dupProjects map[string]bool, hideProject bool, groupRoot string) {
+// server rows. The row is one line, the title (2026-12-06): the project is in
+// the Workspace group or the tooltip, the git facts in the group label.
+func (s *Shell) agentCardItem(c *ui.Context, card agent.AgentCardModel, dupProjects map[string]bool) {
 	label, _ := agentCardLabel(card, dupProjects)
 	selected := card.PaneID != "" && card.PaneID == s.selectedPaneID
-	row := s.agentCardRow(c, card, selected, dupProjects, hideProject, hideProject && groupRoot != "" && s.agentGitRoot(card) == groupRoot, func() {
+	row := s.agentCardRow(c, card, selected, dupProjects, false, func() {
 		s.agentReviewAction(c, card, nil)
 	})
 	subKey := subagentFoldKey(card)
@@ -1306,25 +1253,18 @@ func (s *Shell) agentCardItem(c *ui.Context, card agent.AgentCardModel, dupProje
 		nil)
 }
 
-// openHistoryAgentFromSidebar opens a history row from the sidebar Agents
-// timeline: if the session is already open in a live pane, jump straight to
-// that panel; otherwise open its read-only detail page so the user can browse
-// the transcript and optionally choose to continue it.
-func (s *Shell) openHistoryAgentFromSidebar(meta history.SessionMeta) {
-	if live, ok := s.liveSessionFor(meta); ok {
-		s.goToPane(live.PaneID)
-		return
-	}
-	s.router.Push("/history/" + meta.Key)
-}
-
 // historyAgentItem renders one closed historical conversation in the sidebar
-// Agents timeline. Left click opens its detail view (or live panel if already
-// running); the context menu also offers Continue, Continue in another Agent,
-// and Move to Trash.
-func (s *Shell) historyAgentItem(c *ui.Context, summary history.SessionSummary, hideProject bool) {
+// Agents list. A click opens its transcript in the workspace's reader (or the
+// live pane when the session is still running); the actions that used to sit
+// in the Sessions page's title bar — Continue / Go to Pane and the action
+// menu — appear under the pointer and in the context menu (2026-12-06).
+func (s *Shell) historyAgentItem(c *ui.Context, summary history.SessionSummary) {
 	meta := summary.Meta
-	row := s.historyAgentRow(c, summary, hideProject)
+	selected := s.surface.current() == WorkspaceSurfaceSession && s.router.Path() == routeWorkspace && s.hist.readKey == meta.Key
+	menu := func(m *ui.Menu) { s.sessionMenu(m, meta, true) }
+	row := s.historyAgentRowWith(c, summary, selected, nil, func(hovered bool) {
+		s.sessionRowActions(c, meta, hovered, menu)
+	})
 	if s.nav.agents.row(c, row, navRow{Key: "hist:" + meta.Key}) {
 		s.openHistoryAgentFromSidebar(meta)
 	}
@@ -1335,19 +1275,7 @@ func (s *Shell) historyAgentItem(c *ui.Context, summary history.SessionSummary, 
 	if row.Clicked() {
 		s.openHistoryAgentFromSidebar(meta)
 	}
-	row.ContextMenu(func(m *ui.Menu) {
-		s.continueMenuItems(m, meta)
-		m.Separator()
-		if m.Item("View Transcript").Chosen() {
-			s.router.Push("/history/" + meta.Key)
-		}
-		if s.hist.trash != nil {
-			m.Separator()
-			if m.Item("Move to Trash").Chosen() {
-				s.moveSessionsToTrash([]history.SessionMeta{meta})
-			}
-		}
-	})
+	row.ContextMenu(menu)
 }
 
 // agentGroup is one group of entries in the sidebar Agents list (grouped by
@@ -1427,9 +1355,48 @@ func (s *Shell) agentsSortMode() agentSortMode { return normalizeAgentSort(s.age
 
 func (s *Shell) setAgentsSort(mode agentSortMode) { s.agentsSort = string(mode) }
 
+// agentFilterProviders are the Agent kinds the Agents menu can narrow the
+// list to: those with a live card, then those the session catalog (the scanned
+// list and the sidebar's own window) holds.
+func (s *Shell) agentFilterProviders() []history.AgentID {
+	seen := map[history.AgentID]bool{}
+	var out []history.AgentID
+	add := func(id history.AgentID) {
+		if id != "" && !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	for _, card := range s.workbenchCards() {
+		add(card.Provider)
+	}
+	for _, id := range s.hist.providers {
+		add(id)
+	}
+	for _, summary := range s.sidebarHistory {
+		add(summary.Meta.Agent)
+	}
+	slices.SortFunc(out, func(a, b history.AgentID) int { return strings.Compare(a.DisplayName(), b.DisplayName()) }) // a stable menu, whatever the data's order
+	return out
+}
+
+// setAgentsProvider narrows the Agents list (live cards and closed sessions)
+// to one Agent kind, "" for all. The two session lists reload under it.
+func (s *Shell) setAgentsProvider(provider string) {
+	if s.hist.provider == provider {
+		return
+	}
+	s.hist.provider = provider
+	s.applyHistoryFilters()
+	s.sidebarHistoryLoaded = false
+	s.requestSidebarHistory()
+}
+
 // agentSortMenu fills both of the Agents header's menus — the hover sort
 // icon's dropdown and the header's right-click menu; the checked row is the
-// current grouping mode, followed by an orthogonal toggle for sorting by updated time.
+// current grouping mode, followed by an orthogonal toggle for sorting by
+// updated time and, when several Agent kinds exist, the filter that replaced
+// the Sessions page's Agent tabs (2026-12-06).
 func (s *Shell) agentSortMenu(m *ui.Menu) {
 	for _, opt := range agentSortModes {
 		if m.Item(opt.Label).Checked(s.agentsSortMode() == opt.Mode).Chosen() {
@@ -1446,6 +1413,17 @@ func (s *Shell) agentSortMenu(m *ui.Menu) {
 		}
 		if m.Item("Oldest First").Checked(s.agentsSortAscending).Chosen() {
 			s.agentsSortAscending = true
+		}
+	}
+	if providers := s.agentFilterProviders(); len(providers) > 1 || s.hist.provider != "" {
+		m.Separator()
+		if m.Item("All Agents").Checked(s.hist.provider == "").Chosen() {
+			s.setAgentsProvider("")
+		}
+		for _, id := range providers {
+			if m.Item(id.DisplayName()).Checked(s.hist.provider == string(id)).Chosen() {
+				s.setAgentsProvider(string(id))
+			}
 		}
 	}
 }

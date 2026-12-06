@@ -3,7 +3,7 @@ package nativeui
 /**
  * [INPUT]: 依赖真实 Codex rollout 夹具、官方 MyGo headless Tester 与共享 Chat 状态/桥投影
  * [OUTPUT]: 验证 Sessions 详情走共享 Chat 视图：只读绑定、最新消息优先与向上懒加载、切换重绑、离开释放、不可读来源的恢复态
- * [POS]: 详情页回归；全程读原始会话文件，无任何会话副本
+ * [POS]: Session reader 回归；全程读原始会话文件，无任何会话副本
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 
@@ -15,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/ui"
 	"github.com/thewei/solco/internal/history"
 )
 
@@ -34,9 +33,7 @@ func bigRollout(n int) string {
 // bridge, and (in the native fallback) renders the timeline with no composer.
 func TestHistoryDetailSharesTheChatViewReadOnly(t *testing.T) {
 	shell, _, _ := newHistoryTestShell(t)
-	shell.router.Replace("/history/" + previewTestKey)
-	tester := ui.NewTester(shell.View, 1200, 800)
-	tester.Frame()
+	tester := openReader(shell, previewTestKey)
 
 	if !shell.chatReadOnly || shell.chatConversationID != previewTestKey || shell.chatPaneID != "" {
 		t.Fatalf("chat binding: readOnly=%v conversation=%q pane=%q", shell.chatReadOnly, shell.chatConversationID, shell.chatPaneID)
@@ -77,9 +74,7 @@ func TestHistoryDetailOpensAtNewestAndPagesUp(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	shell.router.Replace("/history/codex:55555555-aaaa-bbbb-cccc-000000000005")
-	tester := ui.NewTester(shell.View, 1200, 800)
-	tester.Frame()
+	tester := openReader(shell, "codex:55555555-aaaa-bbbb-cccc-000000000005")
 
 	if shell.chatWindowStart != 90 || len(shell.chatWindowMessages) != history.WindowLimit || !shell.chatHasOlder {
 		t.Fatalf("first window: start=%d messages=%d hasOlder=%v", shell.chatWindowStart, len(shell.chatWindowMessages), shell.chatHasOlder)
@@ -122,14 +117,12 @@ func TestHistoryDetailSwitchRebindsAndLeaveReleases(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	shell.router.Replace("/history/" + previewTestKey)
-	tester := ui.NewTester(shell.View, 1200, 800)
-	tester.Frame()
+	tester := openReader(shell, previewTestKey)
 	if !tester.HasText("Implemented.") {
 		t.Fatalf("first session missing; texts=%q", tester.Texts())
 	}
 
-	shell.router.Replace("/history/codex:33333333-aaaa-bbbb-cccc-000000000003")
+	shell.openSessionSurface("codex:33333333-aaaa-bbbb-cccc-000000000003")
 	tester.Frame()
 	if shell.chatConversationID != "codex:33333333-aaaa-bbbb-cccc-000000000003" {
 		t.Fatalf("chat still bound to %q", shell.chatConversationID)
@@ -138,25 +131,21 @@ func TestHistoryDetailSwitchRebindsAndLeaveReleases(t *testing.T) {
 		t.Fatalf("the switch did not replace the transcript; texts=%q", tester.Texts())
 	}
 
-	// The outgoing page keeps building through the exit animation (on the
-	// Tester's clock, which only Advance moves); the binding drops on the
-	// first frames after it.
-	shell.router.Replace(routeHistory)
+	// Closing the reader frees the shared chat on the first frames after it
+	// (on the Tester's clock, which only Advance moves).
+	shell.closeSessionSurface()
 	tester.Frame()
-	if !shell.chatReadOnly {
-		t.Fatal("the transcript vanished while the page was still sliding out")
-	}
 	for i := 0; i < 60 && shell.chatReadOnly; i++ {
 		tester.Advance(50 * time.Millisecond)
 		tester.Frame()
 	}
 	if shell.chatReadOnly || shell.chatConversationID != "" || len(shell.chatTurns) != 0 || shell.chatSession != nil {
-		t.Fatalf("leaving the detail left chat state behind: readOnly=%v conversation=%q turns=%d", shell.chatReadOnly, shell.chatConversationID, len(shell.chatTurns))
+		t.Fatalf("closing the reader left chat state behind: readOnly=%v conversation=%q turns=%d", shell.chatReadOnly, shell.chatConversationID, len(shell.chatTurns))
 	}
 }
 
 // TestHistoryDetailUnreadableSessionOffersRecovery pins the failure state: a
-// catalog row whose file is gone says so and leads back to the list.
+// catalog row whose file is gone says so and offers Close.
 func TestHistoryDetailUnreadableSessionOffersRecovery(t *testing.T) {
 	catalog := history.NewCatalog()
 	meta := history.SessionMeta{
@@ -165,20 +154,18 @@ func TestHistoryDetailUnreadableSessionOffersRecovery(t *testing.T) {
 	}
 	catalog.Put(meta, 1000, "")
 	shell := NewShell(WithHistory(history.NewHistoryService(catalog, nil)))
-	shell.router.Replace("/history/codex:ghost")
-	tester := ui.NewTester(shell.View, 1200, 800)
-	tester.Frame()
+	tester := openReader(shell, "codex:ghost")
 
-	for _, want := range []string{"Couldn't read this session.", "Back to Sessions"} {
+	for _, want := range []string{"Couldn't read this session.", "Close"} {
 		if !tester.HasText(want) {
 			t.Fatalf("recovery state missing %q; texts=%q", want, tester.Texts())
 		}
 	}
-	if err := tester.Click("Back to Sessions"); err != nil {
+	if err := tester.Click("Close"); err != nil {
 		t.Fatal(err)
 	}
 	tester.Frame()
-	if shell.router.Path() != routeHistory {
-		t.Fatalf("Back to Sessions went to %q", shell.router.Path())
+	if shell.surface.current() == WorkspaceSurfaceSession || shell.hist.readKey != "" {
+		t.Fatalf("Close left the reader up: surface=%q readKey=%q", shell.surface.current(), shell.hist.readKey)
 	}
 }

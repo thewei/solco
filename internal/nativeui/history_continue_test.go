@@ -180,9 +180,9 @@ func TestContinueOfARunningSessionOnlyShowsItsPane(t *testing.T) {
 }
 
 // TestRunningSessionIsMarkedAndGoesToItsPane pins the 2026-11-01 association:
-// the list row of a session an Agent is running wears a status pill with the
-// Tab it runs in, a session no Agent runs wears none, and the row's primary
-// action is "Go to pane" — the same exact-identity match Continue uses.
+// the sidebar row of a session an Agent is running is its live Agent card (a
+// status group, not a history row), a session no Agent runs wears none, and the
+// row's primary action is "Go to pane" — the same exact-identity match Continue uses.
 func TestRunningSessionIsMarkedAndGoesToItsPane(t *testing.T) {
 	shell, _, meta := newContinueTestShell(t)
 	if _, ok := shell.liveSessionFor(meta); ok {
@@ -223,8 +223,9 @@ func TestRunningSessionIsMarkedAndGoesToItsPane(t *testing.T) {
 	}
 	tester.Advance(time.Second)
 	tester.Frame()
-	if err := tester.Click("Go to Pane"); err != nil {
-		t.Fatalf("live session detail lacks Go to Pane titlebar action: %v; texts=%q", err, tester.Texts())
+	// A live Agent's row is its pane: one click lands there, no reader between.
+	if shell.surface.current() == WorkspaceSurfaceSession {
+		t.Fatalf("a running session opened a reader instead of its pane")
 	}
 	if shell.selectedPaneID != "p2" || shell.router.Path() != routeWorkspace {
 		t.Fatalf("go to pane left pane=%q route=%q", shell.selectedPaneID, shell.router.Path())

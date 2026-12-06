@@ -381,8 +381,8 @@ func TestSidebarTimelineWorkingFirstAndClosedHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	tester.Frame()
-	if got := s.router.Path(); got != "/history/codex:closed-1" {
-		t.Fatalf("clicking closed history must open session detail; route=%q want /history/codex:closed-1", got)
+	if s.router.Path() != routeWorkspace || s.surface.current() != WorkspaceSurfaceSession || s.hist.readKey != "codex:closed-1" {
+		t.Fatalf("clicking closed history must open its reader in the workspace; route=%q surface=%q readKey=%q", s.router.Path(), s.surface.current(), s.hist.readKey)
 	}
 	if s.confirmOpen {
 		t.Fatal("clicking closed history should open detail first, not immediately pop continue confirm")
@@ -502,16 +502,16 @@ func TestSidebarBellBesideToggleAndNewButtonInTopRow(t *testing.T) {
 		t.Fatalf("bell at %+v should sit right of Hide Sidebar %+v in the top band", bell, toggle)
 	}
 
-	hist, ok := tester.Find("History view")
+	search, ok := tester.Find("Search")
 	if !ok {
-		t.Fatalf("missing History view; texts=%q", tester.Texts())
+		t.Fatalf("missing Search; texts=%q", tester.Texts())
 	}
 	add, ok := tester.Find("New Agent or Terminal")
 	if !ok {
 		t.Fatalf("missing + button in sidebar top row; texts=%q", tester.Texts())
 	}
-	if add.Y < 38 || add.X < hist.X+hist.W-0.5 || add.X+add.W > sidebarWidth {
-		t.Fatalf("+ button at %+v should sit right of History view %+v inside sidebar", add, hist)
+	if add.Y < 38 || add.X < search.X+search.W-0.5 || add.X+add.W > sidebarWidth {
+		t.Fatalf("+ button at %+v should sit right of Search %+v inside sidebar", add, search)
 	}
 	if err := tester.Click("New Agent or Terminal"); err != nil {
 		t.Fatal(err)
@@ -597,11 +597,11 @@ func TestShowMoreJumpsToSessionsAndKeepsEarlierLiveAgents(t *testing.T) {
 		t.Fatal(err)
 	}
 	settleFrames(tester, 2)
-	if got := s.router.Path(); got != routeHistory {
-		t.Fatalf("Show more… navigated to %q, want %q", got, routeHistory)
+	if got := s.router.Path(); got != routeWorkspace {
+		t.Fatalf("Show more… left the workspace for %q", got)
 	}
-	if s.hist.scopeAll {
-		t.Fatal("Show more… from a selected workspace should open Sessions scoped to that project")
+	if s.sidebarHistoryLimit <= sidebarHistoryInitialLimit {
+		t.Fatalf("Show more… did not widen the Agents window: limit=%d", s.sidebarHistoryLimit)
 	}
 }
 

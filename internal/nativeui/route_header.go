@@ -4,11 +4,10 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/thewei/solco/internal/history"
 )
 
 /**
- * [INPUT]: 依赖 Shell 当前 Router 路径与 Workspace 表面、settingsSections 导航表、History 会话元数据、Hosts 根路径
+ * [INPUT]: 依赖 Shell 当前 Router 路径与 Workspace 表面、settingsSections 导航表、session_surface.go 的读者面标题栏规格、Hosts 根路径
  * [OUTPUT]: 对外提供 routeHeaderSpec（含该页 Actions 菜单构建器，由 titlebar.go 画在右侧工具簇）、Shell.routeHeader（Terminal/Chat 工作面以外各页——含遗留 /chat 整页——的标题栏身份）、Shell.routeHeaderBlock（ghost 芯片面包屑：灰色父级 › 当前页 + 事实，与 Workspace 同一组件脸；2026-11-01 起内页无大标题）
  * [POS]: 标题栏是每个页面标题与页面动作的唯一归属——内页只渲染内容，不再各自画页头（2026-10-14 产品决策）；内页标题统一是与 Workspace 同脸的面包屑（2026-11-01 取消大标题），没有第二行上下文，页面需要的路径/事实放在内容里或标题的悬停提示里；Terminal/Chat 仍是面包屑切换器
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
@@ -37,20 +36,14 @@ func (s *Shell) routeHeader() (routeHeaderSpec, bool) {
 	path := s.router.Path()
 	switch {
 	case path == routeWorkspace:
-		// A Commit is the one page of its own over the workspace route.
-		if s.surface.current() == WorkspaceSurfaceCommit {
+		// A Commit and a closed session's reader are the two pages of their
+		// own over the workspace route.
+		switch s.surface.current() {
+		case WorkspaceSurfaceCommit:
 			return routeHeaderSpec{title: "Commit", actions: s.surfaceOverflowItems}, true
+		case WorkspaceSurfaceSession:
+			return s.sessionSurfaceHeader(s.hist.readKey), true
 		}
-	case path == routeHistory:
-		if s.hist.showTrash {
-			return s.trashRouteHeader(), true
-		}
-		return routeHeaderSpec{title: "Sessions"}, true
-	case strings.HasPrefix(path, routeHistory+"/"):
-		if s.hist.showTrash {
-			return s.trashRouteHeader(), true
-		}
-		return s.sessionRouteHeader(strings.TrimPrefix(path, routeHistory+"/")), true
 	case path == routeHosts:
 		return s.hostsRouteHeader(), true
 	case strings.HasPrefix(path, "/settings/"):
@@ -67,67 +60,6 @@ func (s *Shell) routeHeader() (routeHeaderSpec, bool) {
 		return routeHeaderSpec{title: "Feedback", tools: s.feedbackWebTool}, true
 	}
 	return routeHeaderSpec{}, false
-}
-
-// sessionRouteHeader names the open session in the bar: the Sessions parent
-// leads back to the list, the facts run on after the title, the primary
-// Go to Pane / Continue button sits in tools, and the session's action menu
-// is the bar's Actions.
-func (s *Shell) sessionRouteHeader(key string) routeHeaderSpec {
-	spec := routeHeaderSpec{parent: "Sessions", onParent: s.showHistoryIndex, title: "Session"}
-	meta := s.historyDetailMeta(key)
-	if meta == nil {
-		return spec
-	}
-	spec.title = fallbackText(meta.Title, history.Untitled)
-	facts := []string{meta.ProjectName, meta.Agent.DisplayName()}
-	if s.chatModel != "" && s.chatReadOnly && s.chatConversationID == key {
-		facts = append(facts, s.chatModel)
-	}
-	spec.facts = strings.Join(nonEmptyStrings(facts), " · ")
-	snapshot := *meta
-	spec.tools = func(c *ui.Context) {
-		if live, ok := s.liveSessionFor(snapshot); ok {
-			if regularPrimaryButton(c, "Go to Pane").Clicked() {
-				s.goToPane(live.PaneID)
-			}
-			return
-		}
-		if regularPrimaryButton(c, "Continue").Disabled(!s.canContinue()).Clicked() {
-			s.requestContinue(snapshot, nil)
-		}
-	}
-	spec.actions = func(m *ui.Menu) { s.sessionMenu(m, snapshot, false) }
-	return spec
-}
-
-// trashRouteHeader titles the Trash detail pane with direct Put Back and
-// Delete Forever actions in the title bar.
-func (s *Shell) trashRouteHeader() routeHeaderSpec {
-	spec := routeHeaderSpec{
-		parent:   "Sessions",
-		onParent: func() { s.setHistoryTrashView(false) },
-		title:    "Trash",
-	}
-	summary, ok := s.focusedTrashSummary()
-	if !ok {
-		return spec
-	}
-	meta := summary.Meta
-	spec.title = "Trash · " + fallbackText(meta.Title, history.Untitled)
-	spec.facts = strings.Join(nonEmptyStrings([]string{meta.ProjectName, meta.Agent.DisplayName()}), " · ")
-	spec.tools = func(c *ui.Context) {
-		ui.Row(c).Gap(Spacing().S).AlignItems(ui.Center).Shrink(0).Children(func() {
-			if regularButton(c, "Delete Forever…").Clicked() {
-				s.confirmDeleteForever([]string{meta.Key})
-			}
-			if regularPrimaryButton(c, "Put Back").Clicked() {
-				s.restoreFromTrash([]string{meta.Key})
-			}
-		})
-	}
-	spec.actions = func(m *ui.Menu) { s.trashMenu(m, meta) }
-	return spec
 }
 
 // hostsRouteHeader titles the Hosts page; the SSH config it indexes is the

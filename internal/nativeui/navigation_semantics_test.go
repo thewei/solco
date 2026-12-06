@@ -9,15 +9,15 @@ import (
 
 /**
  * [INPUT]: 依赖 Router、WorkspacePrimarySurface、Settings/History 导航与 MyGo headless Tester
- * [OUTPUT]: 锁定内页返回、历史详情归属、重复点击、顶栏互斥、快捷键 Back/Forward 的统一语义，以及侧栏顶带右缘 Router Back/Forward 按钮（2026-10-29 用户要求：顶带左右分布——左组侧栏钮+搜索钮居左，右组历史钮居右贴侧栏缘，侧栏收起后并入左组右侧）的历史遍历与首末灭活（灭活 = 字形半强度、无悬停脸，TestChromeHistoryButtonAtItsEndIsHalfStrength）
+ * [OUTPUT]: 锁定内页返回、已退役 /history 路由的落点、重复点击、顶栏互斥、快捷键 Back/Forward 的统一语义，以及侧栏顶带右缘 Router Back/Forward 按钮（2026-10-29 用户要求：顶带左右分布——左组侧栏钮+搜索钮居左，右组历史钮居右贴侧栏缘，侧栏收起后并入左组右侧）的历史遍历与首末灭活（灭活 = 字形半强度、无悬停脸，TestChromeHistoryButtonAtItsEndIsHalfStrength）
  * [POS]: UI-009 顶栏/侧栏导航回归，不触碰真实 Herdr 会话
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 
-func TestHistoryRouteBoundaryDoesNotIncludeSimilarNames(t *testing.T) {
+func TestRetiredHistoryRouteBoundaryDoesNotIncludeSimilarNames(t *testing.T) {
 	for _, tc := range []struct {
 		path    string
-		history bool
+		retired bool
 	}{
 		{routeHistory, true},
 		{"/history/abc", true},
@@ -26,32 +26,24 @@ func TestHistoryRouteBoundaryDoesNotIncludeSimilarNames(t *testing.T) {
 		{"/historyless", false},
 		{"/settings/general", false},
 	} {
-		if got := isHistoryRoute(tc.path); got != tc.history {
-			t.Errorf("%s history=%v, want %v", tc.path, got, tc.history)
-		}
-		s := NewShell()
-		s.router.Replace(tc.path)
-		_, _, active := s.viewSwitchActive()
-		if active != tc.history {
-			t.Errorf("%s titlebar history=%v, want %v", tc.path, active, tc.history)
+		if got := isRetiredHistoryRoute(tc.path); got != tc.retired {
+			t.Errorf("%s retired=%v, want %v", tc.path, got, tc.retired)
 		}
 	}
 }
 
-func TestHistoryViewNestedExitsToWorkspace(t *testing.T) {
-	for _, nested := range []string{"/history/session-direct"} {
-		t.Run(nested, func(t *testing.T) {
-			s := NewShell()
-			s.loading = false
-			s.router.Replace(nested)
-			s.showViewHistory()
-			if got := s.router.Path(); got != routeWorkspace {
-				t.Fatalf("lit Sessions toggle from detail went to %q, want Workspace", got)
-			}
-			if s.surface.current() != WorkspaceSurfaceTerminal {
-				t.Fatalf("leaving History should reach Terminal, got %q", s.surface.current())
-			}
-		})
+// A stale /history link (session restore, an old deep link) lands on the
+// workspace; the Sessions page it named no longer exists.
+func TestRetiredHistoryRoutesLandOnTheWorkspace(t *testing.T) {
+	for _, path := range []string{routeHistory, "/history/session-direct"} {
+		s := NewShell()
+		s.loading = false
+		s.router.Replace(path)
+		tester := ui.NewTester(s.View, 1200, 800)
+		tester.Frame()
+		if got := s.router.Path(); got != routeWorkspace {
+			t.Errorf("%s landed on %q, want the workspace", path, got)
+		}
 	}
 }
 
@@ -81,7 +73,7 @@ func TestChromeBackForwardWalkRouterHistory(t *testing.T) {
 	}
 	// From a strip page Back returns to the workspace and Forward re-enters
 	// the page. The sidebar is shut, so the click is the chrome button's.
-	s.router.Push(routeHistory)
+	s.router.Push(routeHosts)
 	tester.Frame()
 	if err := tester.Click("Back"); err != nil {
 		t.Fatal(err)
@@ -92,8 +84,8 @@ func TestChromeBackForwardWalkRouterHistory(t *testing.T) {
 	if err := tester.Click("Forward"); err != nil {
 		t.Fatal(err)
 	}
-	if got := s.router.Path(); got != routeHistory {
-		t.Fatalf("Forward went to %q, want Sessions again", got)
+	if got := s.router.Path(); got != routeHosts {
+		t.Fatalf("Forward went to %q, want Hosts again", got)
 	}
 }
 
@@ -109,7 +101,7 @@ func TestChromeHistoryButtonAtItsEndIsHalfStrength(t *testing.T) {
 		tester.SetDark(dark)
 		tester.SetPreferences(ui.Preferences{ReduceMotion: true})
 		tester.Frame()
-		s.router.Push(routeHistory) // Back has a page behind it; Forward has none ahead
+		s.router.Push(routeHosts) // Back has a page behind it; Forward has none ahead
 		settleFrames(tester, 3)
 		back, ok1 := tester.Find("Back")
 		forward, ok2 := tester.Find("Forward")
@@ -204,7 +196,7 @@ func TestPaneSelectionRidesRouterHistory(t *testing.T) {
 func TestSidebarWayHomeDoesNotRestoreChat(t *testing.T) {
 	for _, tc := range []struct{ route, label string }{
 		{"/settings/general", "Back"},
-		{routeHistory, "Back"},
+		{routeHosts, "Back"},
 	} {
 		t.Run(tc.route, func(t *testing.T) {
 			s := NewShell()
@@ -222,22 +214,6 @@ func TestSidebarWayHomeDoesNotRestoreChat(t *testing.T) {
 				t.Fatalf("%s restored %q instead of the Terminal", tc.label, got)
 			}
 		})
-	}
-}
-
-// In the Master-Detail Sessions layout, clicking the lit Sessions toggle
-// exits to Workspace while the titlebar's Sessions breadcrumb targets /history.
-func TestHistoryDeepLinkSessionsBreadcrumbTargetsIndex(t *testing.T) {
-	s := NewShell()
-	s.loading = false
-	s.router.Replace("/settings/general")
-	s.router.Push("/history/session-direct")
-	tester := ui.NewTester(s.View, 1200, 800)
-	if err := tester.Click("History view"); err != nil {
-		t.Fatal(err)
-	}
-	if got := s.router.Path(); got != routeWorkspace {
-		t.Fatalf("lit History toggle went to %q, want Workspace", got)
 	}
 }
 
@@ -291,7 +267,7 @@ func TestChromeHistoryClusterWalksPages(t *testing.T) {
 		t.Fatalf("inert Back moved to %q", got)
 	}
 
-	s.router.Push(routeHistory)
+	s.router.Push(routeHosts)
 	tester.Frame()
 	if err := tester.Click("Back"); err != nil {
 		t.Fatal(err)
@@ -302,7 +278,7 @@ func TestChromeHistoryClusterWalksPages(t *testing.T) {
 	if err := tester.Click("Forward"); err != nil {
 		t.Fatal(err)
 	}
-	if got := s.router.Path(); got != routeHistory {
-		t.Fatalf("Forward went to %q, want the Sessions page again", got)
+	if got := s.router.Path(); got != routeHosts {
+		t.Fatalf("Forward went to %q, want the Hosts page again", got)
 	}
 }
