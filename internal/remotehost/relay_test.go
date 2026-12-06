@@ -2,6 +2,8 @@ package remotehost
 
 import (
 	"context"
+	"errors"
+	"sync/atomic"
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/base64"
@@ -1118,4 +1120,46 @@ func TestStartRelayStopsPreviousClient(t *testing.T) {
 		t.Fatal("previous relay client was leaked on startRelay retry")
 	}
 	h.waitOnline()
+}
+
+func TestKeepaliveToleratesSingleTimeoutAndClosesOnConsecutive(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var calls atomic.Int32
+	closed := make(chan error, 1)
+	go keepaliveLoop(ctx, 15*time.Millisecond, 10*time.Millisecond, 2, nil, func(context.Context) error {
+		n := calls.Add(1)
+		if n == 1 {
+			return context.DeadlineExceeded
+		}
+		if n >= 3 {
+			cancel()
+		}
+		return nil
+	}, func(err error) { closed <- err })
+
+	select {
+	case err := <-closed:
+		t.Fatalf("single pong timeout should not close tunnel, got %v", err)
+	case <-ctx.Done():
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for recovery pings")
+	}
+
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	defer cancel2()
+	closed2 := make(chan error, 1)
+	go keepaliveLoop(ctx2, 15*time.Millisecond, 10*time.Millisecond, 2, nil, func(context.Context) error {
+		return context.DeadlineExceeded
+	}, func(err error) { closed2 <- err })
+
+	select {
+	case err := <-closed2:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("expected DeadlineExceeded, got %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("expected tunnel to close after 2 consecutive pong timeouts")
+	}
 }

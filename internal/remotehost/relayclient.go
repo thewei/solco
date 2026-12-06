@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -59,8 +60,9 @@ const (
 	// 2026-11-03 实测（Mac 开全局代理 TUN）：半开套接字平均悬挂 ~30 s（20 s 间隔 + 10 s 超时），
 	// 期间手机的 /remote-desktop/session 请求被投进黑洞、整个重连卡死；缩到 6 s + 4 s，
 	// 最坏 10 s 内发现并重拨（一次 ping 帧的流量可忽略）。
-	relayPingInterval = 6 * time.Second
-	relayPongTimeout  = 4 * time.Second
+	relayPingInterval  = 6 * time.Second
+	relayPongTimeout   = 4 * time.Second
+	relayMaxMissedPong = 2
 	// closeReplaced is the relay's close code when another agent took the
 	// hash: redialling would just fight the winner, so it is terminal.
 	closeReplaced websocket.StatusCode = 4000
@@ -307,10 +309,15 @@ func (c *relayClient) run(ctx context.Context) {
 			slog.Warn("remote host relay gave up", "relay", c.relayHost(), "reason", reason)
 			return
 		}
+		waitBase := base
 		if online {
 			base = c.backoffMin // a connection that worked buys a fresh ladder
+			// Fast first redial after a previously healthy link drops (e.g. proxy TUN switch).
+			if fast := c.backoffMin / 4; fast > 0 {
+				waitBase = fast
+			}
 		}
-		wait := c.nextDelay(base)
+		wait := c.nextDelay(waitBase)
 		c.setStatus(RelayBackoff, errText(err))
 		slog.Warn("remote host relay disconnected", "relay", c.relayHost(), "retry_ms", wait.Milliseconds())
 		if !sleepCtx(ctx, wait) {
@@ -359,12 +366,15 @@ func (c *relayClient) serve(ctx context.Context, conn *websocket.Conn) (online b
 	if err := c.writeFrame(reg); err != nil {
 		return false, err
 	}
-	go c.keepalive(connCtx, conn)
+	var lastRX atomic.Int64
+	lastRX.Store(time.Now().UnixNano())
+	go c.keepalive(connCtx, conn, &lastRX)
 	for {
 		typ, data, err := conn.Read(connCtx)
 		if err != nil {
 			return online, err
 		}
+		lastRX.Store(time.Now().UnixNano())
 		if typ != websocket.MessageText {
 			return online, errors.New("relay sent a non-text frame")
 		}
@@ -395,27 +405,76 @@ func (c *relayClient) agentURL() string {
 }
 
 // keepalive pings the relay on a fixed cadence so middleboxes keep the flow,
-// and turns a silently-dead socket into a quick redial: a pong that misses
-// its deadline kills the connection, whose Read then fails into the backoff.
-func (c *relayClient) keepalive(ctx context.Context, conn *websocket.Conn) {
-	t := time.NewTicker(relayPingInterval)
-	defer t.Stop()
+// and turns a silently-dead socket into a quick redial. Under proxy TUN / weak
+// links, a single pong timeout triggers a rapid confirm ping rather than
+// immediately killing a live tunnel, and recent inbound frames reset the probe.
+func (c *relayClient) keepalive(ctx context.Context, conn *websocket.Conn, lastRX *atomic.Int64) {
+	keepaliveLoop(
+		ctx,
+		relayPingInterval,
+		relayPongTimeout,
+		relayMaxMissedPong,
+		lastRX,
+		func(pctx context.Context) error { return conn.Ping(pctx) },
+		func(err error) {
+			if ctx.Err() == nil {
+				slog.Warn("remote host relay keepalive failed", "relay", c.relayHost(), "error", err)
+			}
+			_ = conn.CloseNow()
+		},
+	)
+}
+
+func keepaliveLoop(
+	ctx context.Context,
+	interval, pongTimeout time.Duration,
+	maxMissed int,
+	lastRX *atomic.Int64,
+	pingFn func(context.Context) error,
+	closeFn func(error),
+) {
+	if maxMissed < 1 {
+		maxMissed = 1
+	}
+	confirmGap := interval / 3
+	if confirmGap <= 0 {
+		confirmGap = time.Millisecond
+	}
+	missed := 0
+	wait := interval
 	for {
+		timer := time.NewTimer(wait)
 		select {
 		case <-ctx.Done():
+			timer.Stop()
 			return
-		case <-t.C:
-			pingCtx, cancel := context.WithTimeout(ctx, relayPongTimeout)
-			err := conn.Ping(pingCtx)
-			cancel()
-			if err != nil {
-				if ctx.Err() == nil {
-					slog.Warn("remote host relay keepalive failed", "relay", c.relayHost(), "error", err)
-				}
-				conn.CloseNow()
-				return
+		case <-timer.C:
+		}
+		if lastRX != nil && time.Since(time.Unix(0, lastRX.Load())) < interval {
+			missed = 0
+			wait = interval
+			continue
+		}
+		pingCtx, cancel := context.WithTimeout(ctx, pongTimeout)
+		err := pingFn(pingCtx)
+		cancel()
+		if err == nil {
+			missed = 0
+			wait = interval
+			continue
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			missed++
+			if missed < maxMissed {
+				wait = confirmGap
+				continue
 			}
 		}
+		closeFn(err)
+		return
 	}
 }
 
