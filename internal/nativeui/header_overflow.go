@@ -39,9 +39,7 @@ func headerActions(c *ui.Context, build func(m *ui.Menu)) {
 func (s *Shell) splitPaneAction(paneID, direction string) {
 	slog.Info("pane action", "action", "split", "pane_id", paneID, "direction", direction)
 	if s.isSidePanelPane(paneID) {
-		s.mutate(func() (herdr.Projection, error) {
-			return s.runtime.SplitPane(s.activeInstance, paneID, direction)
-		})
+		s.splitSidePanelPane(paneID, direction)
 		return
 	}
 	s.mutateSelecting(func() (herdr.Projection, error) {
@@ -153,10 +151,14 @@ func (s *Shell) paneOverflowItems(m *ui.Menu, paneID, label string) {
 	if pane != nil && pane.ProjectID != "" && !tabZoomed(s.projection, pane.TabID) {
 		m.Submenu("Move to", func(sub *ui.Menu) {
 			if sub.Item("New Tab").Chosen() {
-				s.movePaneDrop(pane.ID, herdr.PaneMoveDestination{
-					Type:        "new_tab",
-					WorkspaceID: pane.ProjectID,
-				})
+				if s.isSidePanelPane(pane.ID) {
+					s.splitPaneToNewTabAt(pane.ID, pane.ProjectID, -1, true)
+				} else {
+					s.movePaneDrop(pane.ID, herdr.PaneMoveDestination{
+						Type:        "new_tab",
+						WorkspaceID: pane.ProjectID,
+					})
+				}
 			}
 			var others []herdr.Tab
 			for _, tab := range s.projection.Tabs {
@@ -239,7 +241,7 @@ func (s *Shell) workspaceOverflowItems(c *ui.Context, m *ui.Menu, surface *termi
 			s.openTextDialog("rename-tab", tab.ID, "Rename Tab", "Name", tabLabel)
 		}
 		if m.Item("Close Tab…").Chosen() {
-			s.openConfirm("close-tab", tab.ID, "Close Tab?", "This closes the selected Herdr Tab and all Panes in it.")
+			s.closeTabAction(tab.ID)
 		}
 	}
 	if m.Item("Refresh Runtime").Chosen() {

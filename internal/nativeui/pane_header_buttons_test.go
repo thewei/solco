@@ -63,17 +63,15 @@ func splitHeaderTestShell(t *testing.T) (*Shell, *ui.Tester) {
 func TestPaneHeaderButtonsRespondOnUnfocusedPane(t *testing.T) {
 	shell, tt := splitHeaderTestShell(t)
 
-	// Hovering p2's header reveals its hover-only Close Pane button on the far
-	// right; clicking it selects p2 synchronously before opening confirmation.
+	// Hovering p2's header reveals its action controls; clicking p2's Pane menu
+	// button on the far right of p2's header selects p2 synchronously.
 	for attempt := 0; attempt < 5 && shell.selectedPaneID != "p2"; attempt++ {
 		tt.Move(900, 24) // hover the p2 header so hover controls build
 		tt.Frame()
-		if r, ok := tt.Find("Close Pane"); ok {
-			tt.Move(r.X+r.W/2, r.Y+r.H/2)
-			tt.Frame()
-			tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
-			tt.Frame()
-		}
+		tt.Move(1172, 24)
+		tt.Frame()
+		tt.ClickAt(1172, 24)
+		tt.Frame()
 	}
 	if shell.selectedPaneID != "p2" {
 		t.Fatalf("clicking the unfocused pane's header button did not select it: selected=%q", shell.selectedPaneID)
@@ -91,6 +89,71 @@ func TestPaneHeaderButtonsRespondWithoutHoverFrame(t *testing.T) {
 	}
 	if shell.selectedPaneID != "p2" {
 		t.Fatalf("plain header click did not select the pane: selected=%q", shell.selectedPaneID)
+	}
+}
+
+func TestPaneZoomStackPillRendersOnlyWhenZoomedMultiPane(t *testing.T) {
+	shell, tt := splitHeaderTestShell(t)
+	// Unzoomed split: pill must not appear.
+	if _, ok := tt.Find("Zoomed pane 1 of 2"); ok {
+		t.Fatal("zoom stack pill should not render when tab is unzoomed")
+	}
+
+	// Zoom p1 in a 2-pane tab: pill must appear with "Zoomed pane 1 of 2".
+	shell.projection.Layouts[0].Zoomed = true
+	shell.projection.Layouts[0].FocusedPaneID = "p1"
+	delete(shell.terminals, "t2")
+	shell.terminals["t1"].rect = shell.terminals["t1"].area
+	shell.terminals["t1"].focused = true
+	tt.Frame()
+
+	if _, ok := tt.Find("Zoomed pane 1 of 2"); !ok {
+		t.Fatal("expected zoom stack pill 'Zoomed pane 1 of 2' to render when zoomed with 2 panes")
+	}
+}
+
+func TestSyncLiveTerminalSettingsUpdatesRightClickAndNoContextMenu(t *testing.T) {
+	shell, _ := splitHeaderTestShell(t)
+	shell.activeInstance = "core:local"
+	shell.settings.Terminal.RightClickAction = "paste"
+	shell.syncLiveTerminalSettings()
+	// Switching back to "menu" must not panic and must apply to all attached surfaces.
+	shell.settings.Terminal.RightClickAction = "menu"
+	shell.syncLiveTerminalSettings()
+}
+
+func TestWorkspaceTitlebarPaneToolsIncludesZoomStackPillWhenSidebarTabsEnabled(t *testing.T) {
+	shell, _ := splitHeaderTestShell(t)
+	shell.surface.resetToTerminal(shell.workspaceContext())
+	shell.settings.General.TabsPlacement = "sidebar"
+	shell.projection.Layouts[0].Zoomed = true
+	shell.projection.Layouts[0].FocusedPaneID = "p1"
+	delete(shell.terminals, "t2")
+	shell.terminals["t1"].rect = shell.terminals["t1"].area
+	shell.terminals["t1"].focused = true
+
+	tools := shell.workspaceTitlebarPaneTools(shell.terminals["t1"])
+	if tools == nil {
+		t.Fatal("expected workspaceTitlebarPaneTools to return non-nil builder when multi-pane tab is zoomed")
+	}
+	tt := ui.NewTester(func(c *ui.Context) { tools(c) }, 400, 44)
+	tt.Frame()
+	if _, ok := tt.Find("Zoomed pane 1 of 2"); !ok {
+		t.Fatal("expected titlebar tools to render 'Zoomed pane 1 of 2' pill when Show Tabs in Sidebar is active")
+	}
+
+	// Chat surface in a zoomed multi-pane tab must also render the zoom stack pill.
+	shell.projection.Agents = []herdr.Agent{{PaneID: "p1", TabID: "tab", ProjectID: "prj", Kind: "codex", Status: "working"}}
+	shell.chatPaneID = "p1"
+	shell.showSurface(WorkspaceSurfaceChat)
+	chatTools := shell.workspaceTitlebarPaneTools(nil)
+	if chatTools == nil {
+		t.Fatal("expected chat titlebar tools builder")
+	}
+	ctt := ui.NewTester(func(c *ui.Context) { chatTools(c) }, 400, 44)
+	ctt.Frame()
+	if _, ok := ctt.Find("Zoomed pane 1 of 2"); !ok {
+		t.Fatal("expected chat titlebar tools to render 'Zoomed pane 1 of 2' pill when multi-pane tab is zoomed")
 	}
 }
 

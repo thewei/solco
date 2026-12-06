@@ -210,8 +210,10 @@ func (s *Shell) submitConfirm(kind, target string) {
 	case "close-project":
 		s.mutate(func() (herdr.Projection, error) { return s.runtime.CloseProject(s.activeInstance, target) })
 	case "close-tab":
+		s.advanceSidePanelTabBeforeClose(target)
 		s.mutate(func() (herdr.Projection, error) { return s.runtime.CloseTab(s.activeInstance, target) })
 	case "close-pane":
+		s.advanceSidePanelPaneBeforeClose(target)
 		s.mutate(func() (herdr.Projection, error) { return s.runtime.ClosePane(s.activeInstance, target) })
 	case "release-agent":
 		if runtimeAgent, ok := s.paneRuntimeAgent(target); ok && runtimeAgent.Kind != "" {

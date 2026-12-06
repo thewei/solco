@@ -272,6 +272,34 @@ func (s *Shell) handleSurfaceShortcuts(c *ui.Context) {
 		s.toggleTerminalChat()
 		return
 	}
+	// When keyboard focus sits inside the right-panel Terminal, split/zoom/
+	// neighbor shortcuts act on the right-panel pane regardless of whether the
+	// center shows Chat, Detail, or another Terminal.
+	if s.sidePanelTerminalVisible() && s.sidePanel.termFocused && s.sidePanel.termPaneID != "" && !s.loading {
+		switch {
+		case c.Shortcut(ui.Cmd|ui.Shift, ui.KeyD):
+			s.splitPaneAction(s.sidePanel.termPaneID, "down")
+			return
+		case c.Shortcut(ui.Cmd, ui.KeyD):
+			s.splitPaneAction(s.sidePanel.termPaneID, "right")
+			return
+		case c.Shortcut(ui.Cmd|ui.Shift, ui.KeyEnter):
+			s.zoomPaneAction(s.sidePanel.termPaneID)
+			return
+		case c.Shortcut(ui.Cmd|ui.Alt, ui.KeyLeft):
+			s.focusNeighborSidePanelPane(-1, 0)
+			return
+		case c.Shortcut(ui.Cmd|ui.Alt, ui.KeyRight):
+			s.focusNeighborSidePanelPane(1, 0)
+			return
+		case c.Shortcut(ui.Cmd|ui.Alt, ui.KeyUp):
+			s.focusNeighborSidePanelPane(0, -1)
+			return
+		case c.Shortcut(ui.Cmd|ui.Alt, ui.KeyDown):
+			s.focusNeighborSidePanelPane(0, 1)
+			return
+		}
+	}
 	switch s.surface.current() {
 	case WorkspaceSurfaceChat:
 		// Esc closes a floating right panel first (sidePanelFloating); only with
@@ -371,6 +399,62 @@ func (s *Shell) focusNeighborPane(dx, dy int) {
 	}
 	if bestID != "" {
 		s.selectPane(bestID)
+	}
+}
+
+// focusNeighborSidePanelPane moves focus to the closest non-Agent sibling pane
+// inside the right panel's active tab without touching center selection.
+func (s *Shell) focusNeighborSidePanelPane(dx, dy int) {
+	if s.sidePanel.termTabID == "" || s.sidePanel.termPaneID == "" {
+		return
+	}
+	layout, ok := layoutForTab(s.projection, s.sidePanel.termTabID)
+	if !ok || len(layout.Panes) < 2 {
+		return
+	}
+	var cur *herdr.LayoutRect
+	for i := range layout.Panes {
+		if layout.Panes[i].PaneID == s.sidePanel.termPaneID {
+			r := layout.Panes[i].Rect
+			cur = &r
+			break
+		}
+	}
+	if cur == nil {
+		return
+	}
+	cx := int(cur.X) + int(cur.Width)/2
+	cy := int(cur.Y) + int(cur.Height)/2
+	bestID := ""
+	bestScore := 1 << 30
+	for _, lp := range layout.Panes {
+		if lp.PaneID == s.sidePanel.termPaneID {
+			continue
+		}
+		p := paneByID(s.projection, lp.PaneID)
+		if p == nil || !s.isNonAgentPane(*p) {
+			continue
+		}
+		nx := int(lp.Rect.X) + int(lp.Rect.Width)/2
+		ny := int(lp.Rect.Y) + int(lp.Rect.Height)/2
+		vx, vy := nx-cx, ny-cy
+		primary := vx*dx + vy*dy
+		if primary <= 0 {
+			continue
+		}
+		cross := vx*dy - vy*dx
+		if cross < 0 {
+			cross = -cross
+		}
+		score := primary + cross*2
+		if score < bestScore {
+			bestScore = score
+			bestID = lp.PaneID
+		}
+	}
+	if bestID != "" {
+		s.sidePanel.focusTerminal = true
+		s.selectSidePanelPane(bestID)
 	}
 }
 

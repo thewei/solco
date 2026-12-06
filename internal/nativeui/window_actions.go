@@ -41,14 +41,27 @@ func (s *Shell) syncWindowTitle() {
 // Close Tab so the action family stays single-sourced.
 func (s *Shell) CloseTabFromMenu() {
 	s.applyOnWindow(func() {
-		if s.selectedTabID == "" || s.loading {
+		if s.loading {
+			return
+		}
+		// When keyboard focus sits inside the right-panel Terminal, ⌘W closes
+		// that right-panel pane/tab instead of accidentally closing the center Agent.
+		if s.router.Path() == routeWorkspace && s.sidePanelTerminalVisible() && s.sidePanel.termFocused && s.sidePanel.termTabID != "" {
+			if s.sidePanel.termPaneID != "" && s.sidePanelNonAgentPaneCount(s.sidePanel.termTabID) > 1 {
+				s.closePaneAction(s.sidePanel.termPaneID)
+				return
+			}
+			s.closeTabAction(s.sidePanel.termTabID)
+			return
+		}
+		if s.selectedTabID == "" {
 			return
 		}
 		if s.router.Path() == routeWorkspace && s.selectedPaneID != "" && len(panesForTab(s.projection, s.selectedTabID)) > 1 {
 			s.closePaneAction(s.selectedPaneID)
 			return
 		}
-		s.openConfirm("close-tab", s.selectedTabID, "Close Tab?", "This closes the selected Herdr Tab and all Panes in it.")
+		s.closeTabAction(s.selectedTabID)
 	})
 }
 

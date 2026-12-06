@@ -373,6 +373,17 @@ func (s *Shell) applyProjection(projection herdr.Projection, restartWatcher bool
 	s.pruneProgramStatuses(projection)
 	s.overlayProgramStatuses(&projection)
 	s.projection = projection
+	// Drop any stale drag or spring-load state whose target vanished in the
+	// reconciled projection.
+	if s.draggingPaneID != "" && paneByID(projection, s.draggingPaneID) == nil {
+		s.draggingPaneID = ""
+	}
+	if s.tabSpringTab != "" && tabByID(projection, s.tabSpringTab) == nil {
+		s.clearTabSpringLoad()
+	}
+	if s.sidePanel.springTab != "" && tabByID(projection, s.sidePanel.springTab) == nil {
+		s.clearSidePanelTabSpringLoad()
+	}
 	s.restampHookIdentities()
 	// A reconciled projection is the authority that the runtime is healthy
 	// again; the bootstrap page's update affordance retires with it.
