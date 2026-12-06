@@ -18,7 +18,7 @@ if [[ -z "$VERSION" ]]; then
   echo "Cannot determine Solco version from mygo.config.ts" >&2
   exit 1
 fi
-DMG="$ROOT/build/darwin-arm64/Solco $VERSION arm64.dmg"
+DMG="$ROOT/build/darwin-arm64/solco-$VERSION-arm64.dmg" # MyGo names it <slug>-<version>-<arch>.dmg
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
   echo "This full macOS package check requires macOS." >&2
