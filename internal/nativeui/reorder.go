@@ -266,6 +266,13 @@ func currentPaneID(p herdr.Projection, old herdr.Pane) string {
 // pane.move per Pane (the runtime owns the layout), the destination selected
 // at the end. Nothing happens when the pair is not mergeable.
 func (s *Shell) mergeTabs(from, to treeNodeDrag) {
+	s.mergeTabsWithSelection(from, to, true)
+}
+
+// mergeTabsWithSelection is mergeTabs with explicit control over whether the
+// merged destination replaces the center selection (true for titlebar/sidebar,
+// false for the right-panel Terminal tab bar).
+func (s *Shell) mergeTabsWithSelection(from, to treeNodeDrag, adoptSelection bool) {
 	if !s.canMergeTabs(from, to) {
 		return
 	}
@@ -274,6 +281,20 @@ func (s *Shell) mergeTabs(from, to treeNodeDrag) {
 	}
 	steps := planTabMerge(s.projection, from.ID, to.ID)
 	instance := s.activeInstance
+	if !adoptSelection {
+		s.sidePanel.termTabID = to.ID
+		s.sidePanel.termPaneID = ""
+		if to.ParentID != "" {
+			if s.sidePanel.termTabByProject == nil {
+				s.sidePanel.termTabByProject = make(map[string]string)
+			}
+			s.sidePanel.termTabByProject[to.ParentID] = to.ID
+		}
+		s.mutate(func() (herdr.Projection, error) {
+			return runTabMerge(s.runtime, instance, steps)
+		})
+		return
+	}
 	s.mutateSelecting(func() (herdr.Projection, error) {
 		return runTabMerge(s.runtime, instance, steps)
 	})
@@ -316,9 +337,13 @@ type paneCardDrag struct {
 }
 
 func (s *Shell) canDragPaneCard(paneID string) bool {
-	return !s.loading && s.activeInstance != "" && s.selectedTabID != "" &&
-		!tabZoomed(s.projection, s.selectedTabID) &&
-		paneBelongsToTab(s.projection, paneID, s.selectedTabID)
+	return s.canDragPaneCardInTab(paneID, s.selectedTabID)
+}
+
+func (s *Shell) canDragPaneCardInTab(paneID, tabID string) bool {
+	return !s.loading && s.activeInstance != "" && tabID != "" &&
+		!tabZoomed(s.projection, tabID) &&
+		paneBelongsToTab(s.projection, paneID, tabID)
 }
 
 func (s *Shell) canDropOnPaneCard(from treeNodeDrag, toPaneID, tabID string) bool {
@@ -423,6 +448,12 @@ func (s *Shell) splitPaneDrop(from treeNodeDrag, toPaneID, toTabID, split string
 	if tab := tabByID(s.projection, toTabID); tab != nil {
 		workspace = tab.ProjectID
 	}
+	if s.isSidePanelPane(toPaneID) || s.isSidePanelPane(from.ID) || s.isSidePanelTab(toTabID) {
+		s.mutate(func() (herdr.Projection, error) {
+			return runSplitPane(s.runtime, instance, moved, sameTab, workspace, dest, swapAfter)
+		})
+		return
+	}
 	s.mutateSelecting(func() (herdr.Projection, error) {
 		return runSplitPane(s.runtime, instance, moved, sameTab, workspace, dest, swapAfter)
 	})
@@ -471,6 +502,30 @@ func (s *Shell) swapPaneDrop(from, to, tabID string) {
 
 func (s *Shell) movePaneDrop(paneID string, dest herdr.PaneMoveDestination) {
 	instance := s.activeInstance
+	if s.isSidePanelPane(paneID) || s.isSidePanelTab(dest.TabID) {
+		if dest.Type == "tab" && dest.TabID != "" {
+			s.sidePanel.termTabID = dest.TabID
+			s.sidePanel.termPaneID = paneID
+			if tab := tabByID(s.projection, dest.TabID); tab != nil && tab.ProjectID != "" {
+				if s.sidePanel.termTabByProject == nil {
+					s.sidePanel.termTabByProject = make(map[string]string)
+				}
+				s.sidePanel.termTabByProject[tab.ProjectID] = dest.TabID
+			}
+			s.mutate(func() (herdr.Projection, error) {
+				return s.runtime.MovePane(instance, paneID, dest, true)
+			})
+			return
+		}
+		if dest.Type == "new_tab" && dest.WorkspaceID != "" {
+			s.moveSidePanelPaneToNewTab(paneID, dest.WorkspaceID)
+			return
+		}
+		s.mutate(func() (herdr.Projection, error) {
+			return s.runtime.MovePane(instance, paneID, dest, true)
+		})
+		return
+	}
 	s.mutateSelecting(func() (herdr.Projection, error) {
 		return s.runtime.MovePane(instance, paneID, dest, true)
 	})

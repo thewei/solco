@@ -180,3 +180,40 @@ func TestWaitingTotalIncludesNeedsYouAndUnmatchedInteractions(t *testing.T) {
 		t.Fatalf("waitingTotal() = %d, want 3 (1 attention + 1 review + 1 unmatched interaction)", got)
 	}
 }
+
+func TestSidePanelPaneDraggableIndependentOfCenterTab(t *testing.T) {
+	s := NewShell()
+	s.loading = false
+	s.activeInstance = "inst-1"
+	s.settings.General.TabsPlacement = "sidebar"
+	s.projection = herdr.Projection{
+		Projects: []herdr.Project{{ID: "w1", Label: "solco", CWD: "/repo/solco"}},
+		Tabs: []herdr.Tab{
+			{ID: "t-agent", Label: "Codex", ProjectID: "w1"},
+			{ID: "t-shell", Label: "zsh", ProjectID: "w1"},
+		},
+		Panes: []herdr.Pane{
+			{ID: "p-agent", TerminalID: "term-agent", TabID: "t-agent", ProjectID: "w1"},
+			{ID: "p-shell", TerminalID: "term-shell", TabID: "t-shell", ProjectID: "w1"},
+		},
+		Agents: []herdr.Agent{
+			{PaneID: "p-agent", TerminalID: "term-agent", TabID: "t-agent", ProjectID: "w1", Kind: "codex", Status: "idle"},
+		},
+	}
+	s.selectedProjectID = "w1"
+	s.selectedTabID = "t-agent"
+	s.selectedPaneID = "p-agent"
+	s.sidePanel.open = true
+	s.sidePanel.page = sidePanelTerminal
+	s.sidePanel.termTabID = "t-shell"
+
+	if s.canDragPaneCard("p-shell") {
+		t.Fatal("center canDragPaneCard should stay scoped to selectedTabID")
+	}
+	if !s.canDragPaneCardInTab("p-shell", "t-shell") {
+		t.Fatal("right-panel pane must be draggable against its own tabID")
+	}
+	if !s.isSidePanelTab("t-shell") || s.isSidePanelTab("t-agent") {
+		t.Fatalf("isSidePanelTab mismatch: t-shell=%v t-agent=%v", s.isSidePanelTab("t-shell"), s.isSidePanelTab("t-agent"))
+	}
+}

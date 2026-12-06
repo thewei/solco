@@ -20,8 +20,61 @@ func (s *Shell) isNonAgentPane(p herdr.Pane) bool {
 	return s.paneAgent(p.ID) == nil
 }
 
-// isSidePanelPane reports whether paneID is currently hosted in the right
-// panel's Terminal view (and not in the center canvas).
+// isSidePanelTab reports whether tabID is a non-Agent tab currently shown in
+// the right panel's Terminal tab bar (so right-panel tab/pane operations stay
+// scoped to the right panel and never hijack the center selection).
+func (s *Shell) isSidePanelTab(tabID string) bool {
+	if tabID == "" || !s.sidePanelTerminalVisible() {
+		return false
+	}
+	for _, tab := range s.sidePanelTerminalTabs() {
+		if tab.ID == tabID {
+			return true
+		}
+	}
+	return false
+}
+
+// moveSidePanelPaneToNewTab extracts paneID into a new tab in workspaceID and
+// selects that new tab inside the right panel without touching center selection.
+func (s *Shell) moveSidePanelPaneToNewTab(paneID, workspaceID string) {
+	if paneID == "" || workspaceID == "" || s.activeInstance == "" || s.runtime == nil {
+		return
+	}
+	instance := s.activeInstance
+	existing := make(map[string]bool)
+	for _, tab := range tabsForProject(s.projection, workspaceID) {
+		existing[tab.ID] = true
+	}
+	s.dispatch(func() {
+		projection, err := s.runtime.MovePane(instance, paneID, herdr.PaneMoveDestination{
+			Type:        "new_tab",
+			WorkspaceID: workspaceID,
+		}, true)
+		s.applyOnWindow(func() {
+			if err != nil {
+				slog.Warn("side panel move pane to new tab failed", "pane_id", paneID, "error", err)
+				return
+			}
+			if s.activeInstance != instance {
+				return
+			}
+			for _, tab := range tabsForProject(projection, workspaceID) {
+				if !existing[tab.ID] {
+					s.sidePanel.termTabID = tab.ID
+					s.sidePanel.termPaneID = ""
+					if s.sidePanel.termTabByProject == nil {
+						s.sidePanel.termTabByProject = make(map[string]string)
+					}
+					s.sidePanel.termTabByProject[workspaceID] = tab.ID
+					s.sidePanel.focusTerminal = true
+					break
+				}
+			}
+			s.applyMutationResult(projection, false)
+		})
+	})
+}
 func (s *Shell) isSidePanelPane(paneID string) bool {
 	if paneID == "" || !s.sidePanelTerminalVisible() {
 		return false
@@ -496,7 +549,7 @@ func (s *Shell) sidePanelTabChip(c *ui.Context, k *gorexColors, projectID string
 						insertBefore, tabMerge = zone == tabZoneBefore, zone == tabZoneMerge
 					}
 					if tabMerge {
-						s.mergeTabs(value, self)
+						s.mergeTabsWithSelection(value, self, false)
 					} else {
 						drag.Drop(value, insertBefore)
 					}
@@ -768,7 +821,7 @@ func (s *Shell) sidePanelPaneHeader(c *ui.Context, k *gorexColors, surface *term
 		} else if caption.Clicked() {
 			s.selectSidePanelPane(surface.paneID)
 		}
-		if s.canDragPaneCard(surface.paneID) {
+		if s.canDragPaneCardInTab(surface.paneID, tabID) {
 			tipped(c, caption.Drag(treeNodeDrag{
 				Instance: s.activeInstance,
 				Kind:     "pane",

@@ -949,11 +949,18 @@ func (s *Shell) paneLogoView(c *ui.Context, k *gorexColors, surface *terminalSur
 
 	tooltip := fmt.Sprintf("%d panes in this tab • Double-click title to restore", stackCount)
 	box := tipped(c, ui.Box(c).Size(15, 15).Shrink(0).Cursor(ui.CursorPointer), tooltip)
-	if box.DoubleClicked() {
+	focusTarget := func() {
+		if s.isSidePanelPane(surface.paneID) {
+			s.selectSidePanelPane(surface.paneID)
+			return
+		}
 		s.selectPane(surface.paneID)
+	}
+	if box.DoubleClicked() {
+		focusTarget()
 		s.zoomPaneAction(surface.paneID)
 	} else if box.Clicked() {
-		s.selectPane(surface.paneID)
+		focusTarget()
 	}
 	box.Children(func() {
 		markView(c, mark, 14.5, k.text)
