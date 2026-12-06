@@ -97,9 +97,11 @@ type sidePanelState struct {
 	// tick is the Changes page's re-reading timer (nil = not armed).
 	tick *time.Timer
 	// termTabID is the currently selected non-Agent Terminal tab inside the
-	// right panel; termTabByProject remembers one per workspace so switching
-	// Agents across workspaces restores each workspace's right-panel terminal.
+	// right panel; termPaneID is the focused pane within it; termTabByProject
+	// remembers one per workspace so switching Agents across workspaces
+	// restores each workspace's right-panel terminal.
 	termTabID        string
+	termPaneID       string
 	termTabByProject map[string]string
 	// creatingTerm guards against concurrent or looping auto-creation while a
 	// right-panel CreateTab RPC is in flight.

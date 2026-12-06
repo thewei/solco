@@ -38,6 +38,12 @@ func headerActions(c *ui.Context, build func(m *ui.Menu)) {
 // device, the log shows whether the shared action ran at all.
 func (s *Shell) splitPaneAction(paneID, direction string) {
 	slog.Info("pane action", "action", "split", "pane_id", paneID, "direction", direction)
+	if s.isSidePanelPane(paneID) {
+		s.mutate(func() (herdr.Projection, error) {
+			return s.runtime.SplitPane(s.activeInstance, paneID, direction)
+		})
+		return
+	}
 	s.mutateSelecting(func() (herdr.Projection, error) {
 		return s.runtime.SplitPane(s.activeInstance, paneID, direction)
 	})
@@ -53,6 +59,9 @@ func (s *Shell) splitPaneAction(paneID, direction string) {
 // (sidePanelState.zoomed).
 func (s *Shell) zoomPaneAction(paneID string) {
 	if s.tabPaneCount(paneID) <= 1 {
+		if s.isSidePanelPane(paneID) {
+			return // never hide the right panel from its own single-pane zoom
+		}
 		slog.Info("pane action", "action", "zoom-rails", "pane_id", paneID)
 		if !s.railsZoomed {
 			s.railsZoomPrevSidebar = s.sidebarCollapsed
@@ -74,7 +83,16 @@ func (s *Shell) zoomPaneAction(paneID string) {
 
 func (s *Shell) paneIsZoomed(paneID string) bool {
 	if s.tabPaneCount(paneID) <= 1 {
+		if s.isSidePanelPane(paneID) {
+			return false
+		}
 		return s.railsZoomed
+	}
+	if s.isSidePanelPane(paneID) {
+		if pane := paneByID(s.projection, paneID); pane != nil {
+			layout, ok := layoutForTab(s.projection, pane.TabID)
+			return ok && layout.Zoomed && (layout.FocusedPaneID == paneID || paneID == s.sidePanel.termPaneID)
+		}
 	}
 	layout, ok := s.selectedLayout()
 	return ok && paneID == s.selectedPaneID && layout.Zoomed
