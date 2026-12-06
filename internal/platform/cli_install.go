@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 const (
@@ -137,6 +136,11 @@ func installCLIToDirs(sourceBin, primaryDir, fallbackDir, pathEnv string) (CLISt
 		dest := filepath.Join(dir, CLIBinaryName)
 		if err := linkBinary(absSource, dest); err != nil {
 			lastErr = err
+			// A real file in the way is the user's: stop instead of falling
+			// back and leaving two different solco commands behind.
+			if errors.Is(err, errNotASymlink) {
+				return CLIStatus{}, err
+			}
 			continue
 		}
 		return CLIStatus{
@@ -153,14 +157,18 @@ func installCLIToDirs(sourceBin, primaryDir, fallbackDir, pathEnv string) (CLISt
 	return CLIStatus{}, lastErr
 }
 
+var errNotASymlink = errors.New("exists and is not a symlink")
+
+// linkBinary makes dest a symlink to source. An existing symlink is replaced
+// (an update moves the app); anything else at dest is the user's and is kept.
 func linkBinary(source, dest string) error {
 	dir := filepath.Dir(dest)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
 	if info, err := os.Lstat(dest); err == nil {
-		if info.Mode()&os.ModeSymlink == 0 && !strings.HasSuffix(dest, "/"+CLIBinaryName) {
-			return fmt.Errorf("%s exists and is not a symlink", dest)
+		if info.Mode()&os.ModeSymlink == 0 {
+			return fmt.Errorf("%s %w", dest, errNotASymlink)
 		}
 		if err := os.Remove(dest); err != nil {
 			return err
