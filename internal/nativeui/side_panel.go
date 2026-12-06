@@ -243,10 +243,10 @@ func (s *Shell) openSidePanelChanges(path string) {
 }
 
 // sidePanelTerminalAvailable reports whether the right panel offers the
-// Terminal tab: only when "Show Tabs in Sidebar" is OFF (TabsInTitleBar is
-// true) and an active workspace is selected.
+// Terminal tab: only when "Show Tabs in Sidebar" is ON (TabsInTitleBar is
+// false) and an active workspace is selected.
 func (s *Shell) sidePanelTerminalAvailable() bool {
-	return s.tabsInTitleBar() && s.selectedProject() != nil
+	return !s.tabsInTitleBar() && s.selectedProject() != nil
 }
 
 // sidePanelTerminalVisible reports whether the right panel is currently
@@ -266,7 +266,7 @@ func (s *Shell) setSidePanelPage(page sidePanelPage) {
 
 // sidePanelPageNow is the page the panel shows. The first open has no
 // remembered page: Changes when the worktree has changes, else Files.
-// If Terminal was remembered while "Show Tabs in Sidebar" is now enabled,
+// If Terminal was remembered while "Show Tabs in Sidebar" is now disabled,
 // fall back cleanly to Changes/Files.
 func (s *Shell) sidePanelPageNow() sidePanelPage {
 	if s.sidePanel.page == sidePanelTerminal {

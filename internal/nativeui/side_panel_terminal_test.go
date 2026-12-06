@@ -30,11 +30,11 @@ func TestSidePanelTerminalTabVisibilityFollowsTabsInTitleBar(t *testing.T) {
 	s.selectedTabID = "t-agent"
 	s.selectedPaneID = "p-agent"
 
-	// Default ("Show Tabs in Sidebar" OFF -> TabsInTitleBar == true):
+	// When "Show Tabs in Sidebar" is ON (TabsInTitleBar == false):
 	// Terminal tab is available in the right panel.
-	s.settings.General.TabsPlacement = "titlebar"
+	s.settings.General.TabsPlacement = "sidebar"
 	if !s.sidePanelTerminalAvailable() {
-		t.Fatal("expected sidePanelTerminalAvailable() == true when TabsInTitleBar is true")
+		t.Fatal("expected sidePanelTerminalAvailable() == true when Show Tabs in Sidebar is ON")
 	}
 	s.sidePanel.open = true
 	s.sidePanel.page = sidePanelTerminal
@@ -42,21 +42,21 @@ func TestSidePanelTerminalTabVisibilityFollowsTabsInTitleBar(t *testing.T) {
 		t.Fatalf("sidePanelPageNow() = %q, want %q", got, sidePanelTerminal)
 	}
 
-	// Turning "Show Tabs in Sidebar" ON hides the right-panel Terminal tab and
+	// Turning "Show Tabs in Sidebar" OFF hides the right-panel Terminal tab and
 	// falls back cleanly from sidePanelTerminal.
-	s.settings.General.TabsPlacement = "sidebar"
+	s.settings.General.TabsPlacement = "titlebar"
 	if s.sidePanelTerminalAvailable() {
-		t.Fatal("expected sidePanelTerminalAvailable() == false when TabsInTitleBar is false")
+		t.Fatal("expected sidePanelTerminalAvailable() == false when Show Tabs in Sidebar is OFF")
 	}
 	if got := s.sidePanelPageNow(); got == sidePanelTerminal {
-		t.Fatalf("sidePanelPageNow() must fall back when Show Tabs in Sidebar is ON, got %q", got)
+		t.Fatalf("sidePanelPageNow() must fall back when Show Tabs in Sidebar is OFF, got %q", got)
 	}
 }
 
 func TestSidePanelTerminalFiltersOutAgentTabsAndAvoidsCenterTab(t *testing.T) {
 	s := NewShell()
 	s.activeInstance = "inst-1"
-	s.settings.General.TabsPlacement = "titlebar"
+	s.settings.General.TabsPlacement = "sidebar"
 	s.projection = herdr.Projection{
 		Projects: []herdr.Project{{ID: "w1", Label: "solco", CWD: "/repo/solco"}},
 		Tabs: []herdr.Tab{
