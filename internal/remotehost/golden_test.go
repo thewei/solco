@@ -408,6 +408,19 @@ func TestGoldenAPIv3(t *testing.T) {
 	golden(t, "sessions.json", bodyOf(t, h.get("/api/v3/sessions", h.token, nil)))
 	golden(t, "sessions-search.json", bodyOf(t, h.get("/api/v3/sessions?q=tests&limit=5", h.token, nil)))
 	golden(t, "error-sessions-bad-request.json", bodyOf(t, h.get("/api/v3/sessions?limit=0", h.token, nil)))
+	// conversation (read-only): a past session's transcript as the same chat State a pane serves, addressed by the
+	// catalog's session id; the seam resolves the file, the handler only reads it
+	convPath := filepath.Join(t.TempDir(), "old-session.jsonl")
+	if err := os.WriteFile(convPath, []byte(claudeFixture), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.srv.opts.SessionSource = func(id string) (SessionRef, bool) {
+		return SessionRef{Agent: history.AgentClaudeCode, Path: convPath}, id == "claude-code:19bd"
+	}
+	golden(t, "bootstrap-sessions-conversation.json", bodyOf(t, h.get("/api/v3/bootstrap", h.token, nil)))
+	golden(t, "session-conversation.json", bodyOf(t, h.get("/api/v3/sessions/claude-code:19bd/conversation", h.token, nil)))
+	golden(t, "error-session-unknown.json", bodyOf(t, h.get("/api/v3/sessions/nope/conversation", h.token, nil)))
+	h.srv.opts.SessionSource = nil
 	// continue (manage): the same engine as the desktop's Continue behind a seam;
 	// the answer names the pane the session now runs in
 	h.srv.opts.Continuer = &fakeContinuer{result: ContinueResult{PaneID: "w1:p2"}}

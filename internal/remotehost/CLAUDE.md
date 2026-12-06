@@ -81,6 +81,10 @@ terminal_control.go: 手机终端接管（2026-11-07，用户确认：手机默�
 terminal_control_test.go: 以手机栅格接管、resize 不重启、滚动（scrollback 一条 / 其余逐行 tick 且封顶）、退出还原 Mac 栅格并先滚回底部、释放后槽位被回收、被夺回通知、无后端拒绝且不广播、`terminal-control(-taken-over).json` 金标
 terminal_history.go: 手机终端「完整历史」（2026-11-07）——可选 `HistoryBackend`（managerBackend 实现，包 `Manager.ReadPaneRetainedText`；未实现者不广播能力、路由 404）→ capability `terminalHistory` + `GET /api/v3/terminals/{terminalID}/history`（scope view）：`{revision,retainedRows,truncated,text}` 纯 UTF-8 无 ANSI，取尾部 512 KiB 并落在整行边界；每 pane 5 s 缓存（≤64 项）；Herdr 正在写入（content_revision 不稳）最多 5 次重试，仍不稳回 409 history_busy，其余失败回通用 502；日志只记 pane/字节/行数/错误，永不记内容
 terminal_history_test.go: 尾部整行截断、纯文本+缓存+过期重读、512 KiB 上限、重试与 busy、失败不重试、无后端则不广播且 404、view scope、日志不含内容
+pane_close.go: 手机「关闭 Agent」（2026-12-06）——可选 `PaneCloser`（managerBackend 实现，包 `Manager.ClosePane`；未实现者不广播 `paneClose` 能力、路由 404）；`POST /api/v3/panes/{paneID}/close?instance=`，只认树里已有的 pane（否则 404 unknown_pane），Herdr 拒绝回 409 refused，成功后 Poke 树；确认框在手机端
+pane_close_test.go: 只关树里有的 pane、未知 pane 404 不动手、Herdr 拒绝 409、共享 fake 不实现 PaneCloser（否则所有 golden 多出能力位）
+session_conversation.go: 手机 Sessions 的「历史对话」（2026-12-06）——`Options.SessionSource`（会话 id → Agent + 转录文件，只认目录里已有条目）→ capability `sessionConversation` + `GET /api/v3/sessions/{id}/conversation?limit=`：`{sessionId, ...chatsession.State}`（与 pane chat 同一份 State；Working/Live 清零，不含路径）；未知 id 404 unknown_session，文件读不了 409 no_conversation；只读不碰 Agent，日志不记 id/路径/正文
+session_conversation_test.go: 读过去会话的 State、鉴权/未知/读不了的命名错误、无 source 时路由 404 且无能力位、有 source 才广播能力（`bootstrap-sessions-conversation`/`session-conversation`/`error-session-unknown` 金标）
 peek_test.go: PeekLine 表驱动（空屏/边框行/控制字符/多字节截断）、端点节流与失效、未知 pane 不触达 Herdr、失败不泄路径
 netaddr_test.go: 候选过滤表、列出即可 Validate、真机枚举不报错、Reconfigure 换口/作废配对码/坏配置与通配保持停止/关闭后不再可配对/端口被占失败
 watch_test.go: 注入假网卡表（fakeNet 自带锁）——换址触发 OnAddressLost（Reconfigure 修好即静默）、健康/无候选/loopback 静默、Close 停看门狗、advertised 只报正在服务的地址

@@ -149,6 +149,7 @@ func (s *Shell) remoteServer() *remotehost.Server {
 		opts.Continuer = s.hostContinuer(s.hist.service)
 	}
 	opts.Trasher = s.hostTrasher(s.hist.service)
+	opts.SessionSource = s.hostSessionSource(s.hist.service)
 	opts.CoordinatorHistory = s.hostCoordinatorHistory(s.hist.service)
 	opts.FilterTurns = hostFilterTurns
 	opts.OnControlReleased = s.phoneReleasedTerminal

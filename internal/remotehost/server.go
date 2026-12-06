@@ -126,6 +126,9 @@ type Options struct {
 	// metadata, search and the running-pane link; nil = no such view and bootstrap
 	// says so. It runs on the Host's goroutines.
 	Sessions SessionsFunc
+	// SessionSource resolves a cataloged session id to its transcript (GET /sessions/{id}/conversation); nil = the
+	// phone cannot read a past conversation and bootstrap says so. It runs on the Host's goroutines.
+	SessionSource SessionSource
 	// Continuer continues one cataloged session (POST /sessions/{id}/continue, scope
 	// manage); nil = the phone gets no Continue and bootstrap says so.
 	Continuer Continuer
@@ -617,6 +620,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST "+apiPrefix+"/panes/{paneID}/chat/attachments", s.auth(s.handleChatAttach))
 	mux.Handle("POST "+apiPrefix+"/panes/{paneID}/chat/stop", s.auth(s.handleChatStop))
 	mux.Handle("POST "+apiPrefix+"/panes/{paneID}/chat/answer", s.auth(s.handleChatAnswer))
+	mux.Handle("POST "+apiPrefix+"/panes/{paneID}/close", s.auth(s.handlePaneClose))
 	mux.Handle("POST "+apiPrefix+"/launch", s.auth(s.handleLaunch))
 	mux.Handle("GET "+apiPrefix+"/launch/catalog", s.auth(s.handleDraftCatalog))
 	mux.Handle("GET "+apiPrefix+"/launch/files", s.auth(s.handleDraftFiles))
@@ -696,6 +700,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST "+apiPrefix+"/voice/transcribe", s.auth(s.handleVoiceTranscribe))
 	mux.Handle("GET "+apiPrefix+"/remote-desktop", s.auth(s.handleRemoteDesktopInfo))
 	mux.Handle("POST "+apiPrefix+"/remote-desktop/session", s.auth(s.handleRemoteDesktopSession))
+	mux.Handle("GET "+apiPrefix+"/sessions/{id}/conversation", s.auth(s.handleSessionConversation))
 	mux.Handle("POST "+apiPrefix+"/sessions/{id}/continue", s.auth(s.handleSessionContinue))
 	mux.Handle("POST "+apiPrefix+"/sessions/{id}/trash", s.auth(s.handleSessionTrash))
 	mux.Handle("GET "+apiPrefix+"/sessions/trash", s.auth(s.handleTrashList))
@@ -921,6 +926,9 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request, _ Devic
 	if _, ok := s.opts.Backend.(HistoryBackend); ok {
 		capabilities["terminalHistory"] = true
 	}
+	if _, ok := s.opts.Backend.(PaneCloser); ok {
+		capabilities["paneClose"] = true
+	}
 	if _, ok := s.opts.Backend.(ControlBackend); ok {
 		capabilities["terminalControl"] = true
 	}
@@ -949,6 +957,9 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request, _ Devic
 	}
 	if s.opts.Sessions != nil {
 		capabilities["sessions"] = true
+		if s.opts.SessionSource != nil {
+			capabilities["sessionConversation"] = true
+		}
 		if s.opts.Continuer != nil {
 			capabilities["sessionContinue"] = true
 		}

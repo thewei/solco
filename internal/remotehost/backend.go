@@ -131,6 +131,12 @@ func (b managerBackend) ReadPane(ctx context.Context, instance, paneID string) (
 	return b.m.ReadPane(ctx, instance, paneID, "visible")
 }
 
+// ClosePane makes the Manager backend a PaneCloser: Herdr's own pane.close, as the desktop sidebar does.
+func (b managerBackend) ClosePane(_ context.Context, instance, paneID string) error {
+	_, err := b.m.ClosePane(instance, paneID)
+	return err
+}
+
 // ReadPaneHistory makes the Manager backend a HistoryBackend: the pane's whole
 // retained text (scrollback + screen) through Herdr's pinned selection read.
 func (b managerBackend) ReadPaneHistory(ctx context.Context, instance, paneID string) (PaneHistory, error) {
