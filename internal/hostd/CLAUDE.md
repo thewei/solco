@@ -3,7 +3,7 @@
 
 成员清单
 lease.go: Host v3 端口的唯一所有者租约——`host.lock`（flock，进程崩溃由系统释放）+ `host.yield`（桌面要接管时写入，15 s 内有效）；TryAcquire/Release/Claim（桌面礼让协议：先试，再请求让位并轮询，超时 ErrHeld 并撤回请求，绝不双监听）
-config.go: ConfigFrom/RelayFrom/P2PFrom——保存的 Remote Access 选择 → Host 配置，桌面与常驻服务共用（未知模式=off，永不放宽）
+config.go: ConfigFrom/RelayFrom/P2PFrom——保存的 Remote Access 选择 → Host 配置，桌面与常驻服务共用（未知模式=off，永不放宽）；`CostGuard`——按 settings.json 的 `agents.grok_cost_guard` 启停聊天发送守卫（每次读文件，桌面与常驻 Host 共用）
 run.go: 常驻服务主循环 Run——设置 off 不监听；租约空闲且无新鲜让位请求才接管；桌面让位请求→关监听放租约；设置变化→Reconfigure；失败 5 s 后重试；Host 是最小接口，测试用假 Host
 overlay.go: TailcatOverlay(dir)——把 internal/tailcatnet 的节点包成 remotehost.OverlayFactory（身份 LoadOrCreateIdentity 存统一的 RemoteHost 目录，桌面与常驻服务共用同一个节点密钥，所以切换所有者时手机不用重配）
 tailcat_e2e_test.go: 隧道端到端（真实 DERP/直连路径下的 pair → bootstrap → 吊销），需网络的用例按环境变量跳过

@@ -11,7 +11,6 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/thewei/solco-gitkit/gitworkbench"
 	"github.com/thewei/solco/internal/agent"
-	"github.com/thewei/solco/internal/agentcatalog"
 	"github.com/thewei/solco/internal/app"
 	"github.com/thewei/solco/internal/chatsession"
 	"github.com/thewei/solco/internal/conversation"
@@ -256,8 +255,8 @@ func (b *ChatBridge) Send(ctx context.Context, text string) (ChatBridgeState, er
 			state = b.shell.deliverChatBridgeState()
 			return
 		}
-		if provider, _ := b.shell.chatProvider(); agentcatalog.Blocked(provider, text) != "" {
-			b.shell.chatOutcome = agentcatalog.Blocked(provider, text)
+		if provider, _ := b.shell.chatProvider(); b.shell.costGuard(provider, text) != "" {
+			b.shell.chatOutcome = b.shell.costGuard(provider, text)
 			state = b.shell.publishAndDeliverChatBridgeState()
 			return
 		}
@@ -323,8 +322,8 @@ func (b *ChatBridge) InterruptAndSend(ctx context.Context, text string) (ChatBri
 			guardErr = errors.New("no agent bound to this chat")
 			return
 		}
-		if provider, _ := b.shell.chatProvider(); agentcatalog.Blocked(provider, text) != "" {
-			b.shell.chatOutcome = agentcatalog.Blocked(provider, text)
+		if provider, _ := b.shell.chatProvider(); b.shell.costGuard(provider, text) != "" {
+			b.shell.chatOutcome = b.shell.costGuard(provider, text)
 			b.shell.publishChatBridge()
 			blockedText = true
 			return

@@ -214,6 +214,19 @@ func TestGrokCostGuardCoversEverySendPath(t *testing.T) {
 	bridge := NewChatBridge(shell)
 	ctx := context.Background()
 
+	// Off by default: the guard is a private opt-in (settings.json).
+	if _, err := bridge.Send(ctx, "/model claude-sonnet-5-5 1m"); err != nil {
+		t.Fatal(err)
+	}
+	if got := shell.chatBridgeState(); len(got.QueuedItems) != 1 {
+		t.Fatalf("unguarded send must queue, got %+v", got.QueuedItems)
+	}
+	shell.chatOutcome = ""
+	if _, err := bridge.CancelQueued(ctx); err != nil {
+		t.Fatal(err)
+	}
+	shell.settings.Agents.GrokCostGuard = true
+
 	if _, err := bridge.Send(ctx, "/model claude-sonnet-5-5 1m"); err != nil {
 		t.Fatal(err)
 	}

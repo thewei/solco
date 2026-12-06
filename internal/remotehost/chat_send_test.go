@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/thewei/solco/internal/agentcatalog"
 	"github.com/thewei/solco/internal/herdr"
 )
 
@@ -135,6 +136,14 @@ func TestChatSendRefusesGrokLargeWindowAndFastBeforeHerdr(t *testing.T) {
 	proj := fixtureProjection()
 	proj.Panes[0].Agent, proj.Panes[0].AgentStatus = "grok", "idle"
 	h.back.set(proj)
+	// Off by default: without Options.CostGuard nothing is refused.
+	if code, _ := h.post(sendPath, h.token, `{"text":"/model claude-sonnet-5-5 1m"}`); code != 200 {
+		t.Fatalf("unguarded send status = %d", code)
+	}
+	h.back.mu.Lock()
+	h.back.prompts = nil
+	h.back.mu.Unlock()
+	h.srv.opts.CostGuard = agentcatalog.Blocked
 	for _, text := range []string{"/model claude-sonnet-5-5 1m", "/model composer-2.5 fast", "/context-window 1m"} {
 		body, _ := json.Marshal(map[string]string{"text": text})
 		code, msg := h.post(sendPath, h.token, string(body))

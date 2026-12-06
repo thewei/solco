@@ -135,16 +135,16 @@ func (s *Shell) sendChatText(text string) ChatBridgeState {
 	if text == "" || s.launch == nil || s.activeInstance == "" || s.chatPaneID == "" {
 		return s.chatBridgeState()
 	}
+	if provider, _ := s.chatProvider(); s.costGuard(provider, text) != "" {
+		s.chatOutcome = s.costGuard(provider, text)
+		s.publishChatBridge()
+		return s.chatBridgeState()
+	}
 	disposition := s.chatDispositionNow()
 	switch disposition {
 	case conversation.DispositionSentNow:
 		launch := s.launch
 		instance := s.activeInstance
-	if provider, _ := s.chatProvider(); agentcatalog.Blocked(provider, text) != "" {
-		s.chatOutcome = agentcatalog.Blocked(provider, text)
-		s.publishChatBridge()
-		return s.chatBridgeState()
-	}
 		paneID := s.chatPaneID
 		requestID := fmt.Sprintf("chat-%s-%d", paneID, time.Now().UnixNano())
 		s.dispatch(func() {
@@ -274,13 +274,23 @@ func (s *Shell) moveChatQueuedItem(requestID string, to int) error {
 }
 
 // editChatQueuedItem rewrites one unclaimed follow-up's text in place.
+// costGuard is the cost guard's verdict on a chat prompt for provider ("" =
+// send it): agentcatalog.Blocked, but only while the user's settings.json opted
+// in (Agents.GrokCostGuard) — a private switch, off for everyone else.
+func (s *Shell) costGuard(provider history.AgentID, text string) string {
+	if !s.settings.Agents.GrokCostGuard {
+		return ""
+	}
+	return agentcatalog.Blocked(provider, text)
+}
+
 func (s *Shell) editChatQueuedItem(requestID, text string) {
 	if s.launch == nil || s.chatConversationID == "" {
 		return
 	}
 	text = strings.TrimSpace(text)
-	if provider, _ := s.chatProvider(); agentcatalog.Blocked(provider, text) != "" {
-		s.chatOutcome = agentcatalog.Blocked(provider, text)
+	if provider, _ := s.chatProvider(); s.costGuard(provider, text) != "" {
+		s.chatOutcome = s.costGuard(provider, text)
 	} else if text == "" {
 		s.chatOutcome = "A queued message can't be empty — cancel it instead."
 	} else if _, err := s.launch.Queue().Edit(conversation.ConversationID(s.chatConversationID), requestID, text); err != nil && !errors.Is(err, conversation.ErrNoQueueItem) {

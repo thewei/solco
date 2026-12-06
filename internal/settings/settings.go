@@ -98,6 +98,11 @@ func (n NotificationSettings) Grace() int {
 // agent; true is never stored.
 type AgentsSettings struct {
 	Enabled map[string]bool `json:"enabled,omitempty"`
+	// GrokCostGuard makes Chat refuse the Grok switches a count-billed plan
+	// pays extra for (the large context window, the Fast tier; see
+	// agentcatalog.Blocked). A private opt-in with no UI: off for everyone
+	// unless settings.json says "grok_cost_guard": true.
+	GrokCostGuard bool `json:"grok_cost_guard,omitempty"`
 }
 
 // IsEnabled reports the toggle for one agent id: an absent key (or a nil

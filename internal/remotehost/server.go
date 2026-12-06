@@ -19,6 +19,7 @@ import (
 
 	"github.com/thewei/solco/internal/chatsession"
 	"github.com/thewei/solco/internal/herdr"
+	"github.com/thewei/solco/internal/history"
 	"github.com/thewei/solco/internal/notifyhook"
 )
 
@@ -64,6 +65,9 @@ type Options struct {
 	// Launcher starts new sessions for the phone (POST /launch); nil = the Host
 	// offers no launch and bootstrap says so.
 	Launcher Launcher
+	// CostGuard, when set, may refuse a chat prompt before it reaches Herdr: it
+	// returns the reason, "" to let it pass. nil = no guard.
+	CostGuard func(provider history.AgentID, text string) string
 	// Queue is the desktop's follow-up queue (POST .../chat/send {queue}, .../chat/queue/cancel, .../chat/queue/item/{requestID}/cancel); nil = no queueing.
 	Queue FollowUps
 	// Git reads a Workspace's working-tree changes for the phone (GET .../git); nil = no Git view.

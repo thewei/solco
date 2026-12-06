@@ -116,6 +116,7 @@ func (s *Shell) remoteServer() *remotehost.Server {
 		Overlay:          remoteOverlay(s.userDataDir),
 		Dir:              filepath.Join(s.userDataDir, "RemoteHost"),
 		Backend:          remotehost.NewManagerBackend(s.runtime),
+		CostGuard:        hostd.CostGuard(userDataDir),
 		Identity:         s.hostHookIdentity,
 		AgentFacts:       s.hostAgentFacts,
 		Usage:            s.hostUsage,

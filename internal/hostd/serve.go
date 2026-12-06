@@ -53,6 +53,7 @@ func NewServer(userDataDir, version string) func() (Host, error) {
 			Channels:       func() ([]notifyhook.Target, time.Duration) { return notifyhook.Load(userDataDir) },
 			HostName:       host,
 			Version:        version,
+			CostGuard:      CostGuard(userDataDir),
 		})
 		if err != nil {
 			return nil, err
