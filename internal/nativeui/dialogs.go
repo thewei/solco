@@ -208,6 +208,9 @@ func (s *Shell) submitConfirm(kind, target string) {
 	case "revoke-phone":
 		s.revokePhone(target)
 	case "close-project":
+		if s.sidebarWorkspace == "project:"+target {
+			s.setSidebarWorkspace("")
+		}
 		s.mutate(func() (herdr.Projection, error) { return s.runtime.CloseProject(s.activeInstance, target) })
 	case "close-tab":
 		s.advanceSidePanelTabBeforeClose(target)

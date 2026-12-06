@@ -147,6 +147,12 @@ func (s *Shell) createWorkspaceAt(cwd string) {
 		s.status = "Switch to a local Session to add a Workspace from a local folder"
 		return
 	}
+	if s.onCreateWorkspace != nil {
+		s.onCreateWorkspace(cwd)
+	}
+	if s.runtime == nil {
+		return
+	}
 	s.mutateSelecting(func() (herdr.Projection, error) {
 		return s.runtime.CreateProject(s.activeInstance, cwd, label)
 	})

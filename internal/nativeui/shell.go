@@ -553,6 +553,7 @@ type Shell struct {
 	tabBarSelected    string
 	tabBarRevealUntil time.Time                                // the selected chip is kept scrolled into view until then
 	onReorder         func(from, to treeNodeDrag, before bool) // test seam: a drop that passed canReorderTree
+	onCreateWorkspace func(cwd string)                         // test seam: createWorkspaceAt invoked
 	onMerge           func(from, to treeNodeDrag)              // test seam: a Tab dropped onto the middle of another Tab (mergeTabs)
 	tabRects          map[string]ui.Rect                       // each Tab chip's box last frame (tabbar.go)
 	tabGapBefore      map[string]float32                       // the open width before each chip last frame
