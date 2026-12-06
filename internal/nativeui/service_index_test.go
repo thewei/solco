@@ -233,21 +233,19 @@ func TestSidebarRendersServiceActivity(t *testing.T) {
 	s.reconcileWorkbench()
 
 	tester := ui.NewTester(s.View, 1200, 800)
-	for _, want := range []string{"Agents", "Workspace", "Project A", "Tab A", "Pane A1"} {
-		if !tester.HasText(want) {
-			t.Fatalf("sidebar missing %q; texts=%q", want, tester.Texts())
-		}
+	if !tester.HasText("Agents") || !tester.HasText("Workspace list") {
+		t.Fatalf("sidebar missing the Agents list or the Workspace tab; texts=%q", tester.Texts())
 	}
 
 	// The Agents header is the shared builder: clicking it toggles the
 	// section through the persisted flag (both ways).
-	if err := tester.Click("Agents"); err != nil {
+	if err := tester.Click("Toggle Agents"); err != nil {
 		t.Fatalf("agents header click: %v", err)
 	}
 	if s.agentsOpen {
 		t.Fatalf("agents header click did not collapse the section")
 	}
-	if err := tester.Click("Agents"); err != nil {
+	if err := tester.Click("Toggle Agents"); err != nil {
 		t.Fatal(err)
 	}
 	if !s.agentsOpen {
@@ -255,11 +253,20 @@ func TestSidebarRendersServiceActivity(t *testing.T) {
 	}
 	tester.Frame()
 
+	// Under All Workspaces the second tab is the Workspace tree.
+	s.setSidebarTab(sidebarTabWorkspace)
+	settleFrames(tester, 3)
+	for _, want := range []string{"Workspace", "Project A", "Tab A", "Pane A1"} {
+		if !tester.HasText(want) {
+			t.Fatalf("sidebar missing %q; texts=%q", want, tester.Texts())
+		}
+	}
+
 	// The Workspace header shares the same builder and toggle; collapsing
 	// it drops the tree rows. The selected Project/Tab/Pane keep showing in
 	// the titlebar breadcrumb, so the probe is the unselected "Pane A2",
 	// which only the tree draws.
-	if err := tester.Click("Workspace"); err != nil {
+	if err := tester.Click("Toggle Workspace"); err != nil {
 		t.Fatalf("workspace header click: %v", err)
 	}
 	if s.projectsOpen {
@@ -269,7 +276,7 @@ func TestSidebarRendersServiceActivity(t *testing.T) {
 	if tester.HasText("Pane A2") {
 		t.Fatalf("workspace section still open while collapsed; texts=%q", tester.Texts())
 	}
-	if err := tester.Click("Workspace"); err != nil {
+	if err := tester.Click("Toggle Workspace"); err != nil {
 		t.Fatal(err)
 	}
 	if !s.projectsOpen {
@@ -369,6 +376,7 @@ func TestTabRowMarkShowsRunningServiceBrand(t *testing.T) {
 // (An idle agent's slot is a hollow ring, TestIndicatorShapes.)
 func TestTreeRowsCarryTheAgentWorkingSpinner(t *testing.T) {
 	s := NewShell()
+	s.sidebarTab = sidebarTabWorkspace           // the tree under test is the Workspace tab
 	s.settings.General.TabsPlacement = "sidebar" // these assertions read the tree/breadcrumb layout
 	s.loading = false
 	s.activeInstance = "default"

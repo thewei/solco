@@ -139,6 +139,7 @@ func TestSidebarServicesSection(t *testing.T) {
 		},
 		Projects: map[string]paneServiceActivity{},
 	}
+	s.sidebarTab = sidebarTabServices
 
 	tester := ui.NewTester(s.View, 1200, 800)
 	for _, want := range []string{"Services", ":3000", ":8080", "Manual", "· repo-a", "· repo-b"} {
@@ -150,7 +151,7 @@ func TestSidebarServicesSection(t *testing.T) {
 	// The Services header is the shared builder: clicking it toggles the
 	// section through the persisted flag (both ways), and a collapsed
 	// section draws no rows.
-	if err := tester.Click("Services"); err != nil {
+	if err := tester.Click("Toggle Services"); err != nil {
 		t.Fatalf("services header click: %v", err)
 	}
 	if s.servicesOpen {
@@ -160,7 +161,7 @@ func TestSidebarServicesSection(t *testing.T) {
 	if tester.HasText(":3000") {
 		t.Fatalf("services rows still render while collapsed; texts=%q", tester.Texts())
 	}
-	if err := tester.Click("Services"); err != nil {
+	if err := tester.Click("Toggle Services"); err != nil {
 		t.Fatal(err)
 	}
 	if !s.servicesOpen {

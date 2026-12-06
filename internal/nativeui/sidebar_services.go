@@ -279,6 +279,7 @@ func (s *Shell) sidebarServiceRowModels() []serviceRowModel {
 func (s *Shell) servicesSection(c *ui.Context) {
 	rows := s.sidebarServiceRowModels()
 	if len(rows) == 0 {
+		sidebarTabEmpty(c, "No services running")
 		return
 	}
 	s.sidebarSection(c, sidebarSectionSpec{

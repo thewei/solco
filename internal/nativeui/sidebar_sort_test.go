@@ -417,8 +417,8 @@ func TestGlobalSidebarWorkspaceSelector(t *testing.T) {
 		},
 	}
 	tester.Frame()
-	if !tester.HasText("Toggle Workspace") || tester.HasText("Toggle Terminal") {
-		t.Fatalf("All Workspaces must show Workspace and hide Terminal; texts=%q", tester.Texts())
+	if !tester.HasText("Workspace list") || tester.HasText("Terminal list") {
+		t.Fatalf("All Workspaces: the second tab is Workspace, not Terminal; texts=%q", tester.Texts())
 	}
 	if !tester.HasText("core-agent") || !tester.HasText("site-agent") {
 		t.Fatalf("All Workspaces must show all agents; texts=%q", tester.Texts())
@@ -445,11 +445,22 @@ func TestGlobalSidebarWorkspaceSelector(t *testing.T) {
 	if s.sidebarWorkspace != "/core" {
 		t.Fatalf("sidebarWorkspace = %q, want /core", s.sidebarWorkspace)
 	}
-	if tester.HasText("Toggle Workspace") {
-		t.Fatalf("selecting a workspace must hide the Workspace section; texts=%q", tester.Texts())
+	if tester.HasText("Workspace list") || !tester.HasText("Terminal list") {
+		t.Fatalf("selecting a workspace turns the Workspace tab into Terminal; texts=%q", tester.Texts())
 	}
+	if tester.HasText("Toggle Terminal") {
+		t.Fatalf("the Terminal section belongs to its own tab, not the Agents one; texts=%q", tester.Texts())
+	}
+	if !tester.HasText("core-agent") || tester.HasText("site-agent") {
+		t.Fatalf("workspace filter must scope Agents to core; texts=%q", tester.Texts())
+	}
+
+	if err := tester.Click("Terminal list"); err != nil {
+		t.Fatal(err)
+	}
+	settleFrames(tester, 3)
 	if !tester.HasText("Toggle Terminal") {
-		t.Fatalf("selecting a workspace must show the Terminal section below Services; texts=%q", tester.Texts())
+		t.Fatalf("selecting a workspace must show the Terminal section on the Terminal tab; texts=%q", tester.Texts())
 	}
 	if !tester.HasText("Core Shell") || !tester.HasText("Mixed Terminal") {
 		t.Fatalf("Terminal section must show non-Agent terminal tabs/panes; texts=%q", tester.Texts())
@@ -457,14 +468,21 @@ func TestGlobalSidebarWorkspaceSelector(t *testing.T) {
 	if tester.HasText("Core Agent Tab") || tester.HasText("Mixed Agent") {
 		t.Fatalf("Terminal section must exclude Agent panes/tabs; texts=%q", tester.Texts())
 	}
-	if !tester.HasText("core-agent") || tester.HasText("site-agent") {
-		t.Fatalf("workspace filter must scope Agents to core; texts=%q", tester.Texts())
+
+	if err := tester.Click("Services list"); err != nil {
+		t.Fatal(err)
 	}
+	settleFrames(tester, 3)
 	if !tester.HasText("Service node on :3000") || tester.HasText("Service python3 on :8000") {
 		t.Fatalf("workspace filter must scope Services to core; texts=%q", tester.Texts())
 	}
 
-	// Switching back to All Workspaces restores the Workspace section and hides Terminal.
+	// Switching back to All Workspaces restores the Workspace section; the
+	// Agents tab (not the Terminal section) is what the list shows.
+	if err := tester.Click("Agents list"); err != nil {
+		t.Fatal(err)
+	}
+	tester.Frame()
 	if err := tester.Click("Filter Workspace"); err != nil {
 		t.Fatal(err)
 	}
@@ -473,8 +491,15 @@ func TestGlobalSidebarWorkspaceSelector(t *testing.T) {
 		t.Fatal(err)
 	}
 	tester.Frame()
-	if !tester.HasText("Toggle Workspace") || tester.HasText("Toggle Terminal") || !tester.HasText("site-agent") {
-		t.Fatalf("All Workspaces must restore Workspace section, hide Terminal, and show all agents; texts=%q", tester.Texts())
+	if !tester.HasText("Workspace list") || tester.HasText("Terminal list") || !tester.HasText("site-agent") {
+		t.Fatalf("All Workspaces must restore the Workspace tab, drop Terminal, and show all agents; texts=%q", tester.Texts())
+	}
+	if err := tester.Click("Workspace list"); err != nil {
+		t.Fatal(err)
+	}
+	settleFrames(tester, 3)
+	if !tester.HasText("Toggle Workspace") || tester.HasText("Toggle Agents") {
+		t.Fatalf("the Workspace tab must show the Workspace tree alone; texts=%q", tester.Texts())
 	}
 }
 

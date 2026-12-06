@@ -187,6 +187,11 @@ func TestAssistantsSectionAppearsAndOpensThePage(t *testing.T) {
 	}
 	s.settings.General.ShowAssistants = true
 	tt.Frame()
+	if !tt.HasText("Assistants list") {
+		t.Fatalf("enabling Assistants must add its tab to the strip: %q", tt.Texts())
+	}
+	s.setSidebarTab(sidebarTabAssistants)
+	settleFrames(tt, 3)
 	if !tt.HasText("Assistants") || !tt.HasText("Ada") {
 		t.Fatalf("sidebar missing the Assistants section once enabled: %q", tt.Texts())
 	}
@@ -601,6 +606,7 @@ func TestAssistantsGroupsLiveUnderThePrimaryNotTheSidebar(t *testing.T) {
 	stubAssistants(t, false)
 	s := openAssistantsShell(t)
 	s.settings.General.ShowAssistants = true
+	s.sidebarTab = sidebarTabAssistants
 	tt := ui.NewTester(s.View, 1200, 800)
 	if tt.HasText("Launch crew") {
 		t.Fatalf("the sidebar must not list a Group row: %q", tt.Texts())
@@ -687,6 +693,7 @@ func TestAssistantsPageLeavesThroughAWorkspaceRow(t *testing.T) {
 		Tabs:             []herdr.Tab{{ID: "t1", ProjectID: "w1", Label: "Tab 1", PaneCount: 1}},
 	}
 	s.selectedProjectID = "w1"
+	s.sidebarTab = sidebarTabAssistants
 	tt := ui.NewTester(s.View, 1200, 800)
 	if err := tt.Click("Ada"); err != nil {
 		t.Fatal(err)
@@ -694,7 +701,8 @@ func TestAssistantsPageLeavesThroughAWorkspaceRow(t *testing.T) {
 	if s.router.Path() != routeAssistants {
 		t.Fatalf("path=%q, want /assistants", s.router.Path())
 	}
-	tt.Frame()
+	s.setSidebarTab(sidebarTabWorkspace)
+	settleFrames(tt, 3)
 	if err := tt.Click("Project A"); err != nil {
 		t.Fatal(err)
 	}

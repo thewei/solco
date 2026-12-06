@@ -158,6 +158,7 @@ func TestSidebarPinSectionRendersAndRoutes(t *testing.T) {
 
 func TestProjectAndTabExpansionArePresentationState(t *testing.T) {
 	s := NewShell()
+	s.sidebarTab = sidebarTabWorkspace           // the tree under test is the Workspace tab
 	s.settings.General.TabsPlacement = "sidebar" // these assertions read the tree/breadcrumb layout
 	s.loading = false
 	s.activeInstance = "default"

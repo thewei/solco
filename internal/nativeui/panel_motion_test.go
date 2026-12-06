@@ -17,6 +17,7 @@ import (
 func slideTestShell(t *testing.T) *Shell {
 	t.Helper()
 	s := NewShell()
+	s.sidebarTab = sidebarTabWorkspace // the tree under test is the Workspace tab
 	s.activeInstance = "inst-1"
 	s.projection = herdr.Projection{
 		Projects: []herdr.Project{{ID: "w1", Label: "demo", CWD: t.TempDir()}},

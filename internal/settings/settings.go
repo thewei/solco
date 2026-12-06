@@ -496,6 +496,9 @@ type SessionSettings struct {
 	ExpandedTabs     []string `json:"expanded_tabs,omitempty"`
 	TasksClosed      bool     `json:"tasks_closed,omitempty"`  // sidebar Assistants fold, inverted: old sessions stay open
 	FoldedAgents     []string `json:"folded_agents,omitempty"` // sidebar Agents groups ("group:<workspace>") and parents' sub-agent lists ("sub:<terminal>") the user folded
+	// SidebarTab is the sidebar view the user left on ("agents" | "terminal" |
+	// "services"; "" = Agents).
+	SidebarTab string `json:"sidebar_tab,omitempty"`
 	// SidebarWidth is the dragged left-sidebar width (0 = the default).
 	SidebarWidth int `json:"sidebar_width,omitempty"`
 	// The right panel beside the Terminal and Chat (2026-11-07): whether the

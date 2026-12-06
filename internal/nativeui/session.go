@@ -126,6 +126,7 @@ func (s *Shell) captureSession() settings.SessionSettings {
 		PaneID:              s.selectedPaneID,
 		ProjectsOpen:        s.projectsOpen,
 		AgentsOpen:          s.agentsOpen,
+		SidebarTab:          string(s.currentSidebarTab()),
 		ServicesOpen:        s.servicesOpen,
 		PinsOpen:            s.pinsOpen,
 		TasksClosed:         !s.assistantsOpen,
@@ -250,6 +251,7 @@ func (s *Shell) restoreSession() {
 	s.restoreSessionHooks(session)
 	s.projectsOpen = session.ProjectsOpen
 	s.agentsOpen = session.AgentsOpen
+	s.sidebarTab = normalizeSidebarTab(session.SidebarTab)
 	s.servicesOpen = session.ServicesOpen
 	for key, name := range session.ScriptPanes {
 		if s.scriptPanes == nil {

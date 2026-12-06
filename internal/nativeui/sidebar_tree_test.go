@@ -332,6 +332,7 @@ func TestFilesPanelSharesTheHeadAndTheGrid(t *testing.T) {
 // holding two panes, and the first pane selected.
 func workspaceTreeShell() *Shell {
 	s := NewShell()
+	s.sidebarTab = sidebarTabWorkspace           // the tree under test is the Workspace tab
 	s.settings.General.TabsPlacement = "sidebar" // the tree tests read the Tab rows
 	s.loading = false
 	s.instances = []herdr.Instance{{Name: "default", DisplayName: "Workspace Alpha", Running: true, Default: true}}
@@ -465,6 +466,7 @@ func TestSectionHeadersWearOneGrammar(t *testing.T) {
 	wsShell := rightPanelTestShell(t, t.TempDir())
 	wsShell.projection.Agents = []herdr.Agent{{PaneID: "p1", ProjectID: "w1", TabID: "t1", TerminalID: "term-1"}}
 	wsShell.reconcileWorkbench()
+	wsShell.settings.Workbench.PinnedPanes = map[string][]string{wsShell.activeInstance: {"p1"}}
 	ws := ui.NewTester(wsShell.View, 1200, 800)
 	settleFrames(ws, 3)
 	probes := []struct {
@@ -474,8 +476,11 @@ func TestSectionHeadersWearOneGrammar(t *testing.T) {
 	}{
 		{"changes panes", git, "Unstaged Files"},
 		{"changes panes", git, "Staged Files"},
-		{"workspace sections", ws, "Agents"},
-		{"workspace sections", ws, "Workspace"},
+		// The Agents, Workspace, Terminal, Services and Assistants headers
+		// are the Pin one (sidebarSection), and their titles are not
+		// findable by text: the chosen tab above the list carries the same
+		// word. Pin is the section that sits below every tab.
+		{"workspace sections", ws, "Pin"},
 	}
 	var want [3]float32
 	for i, p := range probes {

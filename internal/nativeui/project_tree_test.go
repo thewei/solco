@@ -14,6 +14,7 @@ import (
 // step aside under the pointer.
 func TestSidebarCollapsedPaneCount(t *testing.T) {
 	shell := NewShell()
+	shell.sidebarTab = sidebarTabWorkspace // the tree under test is the Workspace tab
 	shell.activeInstance = "inst-1"
 	shell.projection = herdr.Projection{
 		Projects: []herdr.Project{{ID: "w1", Label: "demo"}},
@@ -54,6 +55,7 @@ func TestSidebarCollapsedPaneCount(t *testing.T) {
 	// hovering the project row hides its digits, and a single-pane tab
 	// never shows one, so none remains anywhere.
 	shell2 := NewShell()
+	shell2.sidebarTab = sidebarTabWorkspace
 	shell2.activeInstance = "inst-1"
 	shell2.projection = herdr.Projection{
 		Projects: []herdr.Project{{ID: "w1", Label: "demo"}},

@@ -43,6 +43,7 @@ func (f *fakeSolcoGit) Open(repo string, view solcogit.View, file string) error 
 // found they all appear.
 func TestSolcoGitEntriesStayHiddenUntilFound(t *testing.T) {
 	s := sidePanelRepoShell(t)
+	s.sidebarTab = sidebarTabWorkspace // the tree under test is the Workspace tab
 	tt := sidePanelTester(s, 1280, 800)
 	s.toggleSidePanel()
 	tt.Frame()
@@ -140,6 +141,7 @@ func TestSolcoGitPanelButtonCarriesThePageAndTheSelectedFile(t *testing.T) {
 // project menu acts on the row that was clicked.
 func TestSolcoGitPaletteAndProjectMenuHandTheRepositoryOver(t *testing.T) {
 	s := sidePanelRepoShell(t)
+	s.sidebarTab = sidebarTabWorkspace // the tree under test is the Workspace tab
 	link := &fakeSolcoGit{available: true}
 	s.solcoGit = link
 	tt := sidePanelTester(s, 1280, 800)

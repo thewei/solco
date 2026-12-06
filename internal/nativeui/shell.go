@@ -75,9 +75,14 @@ type Shell struct {
 	projectsOpen         bool
 	panelsOpen           bool
 	agentsOpen           bool
-	servicesOpen         bool
-	pinsOpen             bool
-	assistantsOpen       bool
+	// sidebarTab is the sidebar view on show (Agents, Terminal or Services;
+	// persisted with the session) and sidebarTabDir the way the last switch
+	// went (+1 right, -1 left), which the body's push-in follows.
+	sidebarTab     sidebarTab
+	sidebarTabDir  float32
+	servicesOpen   bool
+	pinsOpen       bool
+	assistantsOpen bool
 	// foldedAgents holds the sidebar Agents folds the user made: a Workspace
 	// group ("group:<project id>") and a parent's sub-agent rows
 	// ("sub:<terminal id>"). Absent = open; persisted with the session.

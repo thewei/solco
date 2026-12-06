@@ -2,7 +2,7 @@ package nativeui
 
 /**
  * [INPUT]: 依赖 sidebar_tree 的 sidebarSectionHeader 共享树网格与 components 的 treeRowAction、mygo.Dialog 的系统文件夹选择器、Herdr 的 CreateProject
- * [OUTPUT]: 对外提供 sidebarSection（Workspace 侧栏一个可折叠分区壳）、workspaceSection（Workspace 分区 + 标题 “+” 从文件夹新建）、terminalSection（选中单工作区时在 Services 下展示非 Agent 的 Terminal 标签/窗格，+ 新建终端）、createWorkspaceFromFolder
+ * [OUTPUT]: 对外提供 sidebarSection（Workspace 侧栏一个可折叠分区壳）、workspaceSection（Workspace 分区 + 标题 “+” 从文件夹新建）、terminalSection（Terminal 视图：选中单个工作区时第二槽，非 Agent 的 Terminal 标签/窗格；空时一行提示；+ 新建终端落到选中的 Workspace，否则第一个；全部工作区下第二槽是 workspaceSection 的 Workspace 视图）、createWorkspaceFromFolder
  * [POS]: Workspace 侧栏的分区呈现；原 session_selector.go 的页脚会话芯片已被 device_switcher.go 的设备/会话切换器取代，分区壳留在这里
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -76,6 +76,7 @@ func (s *Shell) terminalSection(c *ui.Context) {
 		}
 	}
 	if totalTabs == 0 {
+		sidebarTabEmpty(c, "No terminals open")
 		return
 	}
 	spec := sidebarSectionSpec{
@@ -85,6 +86,13 @@ func (s *Shell) terminalSection(c *ui.Context) {
 	}
 	if len(projects) > 0 {
 		primary := projects[0]
+		// Under All Workspaces the new terminal goes to the selected
+		// Workspace when it is among them, else the first.
+		for _, prj := range projects {
+			if prj.ID == s.selectedProjectID {
+				primary = prj
+			}
+		}
 		spec.Action = &treeRowAction{
 			Label: "New Terminal",
 			Glyph: iconPlus,

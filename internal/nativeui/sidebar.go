@@ -2,7 +2,7 @@ package nativeui
 
 /**
  * [INPUT]: 依赖 Shell 当前 Router/Workspace/Agent 投影、共享 agentCardRow/agentReviewAction 和 native Quick Panel
- * [OUTPUT]: 提供 Sidebar 的顶部搜索行（sidebarSearchRow：工作区选择器 + Search 图标钮 + 新建 `+` 菜单钮；Hosts 保留搜索框，Settings 不渲染）、Workspace/Agent/Terminal/Pin 树、Agents 区（活 Agent 卡与已结束会话行合并，2026-12-06：agentGroupItems/historyAgentItem，单行，点已结束行开 reader 面；排序菜单含 Agent 过滤）、Settings/Hosts 导航、Settings（含 Quota）/Hosts 的底部 Back（sidebarBackFoot；Hosts 落到 landSelectedPane）与其余路由的底部标准页脚（设备/会话切换芯片 deviceSwitcher + Settings 钮）、右侧面板 Changes 页复用的 sidebarFilesView 文件列表与 Agent 行点击/聚焦取消 Review/右键动作（含 Mark Reviewed）；Agents 区排序（时间分组中未运行过回合的活 Agent 依 firstSeen/当前时间归入 Today 而非 Earlier）
+ * [OUTPUT]: 提供 Sidebar 的顶部搜索行（sidebarSearchRow：工作区选择器 + Search 图标钮 + 新建 `+` 菜单钮；Hosts 保留搜索框，Settings 不渲染）、Workspace/Agent/Terminal/Pin 树、Agents 区（活 Agent 卡与已结束会话行合并，2026-12-06：agentGroupItems/historyAgentItem，单行，点已结束行开 reader 面；排序菜单含 Agent 过滤）、栏顶视图开关（sidebar_tabs.go：Agents / Workspace｜Terminal / Services / Assistants，一次只画一个，Pin 仍在列表下方）、Settings/Hosts 导航、Settings（含 Quota）/Hosts 的底部 Back（sidebarBackFoot；Hosts 落到 landSelectedPane）与其余路由的底部标准页脚（设备/会话切换芯片 deviceSwitcher + Settings 钮）、右侧面板 Changes 页复用的 sidebarFilesView 文件列表与 Agent 行点击/聚焦取消 Review/右键动作（含 Mark Reviewed）；Agents 区排序（时间分组中未运行过回合的活 Agent 依 firstSeen/当前时间归入 Today 而非 Earlier）
  * [POS]: 唯一左栏宿主，Agent 详情复用 Quick Panel；搜索在栏顶搜索行（Settings 无），Workspace/Automations/Assistants 共用标准页脚
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -46,41 +46,27 @@ func (s *Shell) sidebar(c *ui.Context) {
 		// navigator.
 		if s.sidebarInnerPage() {
 			s.sidebarInnerNav(c)
-		} else if s.clearSidebarSelectionOnHostedPage(); ui.Sidebar(c, &s.selected, func() {
-			// Kick off the one-time background history fetch before checking
-			// whether Agents is empty so closed sessions can populate it.
-			s.ensureSidebarHistory()
-			cards := s.filteredWorkbenchCards()
-			histRows := s.filteredSidebarHistory()
-			agentsCount := len(cards)
-			if agentsCount == 0 {
-				agentsCount = len(histRows)
-			}
-			if agentsCount > 0 {
-				s.sidebarSection(c, sidebarSectionSpec{
-					Key: "section:agents", Title: "Agents", Count: agentsCount,
-					Action: &treeRowAction{Label: "Sort Agents", Glyph: iconSort, Menu: s.agentSortMenu},
-					Menu:   s.agentSortMenu,
-				}, &s.agentsOpen, func() {
-					s.agentItemsWith(c, cards, histRows)
-				})
-			}
-			s.servicesSection(c)
-			if s.sidebarWorkspace != "" {
-				s.terminalSection(c)
-			}
+		} else if s.sidebarListHead(c); ui.Sidebar(c, &s.selected, func() {
+			// One of Agents / Terminal / Services at a time (2026-12-06):
+			// the strip above the list picks it.
+			s.sidebarTabBody(c, func() {
+				switch s.currentSidebarTab() {
+				case sidebarTabWorkspace:
+					s.workspaceSection(c)
+				case sidebarTabTerminal:
+					s.terminalSection(c)
+				case sidebarTabServices:
+					s.servicesSection(c)
+				case sidebarTabAssistants:
+					s.assistantsSection(c)
+				default:
+					s.agentsSection(c)
+				}
+			})
 			if pins := s.sidebarPinnedPaneIDs(); len(pins) > 0 {
 				s.sidebarSection(c, sidebarSectionSpec{Key: "section:pin", Title: "Pin", Count: len(pins)}, &s.pinsOpen, func() {
 					s.pinnedItemsView(c)
 				})
-			}
-			if s.settings.General.ShowAssistants && s.assistantsAvailable() {
-				s.assistantsSection(c)
-			}
-			// Hide the Workspace section when a specific global workspace
-			// is selected; show it only under All Workspaces.
-			if s.sidebarWorkspace == "" {
-				s.workspaceSection(c)
 			}
 			// The widget's own Surface fill is dropped (2026-10-06): the
 			// Agents/Workspace blocks sit on the window gradient like the
