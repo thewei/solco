@@ -129,3 +129,23 @@ func TestChatStopSendsOneEscape(t *testing.T) {
 		t.Fatalf("stop on a shell = %d", code)
 	}
 }
+
+func TestChatSendRefusesGrokLargeWindowAndFastBeforeHerdr(t *testing.T) {
+	h := newHarness(t)
+	proj := fixtureProjection()
+	proj.Panes[0].Agent, proj.Panes[0].AgentStatus = "grok", "idle"
+	h.back.set(proj)
+	for _, text := range []string{"/model claude-sonnet-5-5 1m", "/model composer-2.5 fast", "/context-window 1m"} {
+		body, _ := json.Marshal(map[string]string{"text": text})
+		code, msg := h.post(sendPath, h.token, string(body))
+		if code != http.StatusForbidden || !strings.HasPrefix(msg, "blocked|") {
+			t.Fatalf("%q: status=%d msg=%q", text, code, msg)
+		}
+	}
+	if prompts, keys := h.sent(); len(prompts) != 0 || len(keys) != 0 {
+		t.Fatalf("a blocked command reached Herdr: prompts=%v keys=%v", prompts, keys)
+	}
+	if code, _ := h.post(sendPath, h.token, `{"text":"/effort high"}`); code != 200 {
+		t.Fatalf("/effort is not guarded, status = %d", code)
+	}
+}

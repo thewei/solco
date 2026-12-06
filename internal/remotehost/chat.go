@@ -37,6 +37,9 @@ type chatTarget struct {
 	Path     string
 	// Status is Herdr's agent_status for the pane ("" when the pane runs no agent).
 	Status string
+	// PaneProvider is the provider Herdr names for the pane's agent, known even
+	// while no conversation is resolved (Provider empty): the cost guard needs it.
+	PaneProvider history.AgentID
 	// ConversationID ("live:<provider>:<terminal>", the desktop's own key) and
 	// Fingerprint (Herdr's agent_session only, never a hook identity) address the
 	// follow-up queue; empty when the conversation is not resolved.
@@ -64,6 +67,9 @@ func (s *Server) resolveChat(instance, paneID string) chatTarget {
 			for _, pane := range tab.Panes {
 				if pane.PaneID == paneID && pane.Agent != nil {
 					target.Status = pane.Agent.Status
+					if id, ok := history.ParseAgentID(pane.Agent.Provider); ok {
+						target.PaneProvider = id
+					}
 				}
 			}
 		}

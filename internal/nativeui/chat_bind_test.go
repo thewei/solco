@@ -196,3 +196,51 @@ func TestChatBridgeQueuedItemsProjectAndMutate(t *testing.T) {
 		t.Fatalf("queued projection after cancel-all = %+v", state.QueuedItems)
 	}
 }
+
+// TestGrokCostGuardCoversEverySendPath: the count-billed plan's guard
+// (agentcatalog.Blocked) refuses the large window and Fast through the plain
+// send, the barge-in send and a queued follow-up's edit, never queueing them.
+func TestGrokCostGuardCoversEverySendPath(t *testing.T) {
+	shell := NewShell()
+	shell.activeInstance = "inst-1"
+	shell.chatPaneID = "p1"
+	shell.chatConversationID = "live:grok:term-1"
+	shell.projection = herdr.Projection{Agents: []herdr.Agent{{
+		TerminalID:   "term-1",
+		PaneID:       "p1",
+		Status:       "working",
+		AgentSession: &herdr.AgentSessionIdentity{Agent: "grok", Kind: "session", Source: "hook", Value: "s1"},
+	}}}
+	bridge := NewChatBridge(shell)
+	ctx := context.Background()
+
+	if _, err := bridge.Send(ctx, "/model claude-sonnet-5-5 1m"); err != nil {
+		t.Fatal(err)
+	}
+	if got := shell.chatBridgeState(); len(got.QueuedItems) != 0 || !strings.Contains(shell.chatOutcome, "large context window") {
+		t.Fatalf("send: queued=%+v outcome=%q", got.QueuedItems, shell.chatOutcome)
+	}
+
+	shell.chatOutcome = ""
+	if _, err := bridge.InterruptAndSend(ctx, "/context-window 1m"); err != nil {
+		t.Fatalf("interrupt-and-send must refuse quietly, got %v", err)
+	}
+	if !strings.Contains(shell.chatOutcome, "large context window") || len(shell.chatBridgeState().QueuedItems) != 0 {
+		t.Fatalf("interrupt-and-send: outcome=%q", shell.chatOutcome)
+	}
+
+	if _, err := bridge.Send(ctx, "ordinary follow-up"); err != nil {
+		t.Fatal(err)
+	}
+	items := shell.chatBridgeState().QueuedItems
+	if len(items) != 1 {
+		t.Fatalf("ordinary follow-up not queued: %+v", items)
+	}
+	shell.chatOutcome = ""
+	if _, err := bridge.EditQueuedItem(ctx, items[0].ID, "/model x fast"); err != nil {
+		t.Fatal(err)
+	}
+	if got := shell.chatBridgeState().QueuedItems; len(got) != 1 || got[0].Text != "ordinary follow-up" || !strings.Contains(shell.chatOutcome, "Fast tier") {
+		t.Fatalf("edit: queued=%+v outcome=%q", got, shell.chatOutcome)
+	}
+}

@@ -316,11 +316,17 @@ func (b *ChatBridge) InterruptAndSend(ctx context.Context, text string) (ChatBri
 	var instance, paneID string
 	var launch *app.LaunchService
 	var rt *herdr.Manager
-	var interrupt, blocked bool
+	var interrupt, blocked, blockedText bool
 	var guardErr error
 	b.shell.callOnWindow(func() {
 		if text == "" || b.shell.launch == nil || b.shell.activeInstance == "" || b.shell.chatPaneID == "" {
 			guardErr = errors.New("no agent bound to this chat")
+			return
+		}
+		if provider, _ := b.shell.chatProvider(); agentcatalog.Blocked(provider, text) != "" {
+			b.shell.chatOutcome = agentcatalog.Blocked(provider, text)
+			b.shell.publishChatBridge()
+			blockedText = true
 			return
 		}
 		instance, paneID = b.shell.activeInstance, b.shell.chatPaneID
@@ -336,6 +342,11 @@ func (b *ChatBridge) InterruptAndSend(ctx context.Context, text string) (ChatBri
 	})
 	if guardErr != nil {
 		return b.shell.chatBridgeStateOnWindow(), guardErr
+	}
+	if blockedText {
+		// The cost guard's reason is already in chatOutcome; the turn is
+		// neither interrupted nor sent.
+		return b.shell.chatBridgeStateOnWindow(), nil
 	}
 	if blocked {
 		return b.shell.chatBridgeStateOnWindow(), errors.New("this agent needs the terminal")

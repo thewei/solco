@@ -54,7 +54,11 @@ func (s *Server) handleChatSend(w http.ResponseWriter, r *http.Request, dev Devi
 	if !ok {
 		return
 	}
-	if reason := agentcatalog.Blocked(target.Provider, text); reason != "" {
+	guarded := target.Provider
+	if guarded == "" {
+		guarded = target.PaneProvider
+	}
+	if reason := agentcatalog.Blocked(guarded, text); reason != "" {
 		writeError(w, http.StatusForbidden, "blocked", reason)
 		return
 	}

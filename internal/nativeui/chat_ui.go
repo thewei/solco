@@ -279,7 +279,9 @@ func (s *Shell) editChatQueuedItem(requestID, text string) {
 		return
 	}
 	text = strings.TrimSpace(text)
-	if text == "" {
+	if provider, _ := s.chatProvider(); agentcatalog.Blocked(provider, text) != "" {
+		s.chatOutcome = agentcatalog.Blocked(provider, text)
+	} else if text == "" {
 		s.chatOutcome = "A queued message can't be empty — cancel it instead."
 	} else if _, err := s.launch.Queue().Edit(conversation.ConversationID(s.chatConversationID), requestID, text); err != nil && !errors.Is(err, conversation.ErrNoQueueItem) {
 		s.chatOutcome = "That follow-up is already being delivered."
