@@ -5,6 +5,27 @@ Internal from the release's commits (see `.agents/skills/solco-release`). The
 current release's section is snapshotted into `internal/changelog/snapshot.md`
 at release time and shown in Settings → About.
 
+## v0.16.0 — 2026-12-06
+
+### New
+
+- Titlebar: with Tabs in the sidebar, a single Chat or Terminal card moves its Run, Composer and Chat/Terminal controls into the title bar
+- Sidebar: softer vibrancy, a bell badge, and the right-panel Terminal tracks the selected pane
+
+### Fixed
+
+- Grok Build: Chat finds the live session reliably, and the TUI Composer no longer clips a full input box
+- Sidebar: Agent and service rows attribute stale panes correctly
+
+### Improved
+
+- Core: the UI toolkit (MyGo) is upgraded to 0.11.1, bringing its rendering and tooltip fixes; disabled controls now show their tooltips
+
+### Internal
+
+- Settings: an optional, off-by-default Grok cost guard (`agents.grok_cost_guard`) for metered plans
+- Repo: ignore the linked audit ledger
+
 ## v0.15.2 — 2026-12-06
 
 ### New
