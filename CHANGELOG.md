@@ -5,6 +5,26 @@ Internal from the release's commits (see `.agents/skills/solco-release`). The
 current release's section is snapshotted into `internal/changelog/snapshot.md`
 at release time and shown in Settings → About.
 
+## v0.17.0 — 2026-12-06
+
+### New
+
+- Terminal: drag a pane from a multi-pane tab onto the tab bar, the + button or a sidebar tab to split it out into a new tab
+- Right panel: its Terminal gets the center Terminal's tabs, splits, drag-to-reorder and pane menus
+- Right panel: drop a file from Finder onto its Terminal, press Cmd+F to find, and keep focus where you left it
+- Shortcuts: with focus in the right-panel Terminal, split, zoom, neighbor-pane and close shortcuts act on it instead of the center
+- Panes: a zoomed pane shows a stacked-panes pill to step back out
+- Sidebar: the workspace selector shows counts, finds history, and offers management actions
+
+### Fixed
+
+- Right panel: tab merging, pane drag, split and move, and logo clicks stay inside the right panel
+- Close Tab asks the same question everywhere and no longer closes the center Agent when the right panel has focus
+
+### Internal
+
+- Core: MyGo gains a switch to turn off the built-in terminal context menu, so custom menus with submenus work
+
 ## v0.16.0 — 2026-12-06
 
 ### New
