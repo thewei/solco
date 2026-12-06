@@ -33,7 +33,8 @@ const (
 	p2pMaxFrame       = relayReadLimit
 	p2pMaxPerDevice   = 2
 	p2pGatherTimeout  = 8 * time.Second
-	p2pSrflxGrace     = 1500 * time.Millisecond // after the first reflexive candidate, how long a relayed one may still arrive
+	p2pSrflxGrace     = 1500 * time.Millisecond // after the first reflexive/relayed candidate, how long sibling candidates may still arrive
+	p2pHostGrace      = 150 * time.Millisecond  // host-only LAN/Tailscale gathering finishes shortly after the first host candidate
 	p2pAttachTimeout  = 30 * time.Second
 	p2pBufferHigh     = 1 << 20
 	p2pBufferWait     = 30 * time.Second
@@ -356,7 +357,7 @@ func (s *Server) openP2PSession(ctx context.Context, dev Device, offerSDP, bridg
 		sess.close()
 		return nil, err
 	}
-	gathered := gatherEarly(pc)
+	gathered := gatherEarlyWithMode(pc, len(ice) == 0)
 	if err := pc.SetLocalDescription(ans); err != nil {
 		sess.close()
 		return nil, err
@@ -535,13 +536,19 @@ func (sess *p2pSession) close() {
 // relayed one is what a live path needs. With no reflexive candidate at all the
 // caller's own timeout still bounds the wait. Call it before SetLocalDescription.
 func gatherEarly(pc *webrtc.PeerConnection) <-chan struct{} {
+	return gatherEarlyWithMode(pc, false)
+}
+
+func gatherEarlyWithMode(pc *webrtc.PeerConnection, hostOnly bool) <-chan struct{} {
 	done := make(chan struct{})
 	var finish, armed sync.Once
 	pc.OnICECandidate(func(c *webrtc.ICECandidate) {
 		switch {
 		case c == nil:
 			finish.Do(func() { close(done) })
-		case c.Typ == webrtc.ICECandidateTypeSrflx:
+		case hostOnly && c.Typ == webrtc.ICECandidateTypeHost:
+			armed.Do(func() { time.AfterFunc(p2pHostGrace, func() { finish.Do(func() { close(done) }) }) })
+		case c.Typ == webrtc.ICECandidateTypeSrflx || c.Typ == webrtc.ICECandidateTypeRelay:
 			armed.Do(func() { time.AfterFunc(p2pSrflxGrace, func() { finish.Do(func() { close(done) }) }) })
 		}
 	})
