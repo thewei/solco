@@ -389,7 +389,7 @@ func (s *Session) setQuality(t protocol.Tier, fps int) {
 		s.mu.Unlock()
 		return
 	}
-	s.cfg.Tier, s.fps = t, fps
+	s.cfg.Tier, s.fps, s.abrFPS, s.abrLowStreak = t, fps, 0, 0
 	s.setDisplayLocked(s.display, s.state.Displays)
 	s.mu.Unlock()
 	s.restartAndAnnounce()

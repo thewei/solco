@@ -187,6 +187,9 @@ type Session struct {
 	native      bool             // the whole picture at the display's own pixels, asked by a zoomed-in phone (guarded by mu)
 	unlocking   atomic.Bool      // an unlock attempt is typing
 	fps         int              // 0 = the tier's own 30; 60 = the smooth mode the phone chose (guarded by mu)
+	abrFPS       int              // 0 = follow fps; FPS30 = temporarily stepped down from 60 fps on weak WAN link (guarded by mu)
+	abrLowStreak int              // consecutive sustained low-bandwidth samples before stepping 60 -> 30 fps (guarded by mu)
+	lastFPSStep  time.Time        // cooldown timestamp for ABR FPS step-down/recovery (guarded by mu)
 	tunedKbps   int              // the encoder's current target, as last set (guarded by mu)
 	direct      bool             // the link was a direct local pair when last asked (guarded by mu)
 	directAt    time.Time        // when it was last asked (guarded by mu)
@@ -517,28 +520,59 @@ func (s *Session) OnBandwidth(estimateKbps int) {
 		return
 	}
 	now := s.cfg.Now()
+	direct := s.directLinkLocked(now)
 	spec := s.specLocked()
 	target := protocol.AdaptBitrateFor(spec, estimateKbps)
-	if s.directLinkLocked(now) {
+	if direct {
 		target = protocol.AdaptBitrateDirect(spec, estimateKbps)
 	}
 	// The estimate is only a measure of the link while the link is being used: a still screen sends almost nothing,
 	// and then a keyframe's burst or plain silence pulls the estimate to its floor (2026-11-19: 9.8 Mbps to 150 kbps
 	// within two seconds on a quiet LAN) and the encoder would start the next scroll at a fifth of its budget.
 	// A cut is therefore not taken while the last two seconds used under half of the current target.
-	if target < s.tunedKbps && s.sc.sentKnown.Load() && int(s.sc.sentKbps.Load())*2 < s.tunedKbps {
+	idleLink := s.sc.sentKnown.Load() && int(s.sc.sentKbps.Load())*2 < s.tunedKbps
+	if target < s.tunedKbps && idleLink {
 		s.mu.Unlock()
 		return
 	}
-	if !protocol.WorthRetuning(s.tunedKbps, target) || now.Sub(s.lastTune) < time.Second {
-		s.mu.Unlock()
-		return
+	// Text-first two-stage ABR: on a constrained non-direct link at 60 fps, require 2 sustained low-bandwidth
+	// samples before stepping down 60 -> 30 fps (so a single blip never restarts capture); restore 60 fps after
+	// hysteresis + 6 s cooldown. Always tune bitrate immediately on the running encoder first.
+	var stepFPS int
+	if !direct && !s.native && s.fps == protocol.FPS60 {
+		curFPS := s.effectiveFPSLocked()
+		nextFPS := protocol.AdaptFPS(s.cfg.Tier, s.fps, curFPS, estimateKbps)
+		if nextFPS < curFPS && !idleLink {
+			s.abrLowStreak++
+			if s.abrLowStreak >= 2 && (s.lastFPSStep.IsZero() || now.Sub(s.lastFPSStep) >= 6*time.Second) {
+				s.abrFPS = protocol.FPS30
+				s.abrLowStreak = 0
+				s.lastFPSStep = now
+				stepFPS = protocol.FPS30
+			}
+		} else {
+			s.abrLowStreak = 0
+			if nextFPS > curFPS && (s.lastFPSStep.IsZero() || now.Sub(s.lastFPSStep) >= 6*time.Second) {
+				s.abrFPS = 0
+				s.lastFPSStep = now
+				stepFPS = protocol.FPS60
+			}
+		}
 	}
-	s.tunedKbps, s.lastTune = target, now
+	tuneNow := protocol.WorthRetuning(s.tunedKbps, target) && now.Sub(s.lastTune) >= time.Second
+	if tuneNow {
+		s.tunedKbps, s.lastTune = target, now
+	}
 	s.mu.Unlock()
-	s.sc.targetKbps.Store(int64(target))
-	s.log.Info("remote desktop bitrate retargeted", "session", s.cfg.ID, "kbps", target, "estimateKbps", estimateKbps)
-	s.cap.TuneBitrate(target)
+	if tuneNow {
+		s.sc.targetKbps.Store(int64(target))
+		s.log.Info("remote desktop bitrate retargeted", "session", s.cfg.ID, "kbps", target, "estimateKbps", estimateKbps)
+		s.cap.TuneBitrate(target)
+	}
+	if stepFPS != 0 {
+		s.log.Info("remote desktop abr fps adjusted", "session", s.cfg.ID, "fps", stepFPS, "estimateKbps", estimateKbps)
+		go s.restartAndAnnounce()
+	}
 }
 
 // directLinkLocked says whether the link is a direct local-network path, asked of the link at most every few seconds

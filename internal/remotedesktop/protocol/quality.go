@@ -121,6 +121,28 @@ func AdaptBitrateDirect(spec TierSpec, estimateKbps int) int {
 	return target
 }
 
+// AdaptFPS implements text-first two-stage ABR for 60 fps sessions on constrained non-direct links:
+// when bandwidth falls below 60% of the 30 fps tier target, step down 60 -> 30 fps so bits-per-frame
+// double and small terminal/code text stays legible; restore 60 fps only once the estimate recovers
+// to >= 85% of the 60 fps target (hysteresis prevents oscillation).
+func AdaptFPS(t Tier, desiredFPS, currentFPS, estimateKbps int) int {
+	if desiredFPS != FPS60 || estimateKbps <= 0 {
+		return currentFPS
+	}
+	base, ok := Specs[t]
+	if !ok {
+		return currentFPS
+	}
+	if currentFPS == FPS60 && estimateKbps < base.BitrateKbps*60/100 {
+		return FPS30
+	}
+	spec60 := base.WithFPS(FPS60)
+	if currentFPS == FPS30 && estimateKbps >= spec60.BitrateKbps*85/100 {
+		return FPS60
+	}
+	return currentFPS
+}
+
 // WorthRetuning reports whether moving the encoder from last to target kbps is a real change (≥10%);
 // smaller moves would only churn the rate controller.
 func WorthRetuning(last, target int) bool {

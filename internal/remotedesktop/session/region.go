@@ -70,11 +70,18 @@ func (s *Session) pointWidthLocked() float64 {
 
 // specLocked is the encoder target now: the tier at the chosen frame rate, or, while the phone asks for the native
 // whole picture, the tier's native spec (30 fps, the bitrate of its bigger frame).
+func (s *Session) effectiveFPSLocked() int {
+	if s.fps == protocol.FPS60 && s.abrFPS == protocol.FPS30 {
+		return protocol.FPS30
+	}
+	return s.fps
+}
+
 func (s *Session) specLocked() protocol.TierSpec {
 	if s.native {
 		return protocol.Specs[s.cfg.Tier].Native(s.regionBaseLocked())
 	}
-	return protocol.Specs[s.cfg.Tier].WithFPS(s.fps)
+	return protocol.Specs[s.cfg.Tier].WithFPS(s.effectiveFPSLocked())
 }
 
 // captureSizeLocked is the encoded frame size of the capture about to start: the whole picture's, the native one, or the block's.

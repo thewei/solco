@@ -116,3 +116,19 @@ func TestAdaptBitrateDirectKeepsHalfTheTierTarget(t *testing.T) {
 		t.Fatalf("an estimate above the floor still counts: %d, want 5100", got)
 	}
 }
+
+func TestAdaptFPSTextFirstHysteresis(t *testing.T) {
+	// Standard tier: 30fps=5000 kbps (step-down < 3000), 60fps=7500 kbps (step-up >= 6375).
+	if got := AdaptFPS(TierStandard, FPS60, FPS60, 2900); got != FPS30 {
+		t.Fatalf("expected step-down to 30 fps, got %d", got)
+	}
+	if got := AdaptFPS(TierStandard, FPS60, FPS30, 5000); got != FPS30 {
+		t.Fatalf("expected hysteresis hold at 30 fps, got %d", got)
+	}
+	if got := AdaptFPS(TierStandard, FPS60, FPS30, 6400); got != FPS60 {
+		t.Fatalf("expected recovery to 60 fps, got %d", got)
+	}
+	if got := AdaptFPS(TierStandard, FPS30, FPS30, 1000); got != FPS30 {
+		t.Fatalf("30 fps preference should not change, got %d", got)
+	}
+}
