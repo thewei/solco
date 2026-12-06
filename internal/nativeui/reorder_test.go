@@ -136,11 +136,25 @@ func TestPaneDropGhostRectAndNewTabDropGuard(t *testing.T) {
 	s.projection = herdr.Projection{
 		Projects: []herdr.Project{{ID: "w1"}},
 		Tabs:     []herdr.Tab{{ID: "t1", ProjectID: "w1"}},
-		Panes:    []herdr.Pane{{ID: "p1", TabID: "t1", ProjectID: "w1"}},
-		Layouts:  []herdr.Layout{{TabID: "t1", Panes: []herdr.LayoutPane{{PaneID: "p1"}}}},
+		Panes: []herdr.Pane{
+			{ID: "p1", TabID: "t1", ProjectID: "w1"},
+			{ID: "p2", TabID: "t1", ProjectID: "w1"},
+		},
+		Layouts: []herdr.Layout{{TabID: "t1", Panes: []herdr.LayoutPane{{PaneID: "p1"}, {PaneID: "p2"}}}},
 	}
 	if !s.canDropPaneToNewTab(treeNodeDrag{"local-1", "pane", "t1", "p1"}, "w1") {
 		t.Fatal("valid pane drop to new tab must be accepted")
+	}
+	// Splitting the only pane of a tab into a new tab of the same workspace is a no-op.
+	solo := s.projection
+	solo.Panes = solo.Panes[:1]
+	s.projection = solo
+	if s.canDropPaneToNewTab(treeNodeDrag{"local-1", "pane", "t1", "p1"}, "w1") {
+		t.Fatal("single-pane tab must not split into a new tab of its own workspace")
+	}
+	s.projection.Panes = []herdr.Pane{
+		{ID: "p1", TabID: "t1", ProjectID: "w1"},
+		{ID: "p2", TabID: "t1", ProjectID: "w1"},
 	}
 	if s.canDropPaneToNewTab(treeNodeDrag{"local-1", "tab", "w1", "t1"}, "w1") {
 		t.Fatal("tab drag must not trigger new-tab pane drop")
