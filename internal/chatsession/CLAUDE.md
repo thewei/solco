@@ -12,7 +12,7 @@ Shell/MyGo 无关的 Chat 投影共享层：桌面 `ChatBridge` 与将来的手�
 - `window.go`：`Fold`/`FoldWithLimit`（解码投影 → 一个渲染窗口：最新一页、新消息延长、超界前移，支持自定义分页上限）、`LastModel`/`LastContext`、`MaxAccumulated`。
 - `attach.go`：`AttachSubagents`（给步骤打 SubagentIDs，并列出被链接的卡片）。
 - `question.go`：`TranscriptQuestion`（omp/pi 的 `ask`、agy 的 `ask_question`、pi 的 `ask_user_question`、Cursor 的 `AskQuestion` 尚无结果的调用 → 结构化问题序列；agy 光标恒从第 1 行起、单选末尾补 `Write-in...`、多选不补；Cursor 按 `ParksIdle` 在非 `blocked` 态挂载并在 `Other` 直输时置 `TypedNoEnter` 不先按 Enter；自 nativeui/chat_ask.go 迁入）与 `Reader.Ask`。
-- `agentprompt.go`：Cursor Agent / Antigravity CLI 屏幕提示——`DetectAgentPrompt`（shell 权限卡，按键走 `PendingInteraction.OptionKeys`/方向键，永不提供“永久允许/写入 settings”行）、`DetectTerminalDialog`（Herdr 报 idle/done 的终端专属对话框：Cursor AskQuestion/信任页、agy 首次设置/信任页 → 一句固定提示）；真机截屏做测试。
+- `agentprompt.go`（+`agentprompt_grok.go`：Grok Build ┃ 权限卡，只提供 Yes / No，不提供 Never allow / always-approve / for this session）：Cursor Agent / Antigravity CLI / Grok Build 屏幕提示——`DetectAgentPrompt`（shell 权限卡，按键走 `PendingInteraction.OptionKeys`/方向键，永不提供“永久允许/写入 settings”行）、`DetectTerminalDialog`（Herdr 报 idle/done 的终端专属对话框：Cursor AskQuestion/信任页、agy 首次设置/信任页 → 一句固定提示）；真机截屏做测试。
 - `picker.go`：`DetectPicker`（Claude/Codex 编号选择器的可见屏纯解析，自 nativeui/chat_picker.go 迁入；桌面与手机 Host 共用）。
 - `subagent_view.go`：`OpenSubagent`/`Reader.Subagent`（抽屉：子代理卡 + 它自己的轮次，未知 id → ErrUnknownSubagent）。
 - `screenprompt.go`：`DetectScreenPrompt`/`IsOmpReviewSheet`（Claude AskUserQuestion / 权限页 / omp Review 页的可见屏纯解析；自 nativeui/chat_hooks.go 迁入）。

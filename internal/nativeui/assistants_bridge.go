@@ -323,7 +323,7 @@ func (b *AssistantsBridge) Drawer(ctx context.Context, id string) (AssistantsDra
 // can read (the Chat composer decision's provider set).
 var chatCapableAgents = map[history.AgentID]bool{
 	history.AgentClaudeCode: true, history.AgentCodex: true, history.AgentPi: true,
-	history.AgentOMP: true, history.AgentCursor: true, history.AgentAntigravity: true,
+	history.AgentOMP: true, history.AgentCursor: true, history.AgentAntigravity: true, history.AgentGrok: true,
 }
 
 // assistantAgents lists the Herdr agents a Coordinator may run on: the

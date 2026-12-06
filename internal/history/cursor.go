@@ -44,6 +44,13 @@ func cursorStoreFile(chatsRoot, chatID string) (string, bool) {
 // newest writes live there until a checkpoint, so the main file's own mtime
 // would not move while a chat is active.
 func cursorListRefs(root SourceRoot) ([]SessionFileRef, error) {
+	return storeListRefs(root, filepath.Join("*", "*", cursorStoreName))
+}
+
+// storeListRefs lists the SQLite conversation stores matching pattern under
+// the root (Cursor: `*/*/store.db`, Grok Build: `*/session.sqlite`), one
+// reference per store, skipping chats that never got a prompt.
+func storeListRefs(root SourceRoot, pattern string) ([]SessionFileRef, error) {
 	info, err := os.Stat(root.Directory)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -54,7 +61,7 @@ func cursorListRefs(root SourceRoot) ([]SessionFileRef, error) {
 	if !info.IsDir() {
 		return nil, fmt.Errorf("history root %s is not a directory", root.Directory)
 	}
-	stores, err := filepath.Glob(filepath.Join(root.Directory, "*", "*", cursorStoreName))
+	stores, err := filepath.Glob(filepath.Join(root.Directory, pattern))
 	if err != nil {
 		return nil, err
 	}
@@ -86,6 +93,10 @@ func cursorListRefs(root SourceRoot) ([]SessionFileRef, error) {
 	return references, nil
 }
 
+// emptyBlobHex is the SHA-256 of zero bytes: the root of a conversation that
+// has no message yet.
+const emptyBlobHex = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+
 var cursorRolePrefix = regexp.MustCompile(`^\{"role":"(\w+)"`)
 
 // summarizeCursorTranscript is the list-row read of a chat: the same rows as
@@ -106,7 +117,7 @@ func summarizeCursorTranscript(reference SessionFileRef) (ParsedTranscript, erro
 		for _, id := range ids[start:end] {
 			quoted = append(quoted, "'"+id+"'")
 		}
-		raw, err := source.query("select id||'|'||hex(substr(data,1,24)) from blobs where id in (" + strings.Join(quoted, ",") + ");")
+		raw, err := source.query(source.dialect.headScript(strings.Join(quoted, ",")))
 		if err != nil {
 			return ParsedTranscript{}, fmt.Errorf("read Cursor history: %w", err)
 		}
@@ -225,6 +236,12 @@ type cursorChatMeta struct {
 	CWD             string `json:"cwd"`
 	CreatedAtMS     int64  `json:"createdAtMs"`
 	UpdatedAtMS     int64  `json:"updatedAtMs"`
+	// Grok Build's meta.json (same file name, a different shape): the
+	// workspace is a list, a session is archived by flag, and "never got a
+	// prompt" is a root that still names the empty blob.
+	WorkspacePaths []string `json:"workspacePaths"`
+	IsArchived     bool     `json:"isArchived"`
+	LatestRootHex  string   `json:"latestRootBlobIdHex"`
 }
 
 func readCursorChatMeta(dir string) (cursorChatMeta, bool) {
@@ -235,6 +252,12 @@ func readCursorChatMeta(dir string) (cursorChatMeta, bool) {
 	var meta cursorChatMeta
 	if json.Unmarshal(data, &meta) != nil {
 		return cursorChatMeta{}, false
+	}
+	if meta.LatestRootHex != "" || len(meta.WorkspacePaths) > 0 {
+		meta.HasConversation = meta.LatestRootHex != emptyBlobHex
+		if meta.CWD == "" && len(meta.WorkspacePaths) > 0 {
+			meta.CWD = meta.WorkspacePaths[0]
+		}
 	}
 	return meta, true
 }
@@ -251,6 +274,7 @@ func applyCursorChatMeta(meta *SessionMeta, dir string) {
 		meta.ProjectPath = chat.CWD
 		meta.ProjectName = projectName(chat.CWD)
 	}
+	meta.Archived = meta.Archived || chat.IsArchived
 	if chat.CreatedAtMS > 0 {
 		meta.CreatedAt = chat.CreatedAtMS
 	}

@@ -136,3 +136,81 @@ func TestDetectTerminalDialog(t *testing.T) {
 		t.Error("automatic sign-in spinner must not be treated as a terminal-only login prompt")
 	}
 }
+
+// Screens are captured from real Grok Build 2.0.13 panes (2026-12-06,
+// --permission-mode default).
+const grokEditApprovalScreen = `
+  ◆ Running Write ` + "`/private/tmp/grok-probe/x.txt`" + ` 9.3s
+  ┃
+  ┃  ›  Allow Edit to /private/tmp/grok-probe/x.txt?
+  ┃
+  ┃  2 (○) Yes, allow edits in grok-probe/ and memory for this session
+  ┃  3 (●) Yes
+  ┃  4 (○) No, reject (type to add feedback)
+  ┃    (○) Yes, and don't ask again for anything (always-approve mode)
+  ┃
+  2/4:select  │  Tab:next option  │  Ctrl+c:cancel  │  Esc:scrollback
+`
+
+const grokShellApprovalScreen = `
+  ◆ remove probe file and curl example.com… 10s
+  ┃
+  ┃  ›  remove probe file and curl example.com
+  ┃  │ rm /tmp/grok-outside-probe.txt && curl -sI https://example.com | head -1
+  ┃  ← widen scope
+  ┃
+  ┃  2 (●) Yes, proceed
+  ┃  3 (○) No, reject (type to add feedback)
+  ┃  4 (○) Never allow: rm /tmp/grok-outside-probe.txt
+  ┃    (○) Yes, and don't ask again for anything (always-approve mode)
+  ┃
+  2/4:select  │  Tab:next option  │  ←:scope  │  Ctrl+c:cancel  │  Esc:scrollback
+`
+
+func TestDetectAgentPromptGrokShellApproval(t *testing.T) {
+	got, ok := DetectAgentPrompt(grokShellApprovalScreen)
+	if !ok || got.Kind != conversation.InteractionPermission {
+		t.Fatalf("got %+v ok=%v", got, ok)
+	}
+	if got.Prompt != "remove probe file and curl example.com `rm /tmp/grok-outside-probe.txt && curl -sI https://example.com | head -1`" {
+		t.Fatalf("prompt %q", got.Prompt)
+	}
+	if !slices.Equal(got.Options, []string{"Yes, proceed", "No, reject"}) {
+		t.Fatalf("options %v (Never allow / always-approve persist: never offered)", got.Options)
+	}
+	yes, _ := got.AnswerKeys("Yes, proceed", false)
+	no, _ := got.AnswerKeys("No, reject", false)
+	if !slices.Equal(yes, []string{"enter"}) || !slices.Equal(no, []string{"down", "enter"}) {
+		t.Fatalf("keys yes=%v no=%v", yes, no)
+	}
+}
+
+func TestDetectAgentPromptGrokEditApprovalNavigatesFromTheHighlightedRow(t *testing.T) {
+	got, ok := DetectAgentPrompt(grokEditApprovalScreen)
+	if !ok {
+		t.Fatal("edit approval not detected")
+	}
+	if got.Prompt != "Allow Edit to /private/tmp/grok-probe/x.txt?" {
+		t.Fatalf("prompt %q", got.Prompt)
+	}
+	// "Yes, allow edits ... for this session" widens the grant: not offered.
+	if !slices.Equal(got.Options, []string{"Yes", "No, reject"}) {
+		t.Fatalf("options %v", got.Options)
+	}
+	yes, _ := got.AnswerKeys("Yes", false)
+	no, _ := got.AnswerKeys("No, reject", false)
+	if !slices.Equal(yes, []string{"enter"}) || !slices.Equal(no, []string{"down", "enter"}) {
+		t.Fatalf("keys yes=%v no=%v", yes, no)
+	}
+}
+
+func TestDetectAgentPromptGrokIgnoresOrdinaryScreens(t *testing.T) {
+	for _, screen := range []string{
+		"  ┃  ›  Allow Edit to x?\n  ┃\n  ┃  3 (●) Yes\n", // one row: not the verified shape
+		"  ❯ run the shell command: echo hi\n  Worked for 8.0s\n  Shift+Tab:mode",
+	} {
+		if got, ok := DetectAgentPrompt(screen); ok {
+			t.Errorf("screen %q read as %+v", screen, got)
+		}
+	}
+}

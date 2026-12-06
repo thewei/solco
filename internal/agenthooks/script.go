@@ -1,7 +1,7 @@
 package agenthooks
 
 /**
- * [INPUT]: 内嵌的通用 Agent hook 脚本（v12：识别 Claude PostToolUseFailure(is_interrupt)/StopFailure、Antigravity Stop(USER_CANCELED/ERROR)、Cursor stop(aborted/error)/postToolUseFailure(is_interrupt) 为 interrupted/error；v11：herdr-core 终端无 HERDR_PANE_ID，以 HC_TERMINAL_ID 作 pane 标识回退）
+ * [INPUT]: 内嵌的通用 Agent hook 脚本（v13：Grok Build——Notification(permission_prompt)→blocked、StopCancelled→interrupted、Stop(reason=shutdown) 不报、会话身份用 herdr:grok 且不带 Grok 的派生 transcript 路径，Grok 内触发的 Claude 兼容副本静默；v12：识别 Claude PostToolUseFailure(is_interrupt)/StopFailure、Antigravity Stop(USER_CANCELED/ERROR)、Cursor stop(aborted/error)/postToolUseFailure(is_interrupt) 为 interrupted/error；v11：herdr-core 终端无 HERDR_PANE_ID，以 HC_TERMINAL_ID 作 pane 标识回退）
  * [OUTPUT]: 对外提供 hookScriptTemplate、hookScriptMarker、hookScriptVersion
  * [POS]: agenthooks 的脚本供给源；install 原子写入 ~/.solco/hooks/ 下的 provider 副本
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
@@ -9,7 +9,7 @@ package agenthooks
 
 // hookScriptVersion is the version this build provisions; the marker line
 // inside the template must match.
-const hookScriptVersion = 12
+const hookScriptVersion = 13
 
 // hookScriptMarker identifies files installed by Solco; foreign files
 // at our install paths are never overwritten.
@@ -24,7 +24,7 @@ const hookScriptMarker = "installed by Solco"
 const hookScriptTemplate = `#!/bin/sh
 # installed by Solco
 # managed by Solco; reinstalling or updating the hook overwrites this file.
-# SOLCO_HOOK_VERSION=12
+# SOLCO_HOOK_VERSION=13
 
 set -eu
 
@@ -84,6 +84,12 @@ if raw_input.strip():
 if agent == "claude" and hook_data.get("cursor_version"):
     sys.exit(0)
 
+# Grok Build 同样会执行 ~/.claude/settings.json 里的 Claude hook（载荷带 Claude 风格
+# 键，也带自己的 camelCase 键 hookEventName；环境带 GROK_SESSION_ID）。那一份不是
+# Claude：Claude 副本静默，由 Grok 自己的 hook 副本报状态与会话身份。
+if agent == "claude" and (os.environ.get("GROK_SESSION_ID") or hook_data.get("hookEventName")):
+    sys.exit(0)
+
 event_name = (
     hook_data.get("hook_event_name")
     or hook_data.get("event")
@@ -91,6 +97,15 @@ event_name = (
     or event_arg
     or ""
 )
+
+# Grok Build：Notification 只有 permission_prompt 表示在等用户（idle_prompt /
+# task_complete 等不改变状态）；Stop(reason=shutdown) 之后紧跟 SessionEnd，不重复报。
+if agent == "grok":
+    if event_name in ("Notification", "notification"):
+        if str(hook_data.get("notification_type") or hook_data.get("notificationType") or "") != "permission_prompt":
+            sys.exit(0)
+    elif event_name in ("Stop", "stop") and str(hook_data.get("reason") or "").strip().lower() == "shutdown":
+        sys.exit(0)
 
 # 常见 prompt 载荷字段（Claude UserPromptSubmit.prompt / agy PreInvocation.lastUserInput 等）：
 # 作为语义文本随报告下发，journal 侧才可能有正文。
@@ -229,6 +244,10 @@ elif event_name in ("PostToolUseFailure", "post_tool_use_failure", "postToolUseF
     status = "interrupted" if _truthy(hook_data.get("is_interrupt")) else "working"
 elif event_name in ("PermissionRequest", "permission_request", "AskUserQuestion", "ask_user_question"):
     status = "blocked"
+elif event_name in ("Notification", "notification") and agent == "grok":
+    status = "blocked"
+elif event_name in ("StopCancelled", "stop_cancelled"):
+    status = "interrupted"
 elif event_name in ("StopFailure", "stop_failure"):
     status = "error"
 elif event_name in ("Stop", "stop", "session_idle"):
@@ -285,7 +304,7 @@ _core_pane = bool(os.environ.get("HC_TERMINAL_ID")) and not (os.environ.get("HER
 if session_id and pane_id and not _core_pane and os.path.exists(_herdr_sock):
     try:
         _seq = time.time_ns()
-        _source = f"herdr:{agent}" if agent in ("codex", "cursor", "omp", "pi", "claude") else ("herdr:antigravity_cli" if agent in ("agy", "antigravity") else "solco")
+        _source = f"herdr:{agent}" if agent in ("codex", "cursor", "omp", "pi", "claude", "grok") else ("herdr:antigravity_cli" if agent in ("agy", "antigravity") else "solco")
         _params = {
             "pane_id": pane_id,
             "source": _source,
@@ -297,7 +316,8 @@ if session_id and pane_id and not _core_pane and os.path.exists(_herdr_sock):
             hook_data.get("transcript_path")
             or hook_data.get("transcriptPath")
         )
-        if isinstance(_transcript, str) and _transcript:
+        # Grok 的 transcript_path 是缺工具结果的派生导出：会话由 id 定位，不报路径。
+        if isinstance(_transcript, str) and _transcript and agent != "grok":
             if os.path.basename(_transcript) == "transcript.jsonl":
                 _full = os.path.join(os.path.dirname(_transcript), "transcript_full.jsonl")
                 if os.path.exists(_full):

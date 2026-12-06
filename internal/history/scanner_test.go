@@ -336,7 +336,7 @@ func TestSummarizeSourceReadsOneListRow(t *testing.T) {
 		t.Fatalf("summary = %+v", summary)
 	}
 
-	reference.Agent = AgentGrok
+	reference.Agent = AgentKiro
 	if _, err := SummarizeSource(reference); err == nil {
 		t.Fatal("a provider without an adapter must fail closed")
 	}

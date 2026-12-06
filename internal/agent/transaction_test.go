@@ -395,6 +395,20 @@ func TestTransactionStartupArgsAndPlanKeysParity(t *testing.T) {
 	if got := AgentStartupArgs(history.AgentClaudeCode, LaunchModePlan, PermissionAskApproval); !equalArgs(got, []string{"--permission-mode", "plan"}) {
 		t.Fatalf("claude plan args = %v", got)
 	}
+	for _, c := range []struct {
+		mode LaunchMode
+		perm Permission
+		want string
+	}{
+		{LaunchModePlan, PermissionAskApproval, "plan"},
+		{LaunchModeBuild, PermissionAskApproval, "default"},
+		{LaunchModeBuild, PermissionAutoApprove, "acceptEdits"},
+		{LaunchModeBuild, PermissionFullAccess, "bypassPermissions"},
+	} {
+		if got := AgentStartupArgs(history.AgentGrok, c.mode, c.perm); !equalArgs(got, []string{"--permission-mode", c.want}) {
+			t.Fatalf("grok %s/%s args = %v", c.mode, c.perm, got)
+		}
+	}
 	if got := AgentStartupArgs(history.AgentCodex, LaunchModeBuild, PermissionAutoApprove); !equalArgs(got, []string{"--sandbox", "workspace-write", "--ask-for-approval", "never"}) {
 		t.Fatalf("codex auto-approve args = %v", got)
 	}
@@ -422,7 +436,7 @@ func TestTransactionStartupArgsAndPlanKeysParity(t *testing.T) {
 
 	intent := launchTestIntent()
 	intent.Mode = LaunchModePlan
-	intent.Agent = history.AgentGrok // prompt-prefix provider
+	intent.Agent = history.AgentCursor // prompt-prefix provider
 	if prompt := BuildInitialPrompt(intent, "/work/demo"); !strings.HasPrefix(prompt, "Work in Plan mode first.") {
 		t.Fatalf("prompt-prefix plan prompt = %q", prompt)
 	}

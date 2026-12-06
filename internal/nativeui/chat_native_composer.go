@@ -1198,7 +1198,7 @@ func (s *Shell) renderNativeChatComposerWithOverlay(c *ui.Context, state ChatBri
 					agentID := history.AgentID(state.Provider)
 					if compactOverlay && (s.tuiComposer.detectedMode != "" || tuiModeSupportsShiftTab(agentID)) {
 						mode := s.tuiComposer.detectedMode
-						modeLabel := "Default"
+						modeLabel := tuiIdleModeLabel(agentID)
 						modeBg := st.Tint
 						modeFg := st.Ink2
 						switch mode {
@@ -1214,6 +1214,18 @@ func (s *Shell) renderNativeChatComposerWithOverlay(c *ui.Context, state ChatBri
 							modeLabel = "Accept edits"
 							modeBg = st.Warn.Alpha(0.15)
 							modeFg = st.Warn
+						default:
+							if label, tone, ok := tuiExtraModeCapsule(mode); ok {
+								modeLabel = label
+								switch tone {
+								case "ok":
+									modeBg, modeFg = st.Ok.Alpha(0.14), st.Ok
+								case "warn":
+									modeBg, modeFg = st.Warn.Alpha(0.15), st.Warn
+								default:
+									modeBg, modeFg = st.AccentSoft, st.Link
+								}
+							}
 						}
 						modeBtn := ui.Row(c.Key("tui-mode-capsule")).Height(24).Padding(0, 8).Gap(4).
 							AlignItems(ui.Center).Radius(chatPillRadius).Background(modeBg)

@@ -61,6 +61,7 @@ func DefaultRoots(home string) []SourceRoot {
 		SourceRoot{Agent: AgentPi, Directory: filepath.Join(home, ".pi", "agent", "sessions"), NativeID: piRolloutNativeID},
 		SourceRoot{Agent: AgentOMP, Directory: filepath.Join(home, ".omp", "agent", "sessions"), NativeID: piRolloutNativeID},
 		SourceRoot{Agent: AgentCursor, Directory: cursorChatsRoot(home), List: cursorListRefs},
+		SourceRoot{Agent: AgentGrok, Directory: grokSessionsRoot(home), List: grokListRefs},
 	)
 	for _, brain := range agyBrainRoots(home) {
 		roots = append(roots, SourceRoot{Agent: AgentAntigravity, Directory: brain, List: agyListRefs})
@@ -100,7 +101,7 @@ func parseByAgent(reference SessionFileRef) (ParsedTranscript, error) {
 		return ParseCodexTranscript(reference)
 	case AgentPi, AgentOMP:
 		return ParsePiTranscript(reference)
-	case AgentCursor:
+	case AgentCursor, AgentGrok:
 		return ParseCursorTranscript(reference)
 	case AgentAntigravity:
 		return parseAgyWithSummary(reference)
@@ -113,7 +114,7 @@ func parseByAgent(reference SessionFileRef) (ParsedTranscript, error) {
 // their light summary form (see summarizeCursorTranscript), every other
 // provider parses whole.
 func scanParseByAgent(reference SessionFileRef) (ParsedTranscript, error) {
-	if reference.Agent == AgentCursor {
+	if usesCursorStore(reference.Agent) {
 		parsed, err := summarizeCursorTranscript(reference)
 		if err != nil {
 			// One damaged or locked store must not fail the whole round

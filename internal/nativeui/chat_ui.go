@@ -140,6 +140,11 @@ func (s *Shell) sendChatText(text string) ChatBridgeState {
 	case conversation.DispositionSentNow:
 		launch := s.launch
 		instance := s.activeInstance
+	if provider, _ := s.chatProvider(); agentcatalog.Blocked(provider, text) != "" {
+		s.chatOutcome = agentcatalog.Blocked(provider, text)
+		s.publishChatBridge()
+		return s.chatBridgeState()
+	}
 		paneID := s.chatPaneID
 		requestID := fmt.Sprintf("chat-%s-%d", paneID, time.Now().UnixNano())
 		s.dispatch(func() {

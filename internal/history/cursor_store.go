@@ -1,6 +1,6 @@
 /**
- * [INPUT]: 依赖系统 `sqlite3` 命令行（只读 URI，零新依赖）、Cursor 自己的 `store.db`（blobs(id,data) + meta(key,value)）
- * [OUTPUT]: 对外提供 CursorStoreSource（实现 LiveSource 与 LiveWatcher 的 Replaced 接缝）、SQLiteRunner、NewCursorStoreSource、NewCursorStoreSourceWith
+ * [INPUT]: 依赖系统 `sqlite3` 命令行（只读 URI，零新依赖）、Cursor 自己的 `store.db`（blobs(id,data) + meta(key,value)）、Grok Build 的 `session.sqlite`（同一消息图的另一种落表，见 storeDialect）
+ * [OUTPUT]: 对外提供 CursorStoreSource（实现 LiveSource 与 LiveWatcher 的 Replaced 接缝）、SQLiteRunner、NewCursorStoreSource、NewCursorStoreSourceWith、storeDialect
  * [POS]: Cursor 没有 JSONL 转录：对话在内容寻址的 SQLite 里（meta['0'] 的 latestRootBlobId → 根 blob 的 protobuf 字段 1 = 按序的消息 blob 哈希 → 每个 blob 一条 OpenAI 风格 JSON 消息）。
  *        本文件把它合成为一条只追加的 JSONL 流，让 LiveWatcher/LiveDecoder 照常增量读；根的哈希前缀不再吻合（压缩/回滚）时重建并报告 Replaced，解码器随之整体重读。
  *        只读：绝不写 store.db；读之前看 stat 签名，库没变就不起进程
@@ -20,6 +20,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -65,9 +66,10 @@ func commandSQLiteRunner(dbURI, script string) ([]byte, error) {
 // CursorStoreSource presents one Cursor chat store as an append-only JSONL
 // byte stream. Safe for concurrent use.
 type CursorStoreSource struct {
-	path string
-	run  SQLiteRunner
-	now  func() time.Time
+	path    string
+	run     SQLiteRunner
+	now     func() time.Time
+	dialect storeDialect
 
 	mu       sync.Mutex
 	sig      string
@@ -88,7 +90,7 @@ func NewCursorStoreSource(path string) *CursorStoreSource {
 // NewCursorStoreSourceWith is NewCursorStoreSource with an explicit runner
 // (tests, or a future embedded driver).
 func NewCursorStoreSourceWith(path string, run SQLiteRunner) *CursorStoreSource {
-	return &CursorStoreSource{path: path, run: run, now: time.Now}
+	return &CursorStoreSource{path: path, run: run, now: time.Now, dialect: dialectForStore(path)}
 }
 
 // Size refreshes from the store and reports the synthesised stream length.
@@ -181,6 +183,112 @@ func querySQLite(run SQLiteRunner, path, script string) ([]byte, error) {
 
 func (s *CursorStoreSource) query(script string) ([]byte, error) {
 	return querySQLite(s.run, s.path, script)
+}
+
+// storeDialect is how one product lays the shared conversation graph out in
+// SQLite. Cursor CLI keeps `meta('0')` + `blobs(id,data)`; Grok Build's host
+// keeps the same content-addressed messages as `cursorDiskKV` rows
+// `agentKv:blob:<hex>` with the root named by `ItemTable` — the message JSON
+// and the root's protobuf are identical, only the SQL differs.
+type storeDialect struct {
+	metaScript  string
+	parseMeta   func(out []byte) (cursorStoreMeta, error)
+	rootScript  func(rootID string) string
+	blobsScript func(quotedIDs string) string
+	headScript  func(quotedIDs string) string // id|hex(first 24 bytes)
+}
+
+const grokStoreName = "session.sqlite"
+
+// dialectForStore picks the dialect from the database file name.
+func dialectForStore(path string) storeDialect {
+	if filepath.Base(path) == grokStoreName {
+		return grokDialect
+	}
+	return cursorDialect
+}
+
+var cursorDialect = storeDialect{
+	metaScript: "select value from meta where key='0';",
+	parseMeta: func(out []byte) (cursorStoreMeta, error) {
+		raw, err := hex.DecodeString(strings.TrimSpace(string(out)))
+		if err != nil {
+			return cursorStoreMeta{}, fmt.Errorf("cursor store meta: %w", err)
+		}
+		var meta cursorStoreMeta
+		if err := json.Unmarshal(raw, &meta); err != nil || !isHexID(meta.RootID) {
+			return cursorStoreMeta{}, errors.New("cursor store meta: no root")
+		}
+		return meta, nil
+	},
+	rootScript: func(id string) string { return "select 'r'||hex(data) from blobs where id='" + id + "';" },
+	blobsScript: func(quoted string) string {
+		return "select id||'|'||hex(data) from blobs where id in (" + quoted + ");"
+	},
+	headScript: func(quoted string) string {
+		return "select id||'|'||hex(substr(data,1,24)) from blobs where id in (" + quoted + ");"
+	},
+}
+
+const grokBlobKeyPrefix = "agentKv:blob:"
+
+var grokDialect = storeDialect{
+	// M = the manifest naming the current root, T = the model of the next turn.
+	metaScript: "select 'M'||hex(value) from ItemTable where key='agentHost:sessionManifest' " +
+		"union all select 'T'||hex(value) from ItemTable where key='agentHost:turnModel';",
+	parseMeta: func(out []byte) (cursorStoreMeta, error) {
+		var meta cursorStoreMeta
+		for _, line := range strings.Split(string(out), "\n") {
+			line = strings.TrimSpace(line)
+			if len(line) < 2 {
+				continue
+			}
+			raw, err := hex.DecodeString(line[1:])
+			if err != nil {
+				continue
+			}
+			switch line[0] {
+			case 'M':
+				var manifest struct {
+					Root string `json:"latestRootBlobIdHex"`
+				}
+				if json.Unmarshal(raw, &manifest) == nil {
+					meta.RootID = manifest.Root
+				}
+			case 'T':
+				var turn struct {
+					ModelID string `json:"modelId"`
+				}
+				if json.Unmarshal(raw, &turn) == nil {
+					meta.Model = turn.ModelID
+				}
+			}
+		}
+		if !isHexID(meta.RootID) {
+			return cursorStoreMeta{}, errors.New("grok store: no root in session manifest")
+		}
+		return meta, nil
+	},
+	rootScript: func(id string) string {
+		return "select 'r'||hex(value) from cursorDiskKV where key='" + grokBlobKeyPrefix + id + "';"
+	},
+	blobsScript: func(quoted string) string {
+		return "select substr(key," + strconv.Itoa(len(grokBlobKeyPrefix)+1) + ")||'|'||hex(value) from cursorDiskKV where key in (" + grokKeys(quoted) + ");"
+	},
+	headScript: func(quoted string) string {
+		return "select substr(key," + strconv.Itoa(len(grokBlobKeyPrefix)+1) + ")||'|'||hex(substr(value,1,24)) from cursorDiskKV where key in (" + grokKeys(quoted) + ");"
+	},
+}
+
+// grokKeys turns a quoted id list ('a','b') into the stored keys
+// ('agentKv:blob:a','agentKv:blob:b'). Ids are validated hex before they get
+// here, so the quoting is always well formed.
+func grokKeys(quotedIDs string) string {
+	parts := strings.Split(quotedIDs, ",")
+	for i, part := range parts {
+		parts[i] = "'" + grokBlobKeyPrefix + strings.Trim(part, "'") + "'"
+	}
+	return strings.Join(parts, ",")
 }
 
 func isHexID(id string) bool {
@@ -285,22 +393,18 @@ func (s *CursorStoreSource) refresh() error {
 // loadRoot reads the chat's current root: meta's latestRootBlobId, the
 // ordered message hashes in field 1, and any in-flight JSON message in field 4.
 func (s *CursorStoreSource) loadRoot() (cursorStoreMeta, []string, []byte, error) {
-	out, err := s.query("select value from meta where key='0';")
+	out, err := s.query(s.dialect.metaScript)
 	if err != nil {
 		return cursorStoreMeta{}, nil, nil, err
 	}
-	raw, err := hex.DecodeString(strings.TrimSpace(string(out)))
+	meta, err := s.dialect.parseMeta(out)
 	if err != nil {
-		return cursorStoreMeta{}, nil, nil, fmt.Errorf("cursor store meta: %w", err)
-	}
-	var meta cursorStoreMeta
-	if err := json.Unmarshal(raw, &meta); err != nil || !isHexID(meta.RootID) {
-		return cursorStoreMeta{}, nil, nil, errors.New("cursor store meta: no root")
+		return cursorStoreMeta{}, nil, nil, err
 	}
 	// 'r' marks that the row exists: a chat that never got a message points
 	// at the empty blob (zero bytes), which is an empty conversation, not a
 	// damaged one.
-	rootHex, err := s.query("select 'r'||hex(data) from blobs where id='" + meta.RootID + "';")
+	rootHex, err := s.query(s.dialect.rootScript(meta.RootID))
 	if err != nil {
 		return cursorStoreMeta{}, nil, nil, err
 	}
@@ -368,7 +472,7 @@ func (s *CursorStoreSource) fetchMessages(ids []string) ([][]byte, error) {
 			}
 			quoted[i] = "'" + id + "'"
 		}
-		raw, err := s.query("select id||'|'||hex(data) from blobs where id in (" + strings.Join(quoted, ",") + ");")
+		raw, err := s.query(s.dialect.blobsScript(strings.Join(quoted, ",")))
 		if err != nil {
 			return nil, err
 		}

@@ -14,6 +14,7 @@ terminal.go: 终端画布与 Gorex 窗格卡片渲染器（顶行卡片贴齐侧
 
 tui_composer.go: Agent TUI 窗格卡片上的富输入框叠加层与右侧可纵向拖拽圆矩形开关按钮：默认隐藏，仅在活 Agent 窗格上显示右侧按钮（拖动 > 4px 沿右侧边纵向移动并持久化 `Terminal.TUIComposerButtonY`，点击切换显隐）；展开时挂载窗口共享的单个透明 WebView（`/tui-composer` 路由，与 `/chat` 共用 `App` 富输入框与 `ChatBridge`），通过 `surface.term.Text()` 扫描 TUI 输入框上边界（回落 Provider 基线行数）+ 前端 `ResizeObserver` 上报高度动态撑开/收缩，展开聚焦时让位 `terminal.View` 的 `AutoFocus`，不改写 `paneSurfaceMemo` 也不建第二套运行时
 attach_conn.go: herdr terminal attach 的 pty 连接（F144 真终端改造）：Read 原样透传 daemon 渲染（tracking 下发不再剥离），Write 转发键入字节并把 SGR 鼠标事件交给 onMouse 路由；conn 的 Read/Close 事件接入 attachFrameTiming（attach_timing.go）产出首帧/settle 分段计时
+tui_grok.go: Grok Build TUI 富输入框的屏幕解析（2.0.13 真机）：输入框底边框 `╰── <Model> (<effort>) · <mode> ─╯` 里的模式标签（无标签=Agent；plan / ask / auto-review / always-approve，Shift+Tab 循环），只看屏幕末 4 个非空行以免把转录里的边框当成输入框；`grokTUIComposerRows`=6（框 3 行+空行+页脚+垫行）作无边框时的回退；胶囊文案 Agent / Ask / Auto review / Always approve。`tui_grok_test.go` 用真机截屏底部几行（idle/working/多行/plan/斜杠弹窗）锁行数与模式
 attach_mouse.go: nativeui 的 attach 鼠标语义收口（F144 真终端改造）：客户端像真终端一样把指针事件交给程序/herdr——普通 pane 滚轮走 pane.scroll 权重视口，仅交互式鼠标 Agent TUI（pi/omp）的活跃事件经白名单转发；高频无按键悬停位移（Button 35）全局物理绝缘阻断，彻底杜绝 cooked tty 回显乱码（herdr-core 实例不接这套路由：`hc attach` 是普通终端流，程序自己的鼠标模式与指针上报直接往返，terminal.go 对 core 不设 onMouse）
 terminal_mouse_test.go: 终端 attach 鼠标路由与 LocalDragSelect 回归——悬停位移绝缘（Button 35 永不转发）、CLI 窗格（agy/claude/codex 空白历史不冒领 TUI）零注入、退出态即时关闸与真终端视口/选择语义
 pane_card_face_test.go: Terminal 卡片纸色与选中边界回归——选中态使用中性细边，卡片维持同级轻阴影；Increase contrast 和透明终端保留强调边

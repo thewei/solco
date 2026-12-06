@@ -45,7 +45,7 @@ var providerRegistry = map[history.AgentID]providerRegistryEntry{
 	history.AgentGemini:      {liveNone, exposureHidden},
 	history.AgentPi:          {liveAppendLog, exposureStable},
 	history.AgentOMP:         {liveAppendLog, exposureStable},
-	history.AgentGrok:        {liveNone, exposureHidden},
+	history.AgentGrok:        {liveAppendLog, exposurePreview},
 	history.AgentKimi:        {liveAppendLog, exposureHidden},
 	history.AgentAntigravity: {liveAppendLog, exposurePreview},
 	history.AgentDSH:         {liveNone, exposureHidden},
@@ -148,7 +148,7 @@ func ProjectAllCapabilities(environment func(history.AgentID) Environment) []Cap
 
 func planModeSupport(agent history.AgentID) planSupport {
 	switch agent {
-	case history.AgentClaudeCode, history.AgentGemini, history.AgentAntigravity:
+	case history.AgentClaudeCode, history.AgentGemini, history.AgentAntigravity, history.AgentGrok:
 		return planNativeCLI
 	case history.AgentCodex:
 		return planPostLaunchKeys
@@ -159,7 +159,7 @@ func planModeSupport(agent history.AgentID) planSupport {
 
 func permissionModes(agent history.AgentID) bool {
 	switch agent {
-	case history.AgentClaudeCode, history.AgentCodex, history.AgentGemini, history.AgentAntigravity:
+	case history.AgentClaudeCode, history.AgentCodex, history.AgentGemini, history.AgentAntigravity, history.AgentGrok:
 		return true
 	default:
 		return false
@@ -169,7 +169,7 @@ func permissionModes(agent history.AgentID) bool {
 func bridgeFor(agent history.AgentID) bridgeKind {
 	switch agent {
 	case history.AgentClaudeCode, history.AgentCodex, history.AgentCursor,
-		history.AgentCopilot, history.AgentGemini, history.AgentAntigravity:
+		history.AgentCopilot, history.AgentGemini, history.AgentAntigravity, history.AgentGrok:
 		return bridgeCommandHook
 	case history.AgentPi, history.AgentOMP:
 		return bridgeExtension

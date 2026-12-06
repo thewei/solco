@@ -42,6 +42,8 @@ func statusHookFor(id agenthooks.ProviderID) (history.AgentID, bool) {
 		return history.AgentCursor, true
 	case agenthooks.ProviderCodex:
 		return history.AgentCodex, true
+	case agenthooks.ProviderGrok:
+		return history.AgentGrok, true
 	default:
 		return "", false
 	}
@@ -61,6 +63,8 @@ func hookProviderOf(id history.AgentID) (agenthooks.ProviderID, bool) {
 		return agenthooks.ProviderCursor, true
 	case history.AgentCodex:
 		return agenthooks.ProviderCodex, true
+	case history.AgentGrok:
+		return agenthooks.ProviderGrok, true
 	default:
 		return "", false
 	}

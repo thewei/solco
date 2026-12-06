@@ -196,6 +196,8 @@ func defaultTUIComposerRows(provider history.AgentID) int {
 	switch provider {
 	case history.AgentClaudeCode:
 		return 5
+	case history.AgentGrok:
+		return grokTUIComposerRows
 	case history.AgentCodex, history.AgentPi, history.AgentOMP, history.AgentAntigravity, history.AgentGemini:
 		return 4
 	default:
@@ -449,7 +451,7 @@ func (s *Shell) renderTUIComposerHeaderButton(c *ui.Context, k *gorexColors, sur
 // permission modes via Shift+Tab.
 func tuiModeSupportsShiftTab(provider history.AgentID) bool {
 	switch provider {
-	case history.AgentClaudeCode, history.AgentAntigravity, history.AgentGemini:
+	case history.AgentClaudeCode, history.AgentAntigravity, history.AgentGemini, history.AgentGrok:
 		return true
 	default:
 		return false
@@ -469,6 +471,9 @@ func detectTUIMode(screen string, provider history.AgentID) (mode string, sandbo
 		if line != "" {
 			tail = append(tail, strings.ToLower(line))
 		}
+	}
+	if provider == history.AgentGrok {
+		return grokTUIMode(screen), false
 	}
 	joined := strings.Join(tail, " ")
 	sandbox = strings.Contains(joined, "sandbox")

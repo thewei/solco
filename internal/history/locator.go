@@ -31,7 +31,7 @@ func ResolveSessionSourceLocator(agent AgentID, kind, source, value string) Sess
 
 func liveSemanticCapable(agent AgentID) bool {
 	switch agent {
-	case AgentClaudeCode, AgentCodex, AgentCursor, AgentCommandCode, AgentPi, AgentOMP, AgentKimi, AgentAntigravity:
+	case AgentClaudeCode, AgentCodex, AgentCursor, AgentGrok, AgentCommandCode, AgentPi, AgentOMP, AgentKimi, AgentAntigravity:
 		return true
 	default:
 		return false

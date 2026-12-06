@@ -53,7 +53,7 @@ var liveRegistry = map[AgentID]LiveCapability{
 	AgentGemini:      {Mode: LiveModeNone},
 	AgentPi:          {Mode: LiveModeAppendLog, DecoderReady: true},
 	AgentOMP:         {Mode: LiveModeAppendLog, DecoderReady: true},
-	AgentGrok:        {Mode: LiveModeNone},
+	AgentGrok:        {Mode: LiveModeAppendLog, DecoderReady: true},
 	AgentKimi:        {Mode: LiveModeAppendLog},
 	AgentAntigravity: {Mode: LiveModeAppendLog, DecoderReady: true},
 	AgentDSH:         {Mode: LiveModeNone},
@@ -99,6 +99,11 @@ func ResolveLiveSource(home string, agent AgentID, kind, source, value string) (
 			// Not written yet is a state, not a failure: a fresh chat has no
 			// store until its first prompt (the pending-source case).
 			return "", fmt.Errorf("%w: %s chat %q not found: %w", ErrLiveSourceUnresolved, agent, locator.Identity, fs.ErrNotExist)
+		case AgentGrok:
+			if path, ok := grokStoreFile(grokSessionsRoot(home), locator.Identity); ok {
+				return path, nil
+			}
+			return "", fmt.Errorf("%w: %s session %q not found: %w", ErrLiveSourceUnresolved, agent, locator.Identity, fs.ErrNotExist)
 		}
 		for _, root := range DefaultRoots(home) {
 			if root.Agent != agent {
@@ -164,6 +169,16 @@ func normalizeLivePath(home string, agent AgentID, path string) string {
 		}
 		id := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 		if store, ok := cursorStoreFile(cursorChatsRoot(home), id); ok {
+			return store
+		}
+	case AgentGrok:
+		// Grok hands out its transcript export (`agent-transcripts/<id>/<id>.jsonl`)
+		// as the session's path; the conversation itself is the store by id.
+		if filepath.Base(path) == grokStoreName {
+			return path
+		}
+		id := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+		if store, ok := grokStoreFile(grokSessionsRoot(home), id); ok {
 			return store
 		}
 	}
@@ -238,7 +253,7 @@ func NewLiveDecoder(agent AgentID) (*LiveDecoder, error) {
 		decoder.pi = newPiParseState()
 	case AgentAntigravity:
 		decoder.agy = newAgyParseState()
-	case AgentCursor:
+	case AgentCursor, AgentGrok:
 		decoder.cursorChat = newCursorParseState()
 	default:
 		return nil, fmt.Errorf("%w: %s", ErrLiveDecoderUnavailable, agent)
@@ -319,7 +334,7 @@ func (d *LiveDecoder) Reset() {
 		d.pi = newPiParseState()
 	case AgentAntigravity:
 		d.agy = newAgyParseState()
-	case AgentCursor:
+	case AgentCursor, AgentGrok:
 		d.cursorChat = newCursorParseState()
 	}
 	d.cursor = 0
@@ -584,10 +599,10 @@ func (s *FileLiveSource) ReadAt(p []byte, off int64) (int, error) {
 }
 
 // NewLiveSource is the source a provider's live tail reads: the transcript
-// file itself, except for Cursor, whose conversation lives in a SQLite store
+// file itself, except for Cursor and Grok Build, whose conversation lives in a SQLite store
 // that CursorStoreSource turns into the same append-only stream.
 func NewLiveSource(agent AgentID, path string) LiveSource {
-	if agent == AgentCursor {
+	if usesCursorStore(agent) {
 		return NewCursorStoreSource(path)
 	}
 	return NewFileLiveSource(path)

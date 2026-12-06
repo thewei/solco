@@ -1,5 +1,5 @@
 /**
- * [INPUT]: 依赖 history.AgentID, 用户目录配置 (~/.omp, ~/.claude, ~/.gemini, ~/.codex, ~/.cursor) 与命令行 (agy, omp, pi)
+ * [INPUT]: 依赖 history.AgentID, 用户目录配置 (~/.omp, ~/.claude, ~/.gemini, ~/.codex, ~/.cursor, ~/.grok) 与命令行 (agy, omp, pi, grok)
  * [OUTPUT]: 对外提供 Catalog, Entry, Skill, ListSkills, Model, Effort, Load, ModelVerb, EffortVerb, ModelWindow, Classify, IsCompact
  * [POS]: Composer 只读目录与命令能力中心，扫描 agent 自有命令、技能与模型列表
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
@@ -301,6 +301,8 @@ func builtins(provider history.AgentID) []Entry {
 			terminal("/usage", "View model quota usage"),
 			terminal("/voice", "Talk with the agent or dictate a prompt"),
 		}
+	case history.AgentGrok:
+		return grokBuiltins()
 	case history.AgentOMP:
 		return []Entry{
 			compact,
@@ -387,6 +389,10 @@ func ModelVerb(provider history.AgentID) string {
 		return "/model "
 	case history.AgentOMP:
 		return "/switch "
+	case history.AgentGrok:
+		// Typed, `/model <id>` is verified on a real device; Grok saves it as
+		// the default model (ModelNote says so).
+		return "/model "
 	case history.AgentAntigravity:
 		// Typed, `/model <display name>` is verified on a real device but
 		// Antigravity saves it as the default model (ModelNote says so).
@@ -430,6 +436,13 @@ func Load(ctx context.Context, provider history.AgentID, root string) Catalog {
 			filepath.Join(root, ".cursor", "skills"), filepath.Join(root, ".claude", "skills"), filepath.Join(root, ".agents", "skills"),
 			filepath.Join(home, ".cursor", "skills"), filepath.Join(home, ".cursor", "skills-cursor"),
 			filepath.Join(home, ".claude", "skills"), filepath.Join(home, ".agents", "skills"))
+	case history.AgentGrok:
+		cat.Skills = grokSkills(ctx, home, root)
+		cat.ModelVerb = ModelVerb(provider)
+		cat.Models = grokModels(ctx)
+		cat.Efforts = efforts(EffortVerb(provider), grokEfforts...)
+		cat.EffortNote = "Grok saves this as the default reasoning effort."
+		cat.ModelNote = "Grok saves this as the default model for every new session."
 	case history.AgentAntigravity:
 		cat.Skills = skills("/", agySkillDirs(home, root)...)
 		cat.ModelVerb = ModelVerb(provider)
@@ -444,6 +457,14 @@ func Load(ctx context.Context, provider history.AgentID, root string) Catalog {
 		cat.ModelNote = "Antigravity saves this as the default model for every new session."
 	}
 	return cat
+}
+
+// grokHome is Grok Build's own folder (GROK_HOME overrides ~/.grok).
+func grokHome(home string) string {
+	if dir := os.Getenv("GROK_HOME"); dir != "" {
+		return dir
+	}
+	return filepath.Join(home, ".grok")
 }
 
 func codexHome(home string) string {
@@ -533,7 +554,7 @@ func ListSkills(root string) []Skill {
 	home, _ := os.UserHomeDir()
 	var dirs []string
 	if root != "" {
-		for _, d := range []string{".agents", ".agent", ".claude", ".cursor", ".omp", ".pi"} {
+		for _, d := range []string{".agents", ".agent", ".claude", ".cursor", ".grok", ".omp", ".pi"} {
 			dirs = append(dirs, filepath.Join(root, d, "skills"))
 		}
 	}
@@ -541,7 +562,7 @@ func ListSkills(root string) []Skill {
 		filepath.Join(home, ".agents", "skills"), filepath.Join(home, ".claude", "skills"),
 		filepath.Join(home, ".cursor", "skills"), filepath.Join(home, ".cursor", "skills-cursor"),
 		filepath.Join(codexHome(home), "skills"), filepath.Join(home, ".omp", "agent", "skills"),
-		filepath.Join(home, ".pi", "agent", "skills"), filepath.Join(home, ".gemini", "config", "skills"))
+		filepath.Join(home, ".pi", "agent", "skills"), filepath.Join(home, ".grok", "skills"), filepath.Join(home, ".gemini", "config", "skills"))
 	if plugins, err := filepath.Glob(filepath.Join(home, ".gemini", "config", "plugins", "*", "skills")); err == nil {
 		sort.Strings(plugins)
 		dirs = append(dirs, plugins...)
@@ -902,6 +923,8 @@ func defaultModel(provider history.AgentID, home string) string {
 		return claudeDefaultModel(read(filepath.Join(home, ".gemini", "settings.json")))
 	case history.AgentCursor:
 		return cursorDefaultModel(read(filepath.Join(home, ".cursor", "cli-config.json")))
+	case history.AgentGrok:
+		return grokDefaultModel(read(filepath.Join(grokHome(home), "config.toml")))
 	}
 	return ""
 }
@@ -984,7 +1007,7 @@ func EffortVerb(provider history.AgentID) string {
 	switch provider {
 	case history.AgentPi:
 		return "/thinking "
-	case history.AgentOMP, history.AgentClaudeCode, history.AgentAntigravity:
+	case history.AgentOMP, history.AgentClaudeCode, history.AgentAntigravity, history.AgentGrok:
 		return "/effort "
 	}
 	return ""

@@ -50,7 +50,9 @@ type LaunchIntent struct {
 // pair — a port of the audited Rust agent_startup_args.
 func AgentStartupArgs(agent history.AgentID, mode LaunchMode, permission Permission) []string {
 	switch agent {
-	case history.AgentClaudeCode:
+	case history.AgentClaudeCode, history.AgentGrok:
+		// Grok Build 2.0.13 spells the same --permission-mode vocabulary as
+		// Claude Code (default|acceptEdits|auto|dontAsk|bypassPermissions|plan).
 		baseMode := "default"
 		switch {
 		case mode == LaunchModePlan:

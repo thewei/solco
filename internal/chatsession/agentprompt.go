@@ -30,11 +30,14 @@ const (
 	maxOptionLabel   = 120
 )
 
-// DetectAgentPrompt reads the approval sheet of Cursor Agent or Antigravity
-// CLI. The returned interaction carries the exact keys of each offered option.
+// DetectAgentPrompt reads the approval sheet of Cursor Agent, Antigravity CLI
+// or Grok Build. The returned interaction carries the exact keys of each offered option.
 func DetectAgentPrompt(screen string) (conversation.PendingInteraction, bool) {
 	lines := screenLines(screen)
 	if interaction, ok := detectCursorApproval(lines); ok {
+		return interaction, true
+	}
+	if interaction, ok := detectGrokApproval(lines); ok {
 		return interaction, true
 	}
 	return detectAgyApproval(lines)

@@ -37,6 +37,15 @@ func TestCapabilityRowsMatchRustAuthorities(t *testing.T) {
 		t.Fatalf("gemini reason = %q", gemini.UnavailableReason)
 	}
 
+	// Grok Build 2.0.13 (real machine 2026-12-06): its host store is a live
+	// Cursor-format message graph, --permission-mode carries plan/modes and
+	// its Claude-shaped hooks are a command-hook bridge.
+	grok := ProjectCapabilities(history.AgentGrok, ready(history.AgentGrok))
+	if !grok.Startable || !grok.SemanticLive || !grok.NativeResume || grok.Exposure != "preview" ||
+		grok.PlanMode != "native-cli" || !grok.PermissionModes || grok.BridgeKind != "command-hook" || grok.UnavailableReason != "" {
+		t.Fatalf("grok row = %+v", grok)
+	}
+
 	qoder := ProjectCapabilities(history.AgentQoder, ready(history.AgentQoder))
 	// Rust parity: Qoder is Preview-exposed with a Deferred integration, so
 	// the deferred reason gates it.

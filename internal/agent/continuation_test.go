@@ -19,6 +19,7 @@ func TestResumeArgsMatchRustAuthority(t *testing.T) {
 		{history.AgentPi, []string{"--session", "s1"}},
 		{history.AgentOMP, []string{"--resume", "s1"}},
 		{history.AgentAntigravity, []string{"--conversation", "s1"}},
+		{history.AgentGrok, []string{"--resume", "s1"}},
 	}
 	for _, tc := range cases {
 		got, err := ResumeArgs(ResumeIntent{Provider: tc.provider, NativeSessionID: "s1"})

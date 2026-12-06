@@ -54,6 +54,10 @@ func (s *Server) handleChatSend(w http.ResponseWriter, r *http.Request, dev Devi
 	if !ok {
 		return
 	}
+	if reason := agentcatalog.Blocked(target.Provider, text); reason != "" {
+		writeError(w, http.StatusForbidden, "blocked", reason)
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), chatSendTimeout)
 	defer cancel()
 	backend := s.opts.Backend

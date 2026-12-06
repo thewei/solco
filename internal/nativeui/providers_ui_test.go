@@ -88,18 +88,18 @@ func TestProvidersPageTogglesLead(t *testing.T) {
 	}
 
 	// Hook repairs: Claude Code and Antigravity CLI on their toggle rows,
-	// Codex and Cursor on their diagnosis cards (kinds absent from the
-	// launch list).
-	if got := countTextExact(tester.Texts(), "Install status hook"); got != 4 {
-		t.Fatalf("hook actions = %d, want 4; texts=%q", got, tester.Texts())
+	// Codex, Cursor and Grok Build on their diagnosis cards (kinds absent
+	// from the launch list).
+	if got := countTextExact(tester.Texts(), "Install status hook"); got != 5 {
+		t.Fatalf("hook actions = %d, want 5; texts=%q", got, tester.Texts())
 	}
 	// The Herdr integration fallback lane survives only on diagnosis cards
-	// of agents that are not launchable here: Codex and Cursor (the audit
+	// of agents that are not launchable here: Codex, Cursor and Grok Build (the audit
 	// reports an unsupported integration for every provider missing from
 	// its output). The toggle rows carry the hook as their single leading
 	// mechanism.
-	if got := countTextExact(tester.Texts(), "Herdr integration"); got != 2 {
-		t.Fatalf("integration fallback rows = %d, want 2 (Codex, Cursor); texts=%q", got, tester.Texts())
+	if got := countTextExact(tester.Texts(), "Herdr integration"); got != 3 {
+		t.Fatalf("integration fallback rows = %d, want 3 (Codex, Cursor, Grok Build); texts=%q", got, tester.Texts())
 	}
 	if got := countTextExact(tester.Texts(), "Install integration"); got != 1 {
 		t.Fatalf("integration repair actions = %d, want 1 (Codex); texts=%q", got, tester.Texts())
@@ -141,8 +141,8 @@ func TestProvidersPageTogglesLead(t *testing.T) {
 	if !tester.HasText("Live status is on") {
 		t.Fatalf("reconciled hook detail missing; texts=%q", tester.Texts())
 	}
-	if got := countTextExact(tester.Texts(), "Install status hook"); got != 3 {
-		t.Fatalf("hook actions after install = %d, want 3; texts=%q", got, tester.Texts())
+	if got := countTextExact(tester.Texts(), "Install status hook"); got != 4 {
+		t.Fatalf("hook actions after install = %d, want 4; texts=%q", got, tester.Texts())
 	}
 }
 

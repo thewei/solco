@@ -140,7 +140,7 @@ func TestClassifyHandsTerminalCommandsOver(t *testing.T) {
 }
 
 func TestBuiltinsNeverEndTheAgent(t *testing.T) {
-	for _, provider := range []history.AgentID{history.AgentClaudeCode, history.AgentCodex, history.AgentPi, history.AgentOMP, history.AgentCursor, history.AgentAntigravity} {
+	for _, provider := range []history.AgentID{history.AgentClaudeCode, history.AgentCodex, history.AgentPi, history.AgentOMP, history.AgentCursor, history.AgentAntigravity, history.AgentGrok} {
 		seen := map[string]bool{}
 		for _, entry := range builtins(provider) {
 			switch entry.Name {

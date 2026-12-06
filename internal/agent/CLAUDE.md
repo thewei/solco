@@ -2,7 +2,7 @@
 > L2 | 父级: /CLAUDE.md
 
 成员清单
-capabilities.go: Provider 能力投影，定义各 Agent 的暴露级别、启动能力、实时能力与权限/计划模式支持
+capabilities.go: Provider 能力投影，定义各 Agent 的暴露级别、启动能力、实时能力与权限/计划模式支持（Grok Build：liveAppendLog、native-cli 续接，权限模式与 Claude Code 共用 --permission-mode 映射）
 card.go: Agent 状态与卡片投影模型，派生工作台呈现与状态标签
 commit_message.go: 基于 Agent 提交意图推导 commit 信息与格式化
 continuation.go: 会话历史继续策略与执行（原生恢复与上下文迁移）

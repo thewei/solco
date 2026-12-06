@@ -28,6 +28,7 @@ const (
 	ProviderAntigravity ProviderID = "antigravity"
 	ProviderCursor      ProviderID = "cursor"
 	ProviderCodex       ProviderID = "codex"
+	ProviderGrok        ProviderID = "grok"
 	ProviderAider       ProviderID = "aider"
 )
 
@@ -42,6 +43,8 @@ func (p ProviderID) DisplayName() string {
 		return "Cursor"
 	case ProviderCodex:
 		return "Codex"
+	case ProviderGrok:
+		return "Grok Build"
 	case ProviderAider:
 		return "Aider"
 	default:
@@ -135,6 +138,12 @@ var cursorHookEvents = []string{"sessionStart", "beforeSubmitPrompt", "preToolUs
 // it, so wiring alone is not "ok" (see codexUntrusted).
 var codexHookEvents = []string{"SessionStart", "PreToolUse", "PostToolUse", "PermissionRequest", "Stop"}
 
+// grokHookEvents is the wiring set for Grok Build (a file of our own,
+// ~/.grok/hooks/solco.json, in the same nested shape as Claude Code). Grok has
+// no hook trust gate beyond folder trust. Notification carries permission_prompt
+// (blocked); StopCancelled is the user interrupt; the script drops the rest.
+var grokHookEvents = []string{"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Notification", "Stop", "StopCancelled", "StopFailure", "SessionEnd"}
+
 // antigravityOwnerKey is the hooks.json group this package owns. Foreign
 // groups (herdr, orca-status, …) are never touched.
 const antigravityOwnerKey = "solco-hook"
@@ -155,6 +164,8 @@ func (m *Manager) spec(id ProviderID) (providerSpec, bool) {
 		return providerSpec{id: id, scriptName: "solco-cursor-hook.sh", events: cursorHookEvents}, true
 	case ProviderCodex:
 		return providerSpec{id: id, scriptName: "solco-codex-hook.sh", events: codexHookEvents}, true
+	case ProviderGrok:
+		return providerSpec{id: id, scriptName: "solco-grok-hook.sh", events: grokHookEvents}, true
 	default:
 		return providerSpec{}, false
 	}
@@ -182,6 +193,12 @@ func (m *Manager) codexConfigPath() string {
 	return filepath.Join(m.home, ".codex", "config.toml")
 }
 
+// grokHooksPath is the file Solco owns inside Grok's hooks folder; Grok merges
+// every ~/.grok/hooks/*.json, so no foreign file is ever edited.
+func (m *Manager) grokHooksPath() string {
+	return filepath.Join(m.home, ".grok", "hooks", "solco.json")
+}
+
 func (m *Manager) cursorHooksPath() string {
 	return filepath.Join(m.home, ".cursor", "hooks.json")
 }
@@ -199,7 +216,7 @@ func (m *Manager) socketPath() string {
 // Aider row that explains why it is not provisionable. Pure reads; safe
 // on route entry and manual refresh.
 func (m *Manager) Diagnose() []Diagnosis {
-	rows := []Diagnosis{m.diagnoseProvider(ProviderClaude), m.diagnoseProvider(ProviderAntigravity), m.diagnoseProvider(ProviderCursor), m.diagnoseProvider(ProviderCodex)}
+	rows := []Diagnosis{m.diagnoseProvider(ProviderClaude), m.diagnoseProvider(ProviderAntigravity), m.diagnoseProvider(ProviderCursor), m.diagnoseProvider(ProviderCodex), m.diagnoseProvider(ProviderGrok)}
 	rows = append(rows, m.diagnoseAider())
 	return rows
 }
@@ -323,6 +340,10 @@ func (m *Manager) Install(id ProviderID) (Diagnosis, error) {
 		if err := m.wireCodex(); err != nil {
 			return Diagnosis{}, err
 		}
+	case ProviderGrok:
+		if err := m.wireGrok(); err != nil {
+			return Diagnosis{}, err
+		}
 	}
 	slog.Info("agent hooks provisioned", "provider", string(id), "script", m.scriptPath(id))
 	return m.diagnoseProvider(id), nil
@@ -335,7 +356,7 @@ func (m *Manager) Install(id ProviderID) (Diagnosis, error) {
 // returns the providers whose script it replaced.
 func (m *Manager) UpgradeScripts() []ProviderID {
 	var upgraded []ProviderID
-	for _, id := range []ProviderID{ProviderClaude, ProviderAntigravity, ProviderCursor, ProviderCodex} {
+	for _, id := range []ProviderID{ProviderClaude, ProviderAntigravity, ProviderCursor, ProviderCodex, ProviderGrok} {
 		if _, ok := m.spec(id); !ok {
 			continue
 		}
@@ -521,6 +542,40 @@ func (m *Manager) wireCodex() error {
 	return backupAndWriteJSON(path, root)
 }
 
+// wireGrok idempotently adds our command under each wanted event of
+// ~/.grok/hooks/solco.json (nested {hooks:[{type,command,timeout}]} groups).
+// The file is Solco's own; anything else already in it is preserved.
+func (m *Manager) wireGrok() error {
+	path := m.grokHooksPath()
+	root, err := readJSONObject(path)
+	if err != nil {
+		return err
+	}
+	hooks := objectOf(root["hooks"])
+	changed := false
+	script := m.scriptPath(ProviderGrok)
+	command := fmt.Sprintf("bash %s grok", shellQuote(script))
+	for _, event := range grokHookEvents {
+		entries := arrayOf(hooks[event])
+		if wiringContains(entries, filepath.Base(script)) {
+			continue
+		}
+		hooks[event] = append(entries, map[string]any{
+			"hooks": []any{map[string]any{
+				"type":    "command",
+				"command": command,
+				"timeout": json.Number("5"),
+			}},
+		})
+		changed = true
+	}
+	root["hooks"] = hooks
+	if !changed {
+		return nil
+	}
+	return backupAndWriteJSON(path, root)
+}
+
 // codexUntrusted lists the wired events Codex has no trust record for. Codex
 // keeps one `[hooks.state."<hooks.json>:<snake_event>:<group>:<hook>"]` table
 // with a trusted_hash per approved hook in config.toml; only its presence is
@@ -651,6 +706,8 @@ func (m *Manager) eventWired(id ProviderID, event string) bool {
 		data, err = os.ReadFile(m.cursorHooksPath())
 	case ProviderCodex:
 		data, err = os.ReadFile(m.codexHooksPath())
+	case ProviderGrok:
+		data, err = os.ReadFile(m.grokHooksPath())
 	default:
 		return false
 	}
@@ -662,7 +719,7 @@ func (m *Manager) eventWired(id ProviderID, event string) bool {
 		return false
 	}
 	var entries []any
-	if id == ProviderClaude || id == ProviderCursor || id == ProviderCodex {
+	if id == ProviderClaude || id == ProviderCursor || id == ProviderCodex || id == ProviderGrok {
 		entries = arrayOf(objectOf(root["hooks"])[event])
 	} else {
 		entries = arrayOf(objectOf(root[antigravityOwnerKey])[event])

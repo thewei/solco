@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/thewei/solco-gitkit/gitworkbench"
 	"github.com/thewei/solco/internal/agent"
+	"github.com/thewei/solco/internal/agentcatalog"
 	"github.com/thewei/solco/internal/app"
 	"github.com/thewei/solco/internal/chatsession"
 	"github.com/thewei/solco/internal/conversation"
@@ -253,6 +254,11 @@ func (b *ChatBridge) Send(ctx context.Context, text string) (ChatBridgeState, er
 	b.shell.callOnWindow(func() {
 		if text == "" || b.shell.launch == nil || b.shell.activeInstance == "" || b.shell.chatPaneID == "" {
 			state = b.shell.deliverChatBridgeState()
+			return
+		}
+		if provider, _ := b.shell.chatProvider(); agentcatalog.Blocked(provider, text) != "" {
+			b.shell.chatOutcome = agentcatalog.Blocked(provider, text)
+			state = b.shell.publishAndDeliverChatBridgeState()
 			return
 		}
 		switch b.shell.chatDispositionNow() {
