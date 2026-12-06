@@ -116,9 +116,9 @@ func TestSessionsNeverNullAndAdvertised(t *testing.T) {
 // (waiting on the user), one finished one, and a search that narrows the list.
 func sampleSessions(q SessionsQuery) Sessions {
 	all := []SessionRow{
-		{ID: "claude-code:7f3a", Agent: "claude-code", Title: "Fix the failing tests", Project: "solco", UpdatedMs: 1785549600000, Messages: 42,
+		{ID: "claude-code:7f3a", Agent: "claude-code", Title: "Fix the failing tests", Project: "solco", ProjectPath: "/Users/me/solco", UpdatedMs: 1785549600000, Messages: 42,
 			Running: &SessionRunning{Instance: "default", PaneID: "w1:p1", State: "attention"}},
-		{ID: "codex:19bd", Agent: "codex", Title: "Refactor the tab bar", Project: "solco", UpdatedMs: 1785463200000, Messages: 18},
+		{ID: "codex:19bd", Agent: "codex", Title: "Refactor the tab bar", Project: "solco", ProjectPath: "/Users/me/solco", UpdatedMs: 1785463200000, Messages: 18},
 	}
 	if q.Search == "" {
 		return Sessions{Sessions: all}

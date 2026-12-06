@@ -45,6 +45,9 @@ func TestHostSessionsMarkRunningWithTheDesktopMatch(t *testing.T) {
 	if first.ID != meta.Key || first.Running == nil || first.Running.PaneID != "p2" || first.Running.State != "working" || first.Running.Instance != "main" {
 		t.Fatalf("running row = %+v, want %s running on main/p2 (working) and listed first", first, meta.Key)
 	}
+	if first.ProjectPath != meta.ProjectPath {
+		t.Fatalf("projectPath = %q, want the session's project folder %q (the phone matches it to a Workspace)", first.ProjectPath, meta.ProjectPath)
+	}
 	for _, row := range after.Sessions[1:] {
 		if row.Running != nil {
 			t.Fatalf("a session no Agent runs is marked: %+v", row)

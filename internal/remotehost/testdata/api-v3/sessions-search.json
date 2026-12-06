@@ -5,6 +5,7 @@
       "agent": "claude-code",
       "title": "Fix the failing tests",
       "project": "solco",
+      "projectPath": "/Users/me/solco",
       "updatedMs": 1785549600000,
       "messages": 42,
       "running": {

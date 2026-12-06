@@ -5,6 +5,7 @@
       "agent": "claude-code",
       "title": "Fix the failing tests",
       "project": "solco",
+      "projectPath": "/Users/me/solco",
       "updatedMs": 1785549600000,
       "messages": 42,
       "running": {
@@ -18,6 +19,7 @@
       "agent": "codex",
       "title": "Refactor the tab bar",
       "project": "solco",
+      "projectPath": "/Users/me/solco",
       "updatedMs": 1785463200000,
       "messages": 18
     }

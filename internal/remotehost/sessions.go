@@ -40,13 +40,15 @@ type SessionRunning struct {
 
 // SessionRow is one catalog entry as the phone lists it: metadata only.
 type SessionRow struct {
-	ID        string          `json:"id"`
-	Agent     string          `json:"agent"` // provider id (claude-code|codex|pi|omp|cursor|antigravity)
-	Title     string          `json:"title"`
-	Project   string          `json:"project,omitempty"`
-	UpdatedMs int64           `json:"updatedMs,omitempty"`
-	Messages  int64           `json:"messages,omitempty"`
-	Running   *SessionRunning `json:"running,omitempty"`
+	ID      string `json:"id"`
+	Agent   string `json:"agent"` // provider id (claude-code|codex|pi|omp|cursor|antigravity)
+	Title   string `json:"title"`
+	Project string `json:"project,omitempty"`
+	// ProjectPath is the session's project folder; the phone matches it to a Workspace's cwd (the catalog has no Workspace of its own).
+	ProjectPath string          `json:"projectPath,omitempty"`
+	UpdatedMs   int64           `json:"updatedMs,omitempty"`
+	Messages    int64           `json:"messages,omitempty"`
+	Running     *SessionRunning `json:"running,omitempty"`
 }
 
 // Sessions is the list answer, newest first, running sessions never dropped

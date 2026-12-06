@@ -82,12 +82,13 @@ func (s *Shell) hostSessions(service HistoryListView) remotehost.SessionsFunc {
 				continue
 			}
 			row := remotehost.SessionRow{
-				ID:        meta.Key,
-				Agent:     string(meta.Agent),
-				Title:     fallbackText(strings.TrimSpace(meta.Title), history.Untitled),
-				Project:   fallbackText(meta.ProjectName, shortDir(meta.ProjectPath)),
-				UpdatedMs: meta.UpdatedAt,
-				Messages:  meta.MessageCount,
+				ID:          meta.Key,
+				Agent:       string(meta.Agent),
+				Title:       fallbackText(strings.TrimSpace(meta.Title), history.Untitled),
+				Project:     fallbackText(meta.ProjectName, shortDir(meta.ProjectPath)),
+				ProjectPath: meta.ProjectPath,
+				UpdatedMs:   meta.UpdatedAt,
+				Messages:    meta.MessageCount,
 			}
 			if pane, ok := matchLiveSession(meta, ids); ok {
 				row.Running = &remotehost.SessionRunning{Instance: instance, PaneID: pane, State: fallbackText(states[pane], "idle")}
