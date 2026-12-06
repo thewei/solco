@@ -367,6 +367,10 @@ func (s *Shell) clearSidePanelTabSpringLoad() {
 // Hidden right-panel tabs keep no attachment fleet.
 func (s *Shell) closeSidePanelTerminals() {
 	s.sidePanel.termFocused = false
+	s.sidePanel.termCanvasBounds = ui.Rect{}
+	if s.terminalFind.open && s.terminalFind.sidePanel {
+		s.closeTerminalFind()
+	}
 	s.clearSidePanelTabSpringLoad()
 	if len(s.sidePanelTerminals) == 0 {
 		return
@@ -505,13 +509,18 @@ func (s *Shell) sidePanelTerminalPage(c *ui.Context) {
 	ui.Column(c).Grow(1).FillWidth().MinHeight(0).Children(func() {
 		s.sidePanelTerminalTabBar(c, k, project, tabs, activeTab.ID)
 		if !hasActive {
+			s.sidePanel.termFocused = false
+			s.sidePanel.termCanvasBounds = ui.Rect{}
 			s.sidePanelTerminalEmpty(c, project)
 			return
 		}
 		if s.tabShownInCenterTerminal(activeTab.ID) {
+			s.sidePanel.termFocused = false
+			s.sidePanel.termCanvasBounds = ui.Rect{}
 			s.sidePanelTerminalInCenterNotice(c, project)
 			return
 		}
+		s.sidePanelTerminalFindBar(c)
 		s.sidePanelTerminalCanvas(c, k, activeTab.ID)
 	})
 }
@@ -819,6 +828,7 @@ func (s *Shell) sidePanelTerminalCanvas(c *ui.Context, k *gorexColors, activeTab
 	}
 	if len(surfaces) == 0 {
 		s.sidePanel.termFocused = false
+		s.sidePanel.termCanvasBounds = ui.Rect{}
 		ui.Column(c).Grow(1).FillWidth().Center().Children(func() {
 			ui.Text(c, "Connecting…").FontSize(Typography().BodySmall).TextColor(c.Theme().TextMuted)
 		})
@@ -828,6 +838,7 @@ func (s *Shell) sidePanelTerminalCanvas(c *ui.Context, k *gorexColors, activeTab
 	canvas := ui.Box(c.Key("side-panel-term-canvas")).Grow(1).FillWidth().MinHeight(0)
 	s.sidePanel.termFocused = canvas.FocusWithin()
 	bounds := canvas.Bounds()
+	s.sidePanel.termCanvasBounds = bounds
 	inner := gorexInsetRect(ui.Rect{W: bounds.W, H: bounds.H}, gorexCardsPad)
 	if inner.W <= 0 || inner.H <= 0 {
 		canvas.Children(func() {

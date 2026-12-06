@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/thewei/solco/internal/agent"
 	"github.com/thewei/solco/internal/conversation"
 	"github.com/thewei/solco/internal/herdr"
@@ -690,5 +691,58 @@ func TestApplyProjectionClearsStaleDragAndSpringState(t *testing.T) {
 	}
 	if s.sidePanel.springTab != "" {
 		t.Fatalf("expected stale sidePanel.springTab to be cleared, got %q", s.sidePanel.springTab)
+	}
+}
+
+func TestTerminalSurfaceAtPointHitsRightPanelSplitWhileCenterIsChat(t *testing.T) {
+	s := NewShell()
+	area := herdr.LayoutRect{Width: 120, Height: 40}
+	s.sidePanelTerminals = map[string]*terminalSurface{
+		"sp-left":  {key: "sp-left", paneID: "p1", area: area, rect: herdr.LayoutRect{X: 0, Y: 0, Width: 60, Height: 40}},
+		"sp-right": {key: "sp-right", paneID: "p2", area: area, rect: herdr.LayoutRect{X: 60, Y: 0, Width: 60, Height: 40}},
+	}
+	s.sidePanel.termCanvasBounds = ui.Rect{X: 800, Y: 60, W: 400, H: 600}
+
+	// Left half of 400px right panel hits sp-left (using sidePanelPaneMinWidth=140).
+	got, ok := s.terminalSurfaceAtPoint(850, 200, false, true)
+	if !ok || got == nil || got.key != "sp-left" {
+		t.Fatalf("expected sp-left hit, got ok=%v surf=%+v", ok, got)
+	}
+	// Right half hits sp-right.
+	got, ok = s.terminalSurfaceAtPoint(1100, 200, false, true)
+	if !ok || got == nil || got.key != "sp-right" {
+		t.Fatalf("expected sp-right hit, got ok=%v surf=%+v", ok, got)
+	}
+	// Outside right panel fails closed when center is Chat.
+	if _, ok := s.terminalSurfaceAtPoint(200, 200, false, true); ok {
+		t.Fatal("expected fail-closed miss outside right-panel canvas when center is Chat")
+	}
+}
+
+func TestOpenSidePanelTerminalFindTargetsRightPanelPane(t *testing.T) {
+	s := NewShell()
+	s.projection = herdr.Projection{
+		Projects: []herdr.Project{{ID: "w1"}},
+		Tabs:     []herdr.Tab{{ID: "t-sp", ProjectID: "w1"}},
+		Panes:    []herdr.Pane{{ID: "p-sp", TerminalID: "term-sp", TabID: "t-sp", ProjectID: "w1"}},
+	}
+	s.sidePanel.termTabID = "t-sp"
+	s.sidePanel.termPaneID = "p-sp"
+	s.sidePanelTerminals = map[string]*terminalSurface{
+		"term-sp": {key: "term-sp", paneID: "p-sp"},
+	}
+
+	s.openSidePanelTerminalFind()
+	if !s.terminalFind.open || !s.terminalFind.sidePanel || s.terminalFind.paneID != "p-sp" || s.terminalFind.terminalID != "term-sp" {
+		t.Fatalf("unexpected side-panel terminal find state: open=%v sidePanel=%v pane=%q term=%q",
+			s.terminalFind.open, s.terminalFind.sidePanel, s.terminalFind.paneID, s.terminalFind.terminalID)
+	}
+	if s.terminalSurfaceByID("term-sp") == nil {
+		t.Fatal("expected terminalSurfaceByID to resolve right-panel surface")
+	}
+	s.closeTerminalFind()
+	if s.terminalFind.open || s.terminalFind.sidePanel {
+		t.Fatalf("expected closeTerminalFind to clear sidePanel flag, got open=%v sidePanel=%v",
+			s.terminalFind.open, s.terminalFind.sidePanel)
 	}
 }

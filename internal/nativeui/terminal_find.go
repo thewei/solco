@@ -18,6 +18,7 @@ import (
 // under Herdr TUI it uses the live Herdr `pane.copy_search` adapter.
 type terminalFindState struct {
 	open        bool
+	sidePanel   bool
 	query       string
 	paneID      string
 	terminalID  string
@@ -36,11 +37,21 @@ type terminalFindState struct {
 	gen      atomic.Uint64
 }
 
+func (s *Shell) terminalSurfaceByID(terminalID string) *terminalSurface {
+	if terminalID == "" {
+		return nil
+	}
+	if surface := s.terminals[terminalID]; surface != nil {
+		return surface
+	}
+	return s.sidePanelTerminals[terminalID]
+}
+
 func (s *Shell) endNativeTerminalFind() {
 	if s.terminalFind.terminalID == "" {
 		return
 	}
-	if surface := s.terminals[s.terminalFind.terminalID]; surface != nil && surface.term != nil {
+	if surface := s.terminalSurfaceByID(s.terminalFind.terminalID); surface != nil && surface.term != nil {
 		surface.term.EndSearch()
 	}
 	s.terminalFind.native = false
@@ -65,6 +76,7 @@ func (s *Shell) applyNativeTerminalSearchStatus(terminalID string, st terminal.S
 func (s *Shell) closeTerminalFind() {
 	s.endNativeTerminalFind()
 	s.terminalFind.open = false
+	s.terminalFind.sidePanel = false
 	s.terminalFind.errText = ""
 	s.terminalFind.revision = 0
 	s.terminalFind.lastMatch = nil
@@ -72,7 +84,7 @@ func (s *Shell) closeTerminalFind() {
 }
 
 func (s *Shell) rebindTerminalFind(paneID, terminalID string) {
-	if !s.terminalFind.open || s.terminalFind.paneID == paneID {
+	if !s.terminalFind.open || s.terminalFind.sidePanel || s.terminalFind.paneID == paneID {
 		return
 	}
 	s.endNativeTerminalFind()
@@ -90,12 +102,25 @@ func (s *Shell) rebindTerminalFind(paneID, terminalID string) {
 	}
 }
 
-// terminalFindBar renders the floating find bar. Hidden surfaces never
-// receive it (surface focus ownership, plan §34).
+// terminalFindBar renders the floating find bar for the center Terminal.
+// Hidden surfaces never receive it (surface focus ownership, plan §34).
 func (s *Shell) terminalFindBar(c *ui.Context) {
-	if !s.terminalFind.open || s.surface.current() != WorkspaceSurfaceTerminal {
+	if !s.terminalFind.open || s.terminalFind.sidePanel || s.surface.current() != WorkspaceSurfaceTerminal {
 		return
 	}
+	s.renderTerminalFindBar(c)
+}
+
+// sidePanelTerminalFindBar renders the find bar inside the right-panel
+// Terminal page when ⌘F was invoked from the right panel.
+func (s *Shell) sidePanelTerminalFindBar(c *ui.Context) {
+	if !s.terminalFind.open || !s.terminalFind.sidePanel {
+		return
+	}
+	s.renderTerminalFindBar(c)
+}
+
+func (s *Shell) renderTerminalFindBar(c *ui.Context) {
 	t := c.Theme()
 	sp := Spacing()
 
@@ -172,7 +197,7 @@ func (s *Shell) runTerminalFind(direction string) {
 	// Under herdr-core (`hc attach --history`), use libghostty-vt's native
 	// highlighted search directly on the attached terminal surface.
 	if herdr.ParseRef(s.activeInstance).Core {
-		if surface := s.terminals[s.terminalFind.terminalID]; surface != nil && surface.term != nil {
+		if surface := s.terminalSurfaceByID(s.terminalFind.terminalID); surface != nil && surface.term != nil {
 			q := s.terminalFind.query
 			s.terminalFind.native = true
 			s.terminalFind.errText = ""

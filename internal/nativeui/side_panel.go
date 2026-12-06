@@ -114,6 +114,9 @@ type sidePanelState struct {
 	// panel's terminal canvas so pane shortcuts (⌘D, ⌘⇧↩, ⌘⌥arrows, ⌘W) target
 	// the right panel rather than hijacking or closing the center Agent.
 	termFocused bool
+	// termCanvasBounds caches the right panel terminal canvas bounds in window
+	// CSS pixels for exact-hit Finder file drops onto right-panel panes.
+	termCanvasBounds ui.Rect
 	// springTab / springTimer power 500ms spring-loading when dragging a pane
 	// over another right-panel tab chip's merge zone.
 	springTab   string

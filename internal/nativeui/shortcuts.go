@@ -272,9 +272,24 @@ func (s *Shell) handleSurfaceShortcuts(c *ui.Context) {
 		s.toggleTerminalChat()
 		return
 	}
-	// When keyboard focus sits inside the right-panel Terminal, split/zoom/
-	// neighbor shortcuts act on the right-panel pane regardless of whether the
-	// center shows Chat, Detail, or another Terminal.
+	// When keyboard focus sits inside the right-panel Terminal (or its find
+	// bar), find/split/zoom/neighbor shortcuts act on the right-panel pane
+	// regardless of whether the center shows Chat, Detail, or another Terminal.
+	if s.sidePanelTerminalVisible() && (s.sidePanel.termFocused || (s.terminalFind.open && s.terminalFind.sidePanel)) {
+		if c.Shortcut(ui.Cmd, ui.KeyF) {
+			s.openSidePanelTerminalFind()
+			return
+		} else if s.terminalFind.open && s.terminalFind.sidePanel && c.Shortcut(0, ui.KeyEscape) {
+			s.closeTerminalFind()
+			return
+		} else if s.terminalFind.open && s.terminalFind.sidePanel && c.Shortcut(ui.Cmd|ui.Shift, ui.KeyG) {
+			s.runTerminalFind("backward")
+			return
+		} else if s.terminalFind.open && s.terminalFind.sidePanel && c.Shortcut(ui.Cmd, ui.KeyG) {
+			s.runTerminalFind("forward")
+			return
+		}
+	}
 	if s.sidePanelTerminalVisible() && s.sidePanel.termFocused && s.sidePanel.termPaneID != "" && !s.loading {
 		switch {
 		case c.Shortcut(ui.Cmd|ui.Shift, ui.KeyD):
@@ -458,18 +473,39 @@ func (s *Shell) focusNeighborSidePanelPane(dx, dy int) {
 	}
 }
 
-// openTerminalFind surfaces the Terminal find bar over the visible Terminal
-// surface; the adapter executes against the selected pane only.
+// openTerminalFind surfaces the Terminal find bar over the visible center
+// Terminal surface; the adapter executes against the selected pane only.
 func (s *Shell) openTerminalFind() {
 	if len(s.terminals) == 0 {
 		return
 	}
 	if pane := s.selectedPane(); pane != nil && pane.TerminalID != "" {
 		if surface := s.terminals[pane.TerminalID]; surface != nil {
+			s.endNativeTerminalFind()
 			s.terminalFind.open = true
+			s.terminalFind.sidePanel = false
 			s.terminalFind.paneID = pane.ID
 			s.terminalFind.terminalID = pane.TerminalID
 		}
+	}
+}
+
+// openSidePanelTerminalFind surfaces the Terminal find bar inside the right
+// panel targeting its focused non-Agent pane without touching center state.
+func (s *Shell) openSidePanelTerminalFind() {
+	if len(s.sidePanelTerminals) == 0 || s.sidePanel.termPaneID == "" {
+		return
+	}
+	pane := paneByID(s.projection, s.sidePanel.termPaneID)
+	if pane == nil || pane.TerminalID == "" {
+		return
+	}
+	if surface := s.sidePanelTerminals[pane.TerminalID]; surface != nil {
+		s.endNativeTerminalFind()
+		s.terminalFind.open = true
+		s.terminalFind.sidePanel = true
+		s.terminalFind.paneID = pane.ID
+		s.terminalFind.terminalID = pane.TerminalID
 	}
 }
 

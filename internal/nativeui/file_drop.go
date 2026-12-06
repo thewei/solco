@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/thewei/solco/internal/herdr"
 )
 
@@ -92,43 +93,66 @@ func quoteSingle(s string) string {
 
 // HandleFileDropAt resolves the visible terminal under the drop point
 // (window CSS pixels) and pastes there (GWB-009 exact-hit-target rule).
-// Fails closed if no visible terminal is under the pointer (P1-10).
+// Supports both the center Terminal canvas and the right-panel Terminal canvas
+// (even while the center displays Chat or Detail). Fails closed if no visible
+// terminal is under the pointer (P1-10).
 func (s *Shell) HandleFileDropAt(x, y int, paths []string) error {
-	if (s.router != nil && s.router.Path() != routeWorkspace) || s.surface.current() != WorkspaceSurfaceTerminal {
+	if s.router != nil && s.router.Path() != routeWorkspace {
 		s.status = "File drop ignored: Terminal is not the visible surface"
 		return errors.New("terminal is not the visible surface")
 	}
-	if terminalID, ok := s.terminalAtPoint(float32(x), float32(y)); ok {
-		if surface := s.terminals[terminalID]; surface != nil {
-			quoted, err := SafeShellQuote(paths)
-			if err != nil {
-				s.status = "File drop rejected: " + err.Error()
-				return err
-			}
-			if quoted == "" {
-				return nil
-			}
-			surface.term.Paste(quoted)
-			if herdr.ParseRef(s.activeInstance).IsRemote() {
-				s.status = fmt.Sprintf("Pasted %d local macOS path%s into remote terminal", len(paths), pluralS(len(paths)))
-				s.pendingToast = "Pasted local macOS path into remote terminal"
-			} else {
-				s.status = fmt.Sprintf("Dropped %d path%s to terminal", len(paths), pluralS(len(paths)))
-			}
+	centerVisible := s.surface.current() == WorkspaceSurfaceTerminal
+	sideVisible := s.sidePanelTerminalVisible()
+	if !centerVisible && !sideVisible {
+		s.status = "File drop ignored: Terminal is not the visible surface"
+		return errors.New("terminal is not the visible surface")
+	}
+	if surface, ok := s.terminalSurfaceAtPoint(float32(x), float32(y), centerVisible, sideVisible); ok && surface != nil && surface.term != nil {
+		quoted, err := SafeShellQuote(paths)
+		if err != nil {
+			s.status = "File drop rejected: " + err.Error()
+			return err
+		}
+		if quoted == "" {
 			return nil
 		}
+		surface.term.Paste(quoted)
+		if herdr.ParseRef(s.activeInstance).IsRemote() {
+			s.status = fmt.Sprintf("Pasted %d local macOS path%s into remote terminal", len(paths), pluralS(len(paths)))
+			s.pendingToast = "Pasted local macOS path into remote terminal"
+		} else {
+			s.status = fmt.Sprintf("Dropped %d path%s to terminal", len(paths), pluralS(len(paths)))
+		}
+		return nil
 	}
 	// Exact-hit rule: fail closed when no terminal is under pointer (do not guess/fallback).
 	s.status = "File drop ignored: no terminal under pointer"
 	return errors.New("no terminal under pointer")
 }
 
-// terminalAtPoint maps window CSS pixels onto the visible pane geometry
+// terminalAtPoint maps window CSS pixels onto the visible center pane geometry
 // using the canvas bounds captured at render time. Uses half-open rects
 // and deterministic ordering (P1-10).
 func (s *Shell) terminalAtPoint(x, y float32) (string, bool) {
-	b := s.terminalCanvasBounds
-	if b.W <= 0 || b.H <= 0 {
+	return hitTestTerminalMap(s.terminals, s.terminalCanvasBounds, terminalPaneMinWidth, x, y)
+}
+
+func (s *Shell) terminalSurfaceAtPoint(x, y float32, centerVisible, sideVisible bool) (*terminalSurface, bool) {
+	if sideVisible {
+		if id, ok := hitTestTerminalMap(s.sidePanelTerminals, s.sidePanel.termCanvasBounds, sidePanelPaneMinWidth, x, y); ok {
+			return s.sidePanelTerminals[id], true
+		}
+	}
+	if centerVisible {
+		if id, ok := hitTestTerminalMap(s.terminals, s.terminalCanvasBounds, terminalPaneMinWidth, x, y); ok {
+			return s.terminals[id], true
+		}
+	}
+	return nil, false
+}
+
+func hitTestTerminalMap(surfacesMap map[string]*terminalSurface, b ui.Rect, minW, x, y float32) (string, bool) {
+	if b.W <= 0 || b.H <= 0 || len(surfacesMap) == 0 {
 		return "", false
 	}
 	if x < b.X || y < b.Y || x >= b.X+b.W || y >= b.Y+b.H {
@@ -136,17 +160,19 @@ func (s *Shell) terminalAtPoint(x, y float32) (string, bool) {
 	}
 
 	// Deterministic sorting of keys so shared boundaries tie-break consistently.
-	keys := make([]string, 0, len(s.terminals))
-	for k := range s.terminals {
+	keys := make([]string, 0, len(surfacesMap))
+	for k := range surfacesMap {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
 
 	surfaces := make([]*terminalSurface, 0, len(keys))
 	for _, key := range keys {
-		surfaces = append(surfaces, s.terminals[key])
+		if surf := surfacesMap[key]; surf != nil {
+			surfaces = append(surfaces, surf)
+		}
 	}
-	for _, pf := range paneFrames(surfaces, b.W) {
+	for _, pf := range paneFramesWithMinWidth(surfaces, b.W, minW) {
 		px := b.X + pf.left/100*b.W
 		py := b.Y + pf.top/100*b.H
 		pw := pf.width / 100 * b.W
