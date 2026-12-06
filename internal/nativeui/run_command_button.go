@@ -87,6 +87,21 @@ func (s *Shell) lastCommandEntry(root string, entries []scripts.CommandEntry) (s
 //	busy, no Agent      → Stop <proc> (one verified ctrl+c)
 //	busy, Agent pane    → nothing (Agent lifecycle stays Chat-owned)
 func (s *Shell) paneRunCommandControl(c *ui.Context, k *gorexColors, surface *terminalSurface) {
+	s.paneRunCommandControlSized(c, k, surface, gorexPaneBtn, gorexPaneGlyph)
+}
+
+func (s *Shell) hasPaneRunCommandControl(surface *terminalSurface) bool {
+	if surface == nil {
+		return false
+	}
+	_, isBusy := s.paneBusyState(surface.paneID)
+	if isBusy {
+		return s.paneAgent(surface.paneID) == nil
+	}
+	return len(s.commandEntriesFor(surface.cwd)) > 0
+}
+
+func (s *Shell) paneRunCommandControlSized(c *ui.Context, k *gorexColors, surface *terminalSurface, btnSize, glyphSize float32) {
 	root := surface.cwd
 	busy, isBusy := s.paneBusyState(surface.paneID)
 	agentPane := s.paneAgent(surface.paneID) != nil
@@ -99,7 +114,7 @@ func (s *Shell) paneRunCommandControl(c *ui.Context, k *gorexColors, surface *te
 		if len(busy.Procs) > 0 {
 			proc = busy.Procs[0]
 		}
-		stop := gorexIconButton(c, k, iconSquare, "Stop "+proc, "Send Ctrl+C to "+proc, false, gorexPaneBtn, gorexPaneGlyph)
+		stop := gorexIconButton(c, k, iconSquare, "Stop "+proc, "Send Ctrl+C to "+proc, false, btnSize, glyphSize)
 		if stop.Clicked() {
 			s.stopPaneCommand(surface.paneID, proc)
 		}
@@ -115,7 +130,7 @@ func (s *Shell) paneRunCommandControl(c *ui.Context, k *gorexColors, surface *te
 	if hasLast {
 		label, tooltip = "Run "+last.Name, "Run "+last.Command
 	}
-	run := gorexIconButton(c, k, iconPlay, label, tooltip, false, gorexPaneBtn, gorexPaneGlyph)
+	run := gorexIconButton(c, k, iconPlay, label, tooltip, false, btnSize, glyphSize)
 	if run.Clicked() {
 		if hasLast {
 			s.runCommandInPane(surface.paneID, root, last)
@@ -123,7 +138,7 @@ func (s *Shell) paneRunCommandControl(c *ui.Context, k *gorexColors, surface *te
 			s.status = "Pick a command from the pane's command menu"
 		}
 	}
-	menu := gorexPulldown(c, k, iconTerminal, "Command menu", gorexPaneBtn, gorexPaneGlyph-4)
+	menu := gorexPulldown(c, k, iconTerminal, "Command menu", btnSize, glyphSize-4)
 	menu.Menu(func(m *ui.Menu) {
 		s.paneCommandMenu(m, surface, entries, last, hasLast)
 	})

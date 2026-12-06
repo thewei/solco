@@ -80,11 +80,14 @@ func (s *Shell) workspaceChatSurface(c *ui.Context) {
 	t := c.Theme()
 	if s.chatLaunchHeld() {
 		// A New Pane → Agent launch holds the surface (chat_launch.go): the
-		// unified header stays, the body is the launching/failed card, and
-		// no composer exists to type into.
+		// unified header stays (or moves into the title bar when Tabs live in
+		// the sidebar), the body is the launching/failed card, and no composer
+		// exists to type into.
 		k := gorexColorsOf(t.Dark)
 		ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
-			s.chatSurfaceHeader(c, k)
+			if s.tabsInTitleBar() {
+				s.chatSurfaceHeader(c, k)
+			}
 			s.renderLaunchState(c)
 		})
 		return
@@ -97,9 +100,11 @@ func (s *Shell) workspaceChatSurface(c *ui.Context) {
 
 	ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
 		// Unified card header (N19 #3/#8): the same anatomy as the terminal
-		// pane card — Agent mark, name, live status dot, and the single
-		// Terminal⇄Chat toggle. Double-click zooms (#6).
-		s.chatSurfaceHeader(c, gorexColorsOf(t.Dark))
+		// pane card — omitted when Tabs live in the sidebar so the breadcrumb
+		// owns the Agent identity and the header owns the surface controls.
+		if s.tabsInTitleBar() {
+			s.chatSurfaceHeader(c, gorexColorsOf(t.Dark))
+		}
 
 		// The selected Agent may disappear while Chat is visible. Do not
 		// reveal a previously bound pane's transcript or composer in that

@@ -191,6 +191,13 @@ func (s *Shell) paneOverflowItems(m *ui.Menu, paneID, label string) {
 // surfaceOverflowItems fills the title-bar Actions menu with the current
 // surface's actions (plan §8.2..8.4, reorganized with Active Pane ▸ in UX-R04).
 func (s *Shell) surfaceOverflowItems(m *ui.Menu) {
+	s.workspaceOverflowItems(nil, m, nil)
+}
+
+// workspaceOverflowItems fills the title-bar Actions menu, including
+// terminal-surface clipboard/screen items inside Active Pane when the card's
+// own header moved into the title bar.
+func (s *Shell) workspaceOverflowItems(c *ui.Context, m *ui.Menu, surface *terminalSurface) {
 	switch s.surface.current() {
 	case WorkspaceSurfaceCommit:
 		s.commitOverflowItems(m)
@@ -227,6 +234,10 @@ func (s *Shell) surfaceOverflowItems(m *ui.Menu) {
 			label = pane.Label
 		}
 		m.Submenu("Active Pane", func(sub *ui.Menu) {
+			if c != nil && surface != nil && surface.paneID == s.selectedPaneID {
+				s.terminalPaneMenu(c, sub, surface)
+				return
+			}
 			s.paneOverflowItems(sub, s.selectedPaneID, label)
 		})
 	}

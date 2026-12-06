@@ -59,8 +59,9 @@ func (s *Shell) titlebar(c *ui.Context) {
 					s.routeHeaderBlock(c, spec)
 				})
 			} else if s.router.Path() == routeWorkspace {
+				drew := false
+				var singleTerminal *terminalSurface
 				ui.Row(c).Grow(1).MinWidth(0).Gap(Spacing().M).AlignItems(ui.Center).Children(func() {
-					drew := false
 					if s.tabsInTitleBar() {
 						drew = s.tabBarRow(c)
 					} else {
@@ -70,9 +71,21 @@ func (s *Shell) titlebar(c *ui.Context) {
 						}
 					}
 					if drew {
-						actions = s.surfaceOverflowItems
+						if !s.tabsInTitleBar() && s.surface.current() == WorkspaceSurfaceTerminal && !s.terminalLaunchHeld() {
+							if surfaces := s.visibleSurfaces(); len(surfaces) == 1 {
+								singleTerminal = surfaces[0]
+							}
+						}
+						if singleTerminal != nil {
+							actions = func(m *ui.Menu) { s.workspaceOverflowItems(c, m, singleTerminal) }
+						} else {
+							actions = s.surfaceOverflowItems
+						}
 					}
 				})
+				if drew && !s.tabsInTitleBar() {
+					pageTools = s.workspaceTitlebarPaneTools(singleTerminal)
+				}
 			} else {
 				ui.Box(c).Grow(1).PassThrough()
 			}
@@ -194,6 +207,46 @@ func (s *Shell) chromeHistoryButton(c *ui.Context, k *gorexColors, glyph *ui.SVG
 // moves between pages.
 func titlebarHeight(barHeight float32) float32 {
 	return max(barHeight, 42)
+}
+
+// workspaceTitlebarPaneTools returns the right-edge card controls hoisted into
+// the title bar when Show Tabs in Sidebar is active and a single card fills the
+// workspace (Chat, or a single visible Terminal pane).
+func (s *Shell) workspaceTitlebarPaneTools(singleTerminal *terminalSurface) func(c *ui.Context) {
+	switch s.surface.current() {
+	case WorkspaceSurfaceChat:
+		return func(c *ui.Context) {
+			k := gorexColorsOf(c.Theme().Dark)
+			ui.Row(c).Gap(2).AlignItems(ui.Center).Shrink(0).Children(func() {
+				s.detailReturnButton(c, k, gorexIconBtn, gorexIconGlyph)
+				s.surfaceToggle(c, k, WorkspaceSurfaceChat, s.chatPaneID)
+			})
+		}
+	case WorkspaceSurfaceTerminal:
+		if singleTerminal == nil {
+			return nil
+		}
+		hasTools := s.hasPaneRunCommandControl(singleTerminal) ||
+			s.hasTUIComposerHeaderButton(singleTerminal, true) ||
+			s.surface.detailKind() != "" ||
+			s.paneAgent(singleTerminal.paneID) != nil
+		if !hasTools {
+			return nil
+		}
+		return func(c *ui.Context) {
+			k := gorexColorsOf(c.Theme().Dark)
+			ui.Row(c).Gap(2).AlignItems(ui.Center).Shrink(0).Children(func() {
+				s.paneRunCommandControlSized(c, k, singleTerminal, gorexIconBtn, gorexIconGlyph)
+				s.renderTUIComposerHeaderButtonSized(c, k, singleTerminal, true, gorexIconBtn, gorexIconGlyph)
+				s.detailReturnButton(c, k, gorexIconBtn, gorexIconGlyph)
+				if s.paneAgent(singleTerminal.paneID) != nil {
+					s.surfaceToggle(c, k, WorkspaceSurfaceTerminal, singleTerminal.paneID)
+				}
+			})
+		}
+	default:
+		return nil
+	}
 }
 
 // titlebarTools is the header's trailing edge: the page's Actions menu (nil

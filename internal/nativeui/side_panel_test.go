@@ -767,3 +767,47 @@ func TestSidePanelEscapeClosesTheOverlayBeforeLeavingChat(t *testing.T) {
 		t.Fatalf("the same Esc left Chat for %q", s.surface.current())
 	}
 }
+
+// TestSidePanelCardAlignsWithCenterCards pins that the right panel card sits
+// flush under the title bar (same top edge as Terminal/Chat/Detail cards) and
+// wears the same hairline border and paper as the active Terminal/Chat card.
+func TestSidePanelCardAlignsWithCenterCards(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		w    int
+		dark bool
+	}{
+		{"docked light", 1512, false},
+		{"docked dark", 1512, true},
+		{"floating light", 1000, false},
+	} {
+		s := sidePanelRepoShell(t)
+		s.projection.Agents = []herdr.Agent{{PaneID: "p1", Kind: "omp", Status: "idle"}}
+		s.surface.openChat(s.workspaceContext())
+		s.sidePanel.open = true
+		tt := sidePanelTester(s, tc.w, 800)
+		tt.SetDark(tc.dark)
+		settleFrames(tt, 3)
+
+		panel, ok := sidePanelCardBounds(tt)
+		if !ok {
+			t.Fatalf("%s: no panel card", tc.name)
+		}
+		chat, ok := tt.Find("Chat")
+		if !ok {
+			t.Fatalf("%s: no center Chat card", tc.name)
+		}
+		if !near(panel.Y, chat.Y) {
+			t.Errorf("%s: panel top y=%.1f, center card top y=%.1f — want aligned top edges", tc.name, panel.Y, chat.Y)
+		}
+		if !near(panel.Y+panel.H, chat.Y+chat.H) {
+			t.Errorf("%s: panel bottom %.1f, center card bottom %.1f — want aligned bottom edges", tc.name, panel.Y+panel.H, chat.Y+chat.H)
+		}
+		// Top edge of both cards carries the same cardBorder hairline over paper.
+		panelEdge := pixelAt(tt, int(panel.X+20), int(panel.Y))
+		chatEdge := pixelAt(tt, int(chat.X+20), int(chat.Y))
+		if d := rgbDiff(panelEdge, chatEdge); d > 2 {
+			t.Errorf("%s: panel top edge %v differs from center card edge %v (diff=%d)", tc.name, panelEdge, chatEdge, d)
+		}
+	}
+}

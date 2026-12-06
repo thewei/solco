@@ -212,3 +212,125 @@ func TestPaneHeaderDoubleClickZoom(t *testing.T) {
 		t.Fatalf("double clicking pane header p2 must focus it: selected=%q", shell.selectedPaneID)
 	}
 }
+
+// TestSidebarTabsMoveSinglePaneControlsToTitlebar pins that when Show Tabs in
+// Sidebar is enabled, a single visible Terminal or Chat card omits its
+// redundant card header and places its trailing actions in the title bar beside
+// the breadcrumb; multi-pane splits keep per-card headers.
+func TestSidebarTabsMoveSinglePaneControlsToTitlebar(t *testing.T) {
+	newSingleAgentShell := func(t *testing.T, sidebarTabs bool) (*Shell, *ui.Tester) {
+		t.Helper()
+		s := NewShell()
+		s.loading = false
+		s.activeInstance = "inst"
+		if sidebarTabs {
+			s.settings.General.TabsPlacement = "sidebar"
+		} else {
+			s.settings.General.TabsPlacement = ""
+		}
+		s.projection = herdr.Projection{
+			FocusedProjectID: "prj", FocusedTabID: "tab", FocusedPaneID: "p1",
+			Projects: []herdr.Project{{ID: "prj", Label: "Solco"}},
+			Tabs:     []herdr.Tab{{ID: "tab", ProjectID: "prj", Label: "AgentTab", PaneCount: 1}},
+			Panes:    []herdr.Pane{{ID: "p1", TerminalID: "t1", ProjectID: "prj", TabID: "tab", Label: "p1"}},
+			Agents:   []herdr.Agent{{PaneID: "p1", TerminalID: "t1", Kind: "omp", Name: "Scout", Status: "working"}},
+		}
+		s.selectedProjectID = "prj"
+		s.selectedTabID = "tab"
+		s.selectedPaneID = "p1"
+		s.status = ""
+		s.agentsOpen = false
+		s.surface.resetToTerminal(s.workspaceContext())
+		s.surface.openDetail(DetailChanges, "p1")
+		s.leaveDetail()
+		conn := newScriptPipe("\x1b[2J\x1b[1;1Hready")
+		term, err := terminal.New(terminal.Options{Conn: conn})
+		if err != nil {
+			t.Skip("terminal library unavailable:", err)
+		}
+		t.Cleanup(func() { _ = term.Close() })
+		area := herdr.LayoutRect{Width: 120, Height: 40}
+		s.terminals["t1"] = &terminalSurface{
+			key: "t1", paneID: "p1", term: term, label: "p1",
+			area: area, rect: area, focused: true, dragSelect: true, agent: "omp", agentStatus: "working",
+		}
+		tt := ui.NewTester(s.View, 1200, 800)
+		tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+		settleFrames(tt, 3)
+		return s, tt
+	}
+
+	// 1. Show Tabs in Sidebar ON + single Terminal pane: card header omitted,
+	// controls live in the title bar.
+	s, tt := newSingleAgentShell(t, true)
+	barH := titlebarHeight(0)
+	if tt.HasText("Pane menu") {
+		t.Fatalf("single pane card must not render its own Pane menu header when Tabs live in sidebar; texts=%q", tt.Texts())
+	}
+	actions, ok := tt.Find("Actions")
+	if !ok {
+		t.Fatalf("missing Actions button in titlebar; texts=%q", tt.Texts())
+	}
+	for _, btnName := range []string{"Chat", "Show Changes"} {
+		r, ok := tt.Find(btnName)
+		if !ok {
+			t.Fatalf("titlebar missing hoisted %q button; texts=%q", btnName, tt.Texts())
+		}
+		if r.Y+r.H > barH {
+			t.Errorf("%q sits at y=%.1f–%.1f below titlebar %.1f", btnName, r.Y, r.Y+r.H, barH)
+		}
+		if r.X+r.W > actions.X+0.5 {
+			t.Errorf("%q (ends %.1f) should sit to the left of Actions (%.1f)", btnName, r.X+r.W, actions.X)
+		}
+	}
+	if err := tt.Click("Actions"); err != nil {
+		t.Fatalf("Actions menu click failed: %v", err)
+	}
+	tt.Frame()
+	if !strings.Contains(strings.Join(tt.Menu(), ","), "Active Pane") {
+		t.Fatalf("titlebar Actions menu missing Active Pane: %v", tt.Menu())
+	}
+	tt.CloseMenu()
+
+	// 2. Switching to Chat with Show Tabs in Sidebar ON: Chat card header omitted,
+	// Switch to Terminal and Show Changes live in the title bar.
+	if err := tt.Click("Chat"); err != nil {
+		t.Fatalf("clicking hoisted Switch to Chat failed: %v", err)
+	}
+	settleFrames(tt, 3)
+	if s.surface.current() != WorkspaceSurfaceChat {
+		t.Fatalf("surface = %v, want Chat", s.surface.current())
+	}
+	if tt.HasText("Pane menu") {
+		t.Fatalf("Chat card must not render its own header when Tabs live in sidebar; texts=%q", tt.Texts())
+	}
+	for _, btnName := range []string{"Terminal", "Show Changes"} {
+		r, ok := tt.Find(btnName)
+		if !ok || r.Y+r.H > barH {
+			t.Fatalf("Chat titlebar missing hoisted %q (found=%v rect=%+v); texts=%q", btnName, ok, r, tt.Texts())
+		}
+	}
+
+	// 3. Default Show Tabs in Titlebar (OFF): card header stays inside the card.
+	_, ttDefault := newSingleAgentShell(t, false)
+	more, ok := ttDefault.Find("Pane menu")
+	if !ok || more.Y <= barH {
+		t.Fatalf("default Tab bar layout must keep Pane menu in the card header (found=%v rect=%+v)", ok, more)
+	}
+	chatBtn, ok := ttDefault.Find("Chat")
+	if !ok || chatBtn.Y <= barH {
+		t.Fatalf("default Tab bar layout must keep Chat switch in the card header (found=%v rect=%+v)", ok, chatBtn)
+	}
+
+	// 4. Split panes with Show Tabs in Sidebar ON: keep per-card headers.
+	sSplit, _ := splitHeaderTestShell(t)
+	sSplit.settings.General.TabsPlacement = "sidebar"
+	sSplit.loading = false
+	sSplit.agentsOpen = false
+	ttSplit := ui.NewTester(sSplit.View, 1200, 800)
+	settleFrames(ttSplit, 3)
+	moreSplit, ok := ttSplit.Find("Pane menu")
+	if !ok || moreSplit.Y <= barH {
+		t.Fatalf("split panes must keep per-card headers even when Tabs live in sidebar (found=%v rect=%+v)", ok, moreSplit)
+	}
+}

@@ -142,6 +142,13 @@ func (s *Shell) breadcrumbRow(c *ui.Context) bool {
 				}
 				ui.Text(c, segment.label).FontSize(Typography().Section).FontWeight(WeightRegular).
 					TextColor(ink).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+				if last && s.selectedPaneID != "" {
+					if dot := s.paneStatusIndicatorState(s.selectedPaneID); dot != agent.OpUnknown {
+						if _, ok := indicatorToneFor(dot); ok {
+							statusIndicator(c, dot)
+						}
+					}
+				}
 			})
 			if last {
 				if cwd := s.selectedTabCWD(); cwd != "" {
@@ -254,6 +261,19 @@ func (s *Shell) crumbTabRows(c *ui.Context, projectID string) {
 	}
 }
 
+// paneStatusIndicatorState resolves one live pane's Agent status indicator
+// state for breadcrumb chips and pane picker rows.
+func (s *Shell) paneStatusIndicatorState(paneID string) agent.OperationalState {
+	a := s.paneAgent(paneID)
+	if a == nil {
+		return agent.OpUnknown
+	}
+	if card, ok := s.agentCardForPane(paneID); ok {
+		return agentIndicatorState(card)
+	}
+	return agent.ParseOperationalState(a.Status)
+}
+
 func (s *Shell) crumbPaneRows(c *ui.Context, tabID string) {
 	panes := panesForTab(s.projection, tabID)
 	// Mirror the Herdr split order, including user-driven pane swaps.
@@ -267,14 +287,7 @@ func (s *Shell) crumbPaneRows(c *ui.Context, tabID string) {
 				mark = brand
 			}
 		}
-		dot := agent.OpUnknown
-		if card, ok := s.agentCardForPane(pane.ID); ok {
-			dot = agentIndicatorState(card)
-		} else if isAgent {
-			if a := s.paneAgent(pane.ID); a != nil {
-				dot = agent.ParseOperationalState(a.Status)
-			}
-		}
+		dot := s.paneStatusIndicatorState(pane.ID)
 		label := pane.Label
 		if title, ok := s.agentCardTitleForPane(pane.ID); ok {
 			label = title
