@@ -5,6 +5,26 @@ Internal from the release's commits (see `.agents/skills/solco-release`). The
 current release's section is snapshotted into `internal/changelog/snapshot.md`
 at release time and shown in Settings → About.
 
+## v0.18.0 — 2026-12-06
+
+### New
+
+- Feedback: Enter sends the answer once every required question is filled, Shift+Enter breaks the line
+- Phone: close an Agent's pane and read a past session from the phone, with its project folder shown
+- Phone: the Sessions list loads up to 300 rows when you tap Show more
+- Phone: a plain terminal's service shows on its pane in the tab tree
+- Remote Desktop: faster, steadier connections with Trickle ICE, quicker LAN pairing and a lighter ping probe
+- Remote Desktop: a session opens straight onto a chosen window, viewport and stage width
+
+### Fixed
+
+- Remote Host: a single missed heartbeat on the relay no longer drops the link, and healthy relays reconnect faster
+
+### Improved
+
+- Remote Desktop: video adapts to a weak network by lowering frame rate before text quality, and recovers gently
+- Remote Host: the relay link no longer goes through the system proxy, and keeps its connection alive more reliably
+
 ## v0.17.0 — 2026-12-06
 
 ### New
