@@ -23,6 +23,7 @@ go.work.sum
 /designs
 /.agents
 /AUDIT-2026-10-13.md
+/AUDIT-2026-12-02.md
 /TODO.md
 /scripts/build-tailcat-mobile.sh
 /scripts/check-herdr-omp-chat-stream.py
