@@ -71,6 +71,11 @@ func (s *Shell) focusedPaneForTab(tab herdr.Tab, panes []herdr.Pane) *herdr.Pane
 			return p
 		}
 	}
+	if tab.ID == s.sidePanel.termTabID && s.sidePanelTerminalVisible() {
+		if p := pick(s.sidePanel.termPaneID); p != nil {
+			return p
+		}
+	}
 	if layout, ok := layoutForTab(s.projection, tab.ID); ok {
 		if p := pick(layout.FocusedPaneID); p != nil {
 			return p
@@ -209,12 +214,23 @@ func (s *Shell) resolveTabDisplay(tab herdr.Tab, panes []herdr.Pane, activity ma
 		} else if runName, _, _ := s.paneRunningLabel(*focused); runName != "" {
 			label = withDirSuffix(focused.CWD, runName)
 		} else if isDefaultTabLabel(tab, focused) || isKnownAgentProviderLabel(tab.Label) {
-			if suffix := dirSuffixForCWD(focused.CWD); suffix != "" {
-				if !isDefaultPaneLabel(*focused) && !isKnownAgentProviderLabel(focused.Label) && !titleSpellsOutDir(focused.Label, focused.CWD) {
-					label = withDirSuffix(focused.CWD, focused.Label)
-				} else {
-					label = suffix
+			customPaneLabel := ""
+			customPaneCWD := focused.CWD
+			if !isDefaultPaneLabel(*focused) && !isKnownAgentProviderLabel(focused.Label) && !titleSpellsOutDir(focused.Label, focused.CWD) {
+				customPaneLabel = focused.Label
+			} else if len(panes) > 1 {
+				for _, p := range panes {
+					if !isDefaultPaneLabel(p) && !isKnownAgentProviderLabel(p.Label) && !titleSpellsOutDir(p.Label, p.CWD) {
+						customPaneLabel = p.Label
+						customPaneCWD = p.CWD
+						break
+					}
 				}
+			}
+			if customPaneLabel != "" {
+				label = withDirSuffix(customPaneCWD, customPaneLabel)
+			} else if suffix := dirSuffixForCWD(focused.CWD); suffix != "" {
+				label = suffix
 			} else if isKnownAgentProviderLabel(tab.Label) {
 				label = "Terminal"
 			}
@@ -501,30 +517,56 @@ func (s *Shell) tabChip(c *ui.Context, k *gorexColors, tab titlebarTab, reveal b
 	insertBefore := s.tabDrop.id == tab.ID && s.tabDrop.before
 	tabMerge := s.tabDrop.id == tab.ID && s.tabDrop.merge
 	if drag != nil {
-		if value, over := ui.DragOver[treeNodeDrag](slot); over && drag.Accept(value) {
+		if value, over := ui.DragOver[treeNodeDrag](slot); over {
 			switch value.Kind {
 			case "tab":
-				dragged = value
-				// The pointer against where the chip rests, not where the open
-				// gap pushed it: a gap before the chip slides the chip away from
-				// the pointer, and judging by the moved chip would make a drag
-				// to the right need an ever longer reach to land after it.
-				// The middle of the chip folds the dragged Tab's Panes into it;
-				// the outer quarters reorder.
-				zone := s.tabZoneAt(slot, tab.ID, s.canMergeTabs(value, self))
-				insertBefore, tabMerge = zone == tabZoneBefore, zone == tabZoneMerge
-				s.tabDrop = tabDropSide{id: tab.ID, before: insertBefore, merge: tabMerge}
-				switch zone {
-				case tabZoneMerge:
-					mergeOver = true
-				case tabZoneBefore:
-					gapBefore = tabChipGap
-				default:
-					gapAfter = tabChipGap
+				if drag.Accept(value) {
+					dragged = value
+					// The pointer against where the chip rests, not where the open
+					// gap pushed it: a gap before the chip slides the chip away from
+					// the pointer, and judging by the moved chip would make a drag
+					// to the right need an ever longer reach to land after it.
+					// The middle of the chip folds the dragged Tab's Panes into it;
+					// the outer quarters reorder.
+					zone := s.tabZoneAt(slot, tab.ID, s.canMergeTabs(value, self))
+					insertBefore, tabMerge = zone == tabZoneBefore, zone == tabZoneMerge
+					s.tabDrop = tabDropSide{id: tab.ID, before: insertBefore, merge: tabMerge}
+					switch zone {
+					case tabZoneMerge:
+						mergeOver = true
+					case tabZoneBefore:
+						gapBefore = tabChipGap
+					default:
+						gapAfter = tabChipGap
+					}
 				}
 			case "pane":
-				mergeOver = true
-				s.armTabSpringLoad(tab.ID)
+				canMerge := drag.Accept(value)
+				canSplit := s.canDropPaneToNewTab(value, s.selectedProjectID)
+				if canSplit {
+					dragged = value
+					zone := s.tabZoneAt(slot, tab.ID, canMerge)
+					insertBefore, tabMerge = zone == tabZoneBefore, zone == tabZoneMerge
+					s.tabDrop = tabDropSide{id: tab.ID, before: insertBefore, merge: tabMerge}
+					switch zone {
+					case tabZoneMerge:
+						mergeOver = true
+						s.armTabSpringLoad(tab.ID)
+					case tabZoneBefore:
+						gapBefore = tabChipGap
+						if s.tabSpringTab == tab.ID {
+							s.clearTabSpringLoad()
+						}
+					default:
+						gapAfter = tabChipGap
+						if s.tabSpringTab == tab.ID {
+							s.clearTabSpringLoad()
+						}
+					}
+				} else if canMerge {
+					mergeOver = true
+					s.armTabSpringLoad(tab.ID)
+				}
 			}
 		} else {
 			if s.tabDrop.id == tab.ID {
@@ -579,24 +621,44 @@ func (s *Shell) tabChip(c *ui.Context, k *gorexColors, tab titlebarTab, reveal b
 			if b.Dragging() {
 				b.Opacity(0.38).Cursor(ui.CursorGrabbing)
 			}
-			if value, dropped := ui.Drop[treeNodeDrag](slot); dropped && drag.Accept(value) {
+			if value, dropped := ui.Drop[treeNodeDrag](slot); dropped {
 				switch value.Kind {
 				case "tab":
-					if s.tabDrop.id != tab.ID {
-						// Released with no hovering frame on this chip (a jump
-						// straight onto it): read the zone from the release point.
-						zone := s.tabZoneAt(slot, tab.ID, s.canMergeTabs(value, self))
-						insertBefore, tabMerge = zone == tabZoneBefore, zone == tabZoneMerge
+					if drag.Accept(value) {
+						if s.tabDrop.id != tab.ID {
+							// Released with no hovering frame on this chip (a jump
+							// straight onto it): read the zone from the release point.
+							zone := s.tabZoneAt(slot, tab.ID, s.canMergeTabs(value, self))
+							insertBefore, tabMerge = zone == tabZoneBefore, zone == tabZoneMerge
+						}
+						if tabMerge {
+							s.mergeTabs(value, self)
+						} else {
+							drag.Drop(value, insertBefore)
+						}
+						s.tabDrop = tabDropSide{}
 					}
-					if tabMerge {
-						s.mergeTabs(value, self)
-					} else {
-						drag.Drop(value, insertBefore)
-					}
-					s.tabDrop = tabDropSide{}
 				case "pane":
 					s.clearTabSpringLoad()
-					drag.Drop(value, false)
+					s.draggingPaneID = ""
+					canMerge := drag.Accept(value)
+					canSplit := s.canDropPaneToNewTab(value, s.selectedProjectID)
+					if canSplit {
+						if s.tabDrop.id != tab.ID {
+							zone := s.tabZoneAt(slot, tab.ID, canMerge)
+							insertBefore, tabMerge = zone == tabZoneBefore, zone == tabZoneMerge
+						}
+						s.tabDrop = tabDropSide{}
+						if tabMerge && canMerge {
+							drag.Drop(value, false)
+						} else {
+							idx := tabInsertIndexForProject(s.projection, s.selectedProjectID, tab.ID, insertBefore)
+							s.splitPaneToNewTabAt(value.ID, s.selectedProjectID, idx, false)
+						}
+					} else if canMerge {
+						s.tabDrop = tabDropSide{}
+						drag.Drop(value, false)
+					}
 				}
 			}
 		}
@@ -716,11 +778,23 @@ func (s *Shell) clearTabSpringLoad() {
 }
 
 func (s *Shell) canDropPaneToNewTab(from treeNodeDrag, projectID string) bool {
-	return !s.loading && s.activeInstance != "" && projectID != "" &&
-		from.Instance == s.activeInstance &&
-		from.Kind == "pane" &&
-		paneBelongsToTab(s.projection, from.ID, from.ParentID) &&
-		!tabZoomed(s.projection, from.ParentID)
+	if s.loading || s.activeInstance == "" || projectID == "" ||
+		from.Instance != s.activeInstance ||
+		from.Kind != "pane" ||
+		!paneBelongsToTab(s.projection, from.ID, from.ParentID) ||
+		tabZoomed(s.projection, from.ParentID) {
+		return false
+	}
+	srcTab := tabByID(s.projection, from.ParentID)
+	if srcTab == nil {
+		return false
+	}
+	// Within the same workspace, splitting a single-pane tab into a new tab is
+	// a no-op; require at least two panes in the source tab.
+	if srcTab.ProjectID == projectID && len(panesForTab(s.projection, from.ParentID)) <= 1 {
+		return false
+	}
+	return true
 }
 
 // newTabDropZone hosts the + button and trailing empty bar space, accepting a
@@ -735,14 +809,12 @@ func (s *Shell) newTabDropZone(c *ui.Context, k *gorexColors, project herdr.Proj
 	}
 	if dragged, dropped := ui.Drop[treeNodeDrag](zone); dropped && s.canDropPaneToNewTab(dragged, project.ID) {
 		s.clearTabSpringLoad()
+		s.draggingPaneID = ""
 		dest := treeNodeDrag{Instance: s.activeInstance, Kind: "project", ID: project.ID}
 		if s.onReorder != nil {
 			s.onReorder(dragged, dest, false)
 		} else {
-			s.movePaneDrop(dragged.ID, herdr.PaneMoveDestination{
-				Type:        "new_tab",
-				WorkspaceID: project.ID,
-			})
+			s.splitPaneToNewTabAt(dragged.ID, project.ID, -1, false)
 		}
 	}
 	zone.Children(func() {
@@ -786,22 +858,32 @@ const tabChipGap float32 = 28
 // tabGap is the animated hole beside a chip: closed (0) it takes no room,
 // open it holds the insertion bar.
 func (s *Shell) tabGap(c *ui.Context, w float32, key string, bar bool) ui.Element {
+	return s.tabGapWithHeight(c, w, Controls().RegularHeight, key, bar)
+}
+
+func (s *Shell) tabGapWithHeight(c *ui.Context, w, h float32, key string, bar bool) ui.Element {
 	t := c.Theme()
-	gap := ui.Box(c.Key("tabgap:" + key)).Width(w).Height(Controls().RegularHeight).Shrink(0).PassThrough().Center().
+	gap := ui.Box(c.Key("tabgap:" + key)).Width(w).Height(h).Shrink(0).PassThrough().Center().
 		Transition(ui.ElementTransition{Size: true, Duration: motionRow})
 	if w > 0 && bar {
+		barH := max(h-8, 12)
 		gap.Children(func() {
-			ui.Box(c).Width(3).Height(Controls().RegularHeight - 8).Radius(1.5).Background(t.Accent.Alpha(0.85)).PassThrough()
+			ui.Box(c).Width(3).Height(barH).Radius(1.5).Background(t.Accent.Alpha(0.85)).PassThrough()
 		})
 	}
 	return gap
 }
 
-// closeTabChip is a chip's ×: a Herdr Tab goes through the shared close confirm.
-func (s *Shell) closeTabChip(tab titlebarTab) {
+// closeTabAction routes every Tab close entry (titlebar chip, sidebar tree,
+// right panel tab bar, titlebar Actions menu, ⌘W) through one shared confirm
+// dialog that warns when active or waiting agents live inside the Tab.
+func (s *Shell) closeTabAction(tabID string) {
+	if tabID == "" {
+		return
+	}
 	body := "This closes the selected Herdr Tab and all Panes in it."
 	active := 0
-	for _, pane := range panesForTab(s.projection, tab.ID) {
+	for _, pane := range panesForTab(s.projection, tabID) {
 		if a := s.paneAgent(pane.ID); a != nil && (a.Status == "working" || a.Status == "blocked") {
 			active++
 		}
@@ -809,7 +891,12 @@ func (s *Shell) closeTabChip(tab titlebarTab) {
 	if active > 0 {
 		body = "This closes the selected Herdr Tab and all Panes in it (" + itoa(active) + " active or waiting agent" + pluralS(active) + " will be stopped)."
 	}
-	s.openConfirm("close-tab", tab.ID, "Close Tab?", body)
+	s.openConfirm("close-tab", tabID, "Close Tab?", body)
+}
+
+// closeTabChip is a chip's ×: a Herdr Tab goes through the shared close confirm.
+func (s *Shell) closeTabChip(tab titlebarTab) {
+	s.closeTabAction(tab.ID)
 }
 
 // firstLetter is the glyph a compact chip falls back to when it has no mark.

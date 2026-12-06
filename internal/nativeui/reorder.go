@@ -8,6 +8,7 @@ package nativeui
  */
 
 import (
+	"log/slog"
 	"sort"
 
 	"github.com/thewei/solco/internal/herdr"
@@ -30,10 +31,19 @@ type treeRowDrag struct {
 	// verb (a Tab dropped on the middle of another Tab row).
 	CanMerge func(treeNodeDrag) bool
 	Merge    func(treeNodeDrag)
+	// AcceptPaneSplit / DropPaneSplit let a dragged Pane from a multi-pane Tab
+	// drop onto the top/bottom edges of a sidebar Tab row to split out into a
+	// brand-new Tab at that exact slot.
+	AcceptPaneSplit func(treeNodeDrag) bool
+	DropPaneSplit   func(treeNodeDrag, bool)
 }
 
 func (d *treeRowDrag) canMerge(source treeNodeDrag) bool {
 	return d.CanMerge != nil && d.Merge != nil && d.CanMerge(source)
+}
+
+func (d *treeRowDrag) acceptPaneSplit(source treeNodeDrag) bool {
+	return d.AcceptPaneSplit != nil && d.DropPaneSplit != nil && d.AcceptPaneSplit(source)
 }
 
 // treeDragFor binds a row's drop target to the current authoritative
@@ -136,6 +146,7 @@ func dropInsertionIndex(ids []string, source, target string, before bool) (int, 
 }
 
 func (s *Shell) reorderTree(from, to treeNodeDrag, before bool) {
+	s.draggingPaneID = ""
 	if !s.canReorderTree(from, to) {
 		return
 	}
@@ -307,6 +318,111 @@ type paneMover interface {
 	SwapPanes(session, sourceID, targetID string) (herdr.Projection, error)
 }
 
+// paneTabMover extends paneMover with tab reordering so splitting a pane out
+// into a new tab at a specific tab-bar gap can be verified cleanly in tests.
+type paneTabMover interface {
+	paneMover
+	MoveTab(session, tabID string, index uint) (herdr.Projection, error)
+}
+
+// tabInsertIndexForProject returns the 0-based Herdr tab-list slot immediately
+// before or after targetTabID within projectID, or -1 if targetTabID is absent.
+func tabInsertIndexForProject(p herdr.Projection, projectID, targetTabID string, before bool) int {
+	tabs := tabsForProject(p, projectID)
+	for i, tab := range tabs {
+		if tab.ID == targetTabID {
+			if before {
+				return i
+			}
+			return i + 1
+		}
+	}
+	return -1
+}
+
+// runSplitPaneToNewTabAt extracts paneID into a new tab in workspaceID and,
+// when insertIndex >= 0, moves the newly created tab to that exact slot.
+func runSplitPaneToNewTabAt(m paneTabMover, instance, paneID, workspaceID string, existing map[string]bool, insertIndex int) (herdr.Projection, string, error) {
+	proj, err := m.MovePane(instance, paneID, herdr.PaneMoveDestination{
+		Type:        "new_tab",
+		WorkspaceID: workspaceID,
+	}, true)
+	if err != nil {
+		return proj, "", err
+	}
+	newTabID := ""
+	curIdx := -1
+	tabs := tabsForProject(proj, workspaceID)
+	for i, tab := range tabs {
+		if !existing[tab.ID] {
+			newTabID = tab.ID
+			curIdx = i
+			break
+		}
+	}
+	if insertIndex >= 0 && newTabID != "" && curIdx >= 0 {
+		if insertIndex > len(tabs) {
+			insertIndex = len(tabs)
+		}
+		if insertIndex != curIdx && insertIndex != curIdx+1 {
+			moved, moveErr := m.MoveTab(instance, newTabID, uint(insertIndex))
+			if moveErr != nil {
+				return proj, newTabID, moveErr
+			}
+			proj = moved
+		}
+	}
+	return proj, newTabID, nil
+}
+
+// splitPaneToNewTabAt splits paneID out of its multi-pane tab into a new
+// standalone tab in workspaceID at insertIndex (-1 appends at the end). When
+// sidePanel is true, the new tab is selected inside the right panel without
+// disturbing center Agent/Chat/Terminal selection.
+func (s *Shell) splitPaneToNewTabAt(paneID, workspaceID string, insertIndex int, sidePanel bool) {
+	s.draggingPaneID = ""
+	s.clearTabSpringLoad()
+	s.tabDrop = tabDropSide{}
+	if paneID == "" || workspaceID == "" || s.activeInstance == "" || s.runtime == nil || s.loading {
+		return
+	}
+	instance := s.activeInstance
+	existing := make(map[string]bool)
+	for _, tab := range tabsForProject(s.projection, workspaceID) {
+		existing[tab.ID] = true
+	}
+	if sidePanel {
+		s.dispatch(func() {
+			projection, newTabID, err := runSplitPaneToNewTabAt(s.runtime, instance, paneID, workspaceID, existing, insertIndex)
+			s.applyOnWindow(func() {
+				if err != nil {
+					slog.Warn("side panel split pane to new tab failed", "pane_id", paneID, "workspace", workspaceID, "error", err)
+					s.pendingToast = "Could not move pane to new tab"
+					return
+				}
+				if s.activeInstance != instance {
+					return
+				}
+				if newTabID != "" {
+					s.sidePanel.termTabID = newTabID
+					s.sidePanel.termPaneID = ""
+					if s.sidePanel.termTabByProject == nil {
+						s.sidePanel.termTabByProject = make(map[string]string)
+					}
+					s.sidePanel.termTabByProject[workspaceID] = newTabID
+					s.sidePanel.focusTerminal = true
+				}
+				s.applyMutationResult(projection, false)
+			})
+		})
+		return
+	}
+	s.mutateSelecting(func() (herdr.Projection, error) {
+		proj, _, err := runSplitPaneToNewTabAt(s.runtime, instance, paneID, workspaceID, existing, insertIndex)
+		return proj, err
+	})
+}
+
 // runTabMerge performs the plan one pane.move at a time. Each step follows its
 // Pane (and the anchor it lands beside) through the previous result, so a
 // runtime that renumbers Panes on a move cannot send the next one astray.
@@ -341,9 +457,14 @@ func (s *Shell) canDragPaneCard(paneID string) bool {
 }
 
 func (s *Shell) canDragPaneCardInTab(paneID, tabID string) bool {
-	return !s.loading && s.activeInstance != "" && tabID != "" &&
-		!tabZoomed(s.projection, tabID) &&
-		paneBelongsToTab(s.projection, paneID, tabID)
+	if s.loading || s.activeInstance == "" || tabID == "" ||
+		tabZoomed(s.projection, tabID) ||
+		!paneBelongsToTab(s.projection, paneID, tabID) {
+		return false
+	}
+	return len(panesForTab(s.projection, tabID)) > 1 ||
+		len(s.projection.Tabs) > 1 ||
+		len(s.projection.Projects) > 1
 }
 
 func (s *Shell) canDropOnPaneCard(from treeNodeDrag, toPaneID, tabID string) bool {
@@ -486,6 +607,7 @@ func runSplitPane(m paneMover, instance string, moved herdr.Pane, sameTab bool, 
 }
 
 func (s *Shell) swapPaneDrop(from, to, tabID string) {
+	s.draggingPaneID = ""
 	if !s.canDropOnPaneCard(treeNodeDrag{
 		Instance: s.activeInstance,
 		Kind:     "pane",
@@ -501,6 +623,7 @@ func (s *Shell) swapPaneDrop(from, to, tabID string) {
 }
 
 func (s *Shell) movePaneDrop(paneID string, dest herdr.PaneMoveDestination) {
+	s.draggingPaneID = ""
 	instance := s.activeInstance
 	if s.isSidePanelPane(paneID) || s.isSidePanelTab(dest.TabID) {
 		if dest.Type == "tab" && dest.TabID != "" {

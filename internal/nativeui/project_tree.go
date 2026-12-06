@@ -163,6 +163,14 @@ func (s *Shell) renderProjectTabs(c *ui.Context, project herdr.Project, tabs []h
 				rowLabel = panes[0].Label
 			}
 		}
+		tabDrag := s.treeDragFor(treeNodeDrag{s.activeInstance, "tab", project.ID, tab.ID})
+		tabDrag.AcceptPaneSplit = func(source treeNodeDrag) bool {
+			return s.canDropPaneToNewTab(source, project.ID)
+		}
+		tabDrag.DropPaneSplit = func(source treeNodeDrag, before bool) {
+			idx := tabInsertIndexForProject(s.projection, project.ID, tab.ID, before)
+			s.splitPaneToNewTabAt(source.ID, project.ID, idx, false)
+		}
 		row := treeRow(c, treeRowSpec{
 			Height:     s.sidebarRowHeight(),
 			Key:        "tab:" + tab.ID,
@@ -177,7 +185,7 @@ func (s *Shell) renderProjectTabs(c *ui.Context, project herdr.Project, tabs []h
 			StatusSlot: true,
 			Activity:   tabAct,
 			Count:      tabCount,
-			Drag:       s.treeDragFor(treeNodeDrag{s.activeInstance, "tab", project.ID, tab.ID}),
+			Drag:       tabDrag,
 		})
 		if row.Clicked() {
 			if singleFilteredPane {
@@ -269,6 +277,56 @@ func (s *Shell) renderProjectTabs(c *ui.Context, project herdr.Project, tabs []h
 			row.ContextMenu(func(m *ui.Menu) { s.paneOverflowItems(m, pane.ID, label) })
 		}
 	}
+	// Trailing drop slot for the sidebar tab list: when dragging a pane from a
+	// multi-pane tab, dropping here splits it out as a new tab at the end.
+	s.sidebarTabsTailDropZone(c, project.ID, baseDepth)
+}
+
+func (s *Shell) sidebarTabsTailDropZone(c *ui.Context, projectID string, baseDepth int) {
+	if projectID == "" {
+		return
+	}
+	draggingMulti := false
+	if s.draggingPaneID != "" {
+		if p := paneByID(s.projection, s.draggingPaneID); p != nil {
+			draggingMulti = s.canDropPaneToNewTab(treeNodeDrag{
+				Instance: s.activeInstance,
+				Kind:     "pane",
+				ParentID: p.TabID,
+				ID:       p.ID,
+			}, projectID)
+		}
+	}
+	t := c.Theme()
+	zone := ui.Row(c.Key(fmt.Sprintf("sidebar-tabs-tail-drop:%d:%s", baseDepth, projectID))).FillWidth().
+		Padding(0, treeRowPad, 0, treeRowPad+float32(baseDepth)*14).
+		AlignItems(ui.Center).Gap(Spacing().XS).Radius(6).Clip()
+	paneOver := false
+	if dragged, over := ui.DragOver[treeNodeDrag](zone); over && s.canDropPaneToNewTab(dragged, projectID) {
+		paneOver = true
+	}
+	if dragged, dropped := ui.Drop[treeNodeDrag](zone); dropped && s.canDropPaneToNewTab(dragged, projectID) {
+		s.splitPaneToNewTabAt(dragged.ID, projectID, -1, false)
+	}
+	targetH := float32(0)
+	if draggingMulti || paneOver {
+		targetH = 26
+	}
+	h := zone.Animate("h", targetH, dropGhostAnim)
+	zone.Height(h)
+	if h <= 2 {
+		return
+	}
+	if paneOver {
+		zone.Background(t.Accent.Alpha(0.16)).Border(1.5, t.Accent)
+	} else {
+		zone.Background(t.Accent.Alpha(0.06)).Border(1, t.Accent.Alpha(0.30))
+	}
+	zone.Children(func() {
+		ui.Icon(c, iconPlus).Size(12, 12).TextColor(t.Accent).Shrink(0).PassThrough()
+		ui.Text(c, "Drop to New Tab").FontSize(Typography().Caption).FontWeight(WeightSemibold).
+			TextColor(t.Accent).SingleLine().PassThrough()
+	})
 }
 
 // tabRowMark picks a single-pane Tab row's leading mark (2026-10-06 A5):
@@ -396,7 +454,7 @@ func (s *Shell) tabMenuItems(m *ui.Menu, tab herdr.Tab) {
 	}
 	m.Separator()
 	if m.Item("Close Tab…").Chosen() {
-		s.openConfirm("close-tab", tab.ID, "Close Tab?", "This closes the selected Herdr Tab and all Panes in it.")
+		s.closeTabAction(tab.ID)
 	}
 }
 

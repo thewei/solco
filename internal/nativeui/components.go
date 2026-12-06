@@ -380,19 +380,38 @@ func treeRow(c *ui.Context, spec treeRowSpec) ui.Element {
 			}
 			value, over := ui.DragOver[treeNodeDrag](container)
 			_, y, _ := container.PointerPosition()
-			if over && drag.Accept(value) {
-				row.Background(t.Accent.Alpha(0.13))
-				switch zone := treeRowZone(y, height, drag.canMerge(value)); {
-				case zone == tabZoneMerge:
-					// The middle of a Tab row folds the dragged Tab into it: the
-					// whole row is the target, no insertion bar.
-					row.Background(t.Accent.Alpha(0.22)).Border(1.5, t.Accent)
-				case zone == tabZoneBefore && value.Kind == drag.Value.Kind:
-					before.Height(7).Background(t.Accent.Alpha(0.65))
+			paneSplit := value.Kind == "pane" && drag.Value.Kind == "tab" && drag.acceptPaneSplit(value)
+			if over && (drag.Accept(value) || paneSplit) {
+				if paneSplit {
+					canMerge := drag.Accept(value)
+					switch zone := treeRowZone(y, height, canMerge); {
+					case zone == tabZoneMerge:
+						row.Background(t.Accent.Alpha(0.22)).Border(1.5, t.Accent)
+					case zone == tabZoneBefore:
+						before.Height(7).Background(t.Accent.Alpha(0.65))
+					}
+				} else {
+					row.Background(t.Accent.Alpha(0.13))
+					switch zone := treeRowZone(y, height, drag.canMerge(value)); {
+					case zone == tabZoneMerge:
+						// The middle of a Tab row folds the dragged Tab into it: the
+						// whole row is the target, no insertion bar.
+						row.Background(t.Accent.Alpha(0.22)).Border(1.5, t.Accent)
+					case zone == tabZoneBefore && value.Kind == drag.Value.Kind:
+						before.Height(7).Background(t.Accent.Alpha(0.65))
+					}
 				}
 			}
-			if value, dropped := ui.Drop[treeNodeDrag](container); dropped && drag.Accept(value) {
-				if zone := treeRowZone(y, height, drag.canMerge(value)); zone == tabZoneMerge {
+			if value, dropped := ui.Drop[treeNodeDrag](container); dropped && (drag.Accept(value) || (value.Kind == "pane" && drag.Value.Kind == "tab" && drag.acceptPaneSplit(value))) {
+				if value.Kind == "pane" && drag.Value.Kind == "tab" && drag.acceptPaneSplit(value) {
+					canMerge := drag.Accept(value)
+					zone := treeRowZone(y, height, canMerge)
+					if zone == tabZoneMerge && canMerge {
+						drag.Drop(value, false)
+					} else {
+						drag.DropPaneSplit(value, zone == tabZoneBefore)
+					}
+				} else if zone := treeRowZone(y, height, drag.canMerge(value)); zone == tabZoneMerge {
 					drag.Merge(value)
 				} else {
 					drag.Drop(value, zone == tabZoneBefore)
@@ -539,8 +558,13 @@ func treeRow(c *ui.Context, spec treeRowSpec) ui.Element {
 			value, over := ui.DragOver[treeNodeDrag](container)
 			_, y, _ := container.PointerPosition()
 			afterHeight := float32(0)
-			if over && drag.Accept(value) && treeRowZone(y, height, drag.canMerge(value)) == tabZoneAfter {
-				afterHeight = 7
+			if over {
+				paneSplit := value.Kind == "pane" && drag.Value.Kind == "tab" && drag.acceptPaneSplit(value)
+				if paneSplit && treeRowZone(y, height, drag.Accept(value)) == tabZoneAfter {
+					afterHeight = 7
+				} else if !paneSplit && drag.Accept(value) && treeRowZone(y, height, drag.canMerge(value)) == tabZoneAfter {
+					afterHeight = 7
+				}
 			}
 			ui.Box(c).Height(afterHeight).PassThrough().
 				Background(t.Accent.Alpha(0.65)).
