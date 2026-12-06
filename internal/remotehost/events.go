@@ -78,7 +78,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request, dev Device
 		}
 	}()
 	// One-off frames the Mac raises itself (an automation's step), queued per socket.
-	notices, unsubscribe := s.subscribeNotices()
+	notices, unsubscribe := s.subscribeNotices(dev.ID)
 	defer unsubscribe()
 	go func() {
 		for {

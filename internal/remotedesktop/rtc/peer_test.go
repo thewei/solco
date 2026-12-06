@@ -337,3 +337,55 @@ func TestAnswerNegotiatesHighOnlyWhenAllowedAndOffered(t *testing.T) {
 		})
 	}
 }
+
+func TestTrickleAnswerReturnsImmediatelyAndStreamsCandidates(t *testing.T) {
+	phonePC, err := webrtc.NewPeerConnection(webrtc.Configuration{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer phonePC.Close()
+	if _, err := phonePC.AddTransceiverFromKind(webrtc.RTPCodecTypeVideo, webrtc.RTPTransceiverInit{Direction: webrtc.RTPTransceiverDirectionRecvonly}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := phonePC.CreateDataChannel(ChannelControl, nil); err != nil {
+		t.Fatal(err)
+	}
+	offer, err := phonePC.CreateOffer(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := phonePC.SetLocalDescription(offer); err != nil {
+		t.Fatal(err)
+	}
+
+	gotCand := make(chan ICECandidate, 8)
+	start := time.Now()
+	peer, ansSDP, err := Answer(context.Background(), phonePC.LocalDescription().SDP, Options{
+		IncludeLoopback: true,
+		Trickle:         true,
+		OnCandidate: func(c ICECandidate) {
+			select {
+			case gotCand <- c:
+			default:
+			}
+		},
+	})
+	if err != nil {
+		t.Fatalf("trickle Answer: %v", err)
+	}
+	defer peer.Close()
+	if took := time.Since(start); took > 500*time.Millisecond {
+		t.Fatalf("trickle Answer should return immediately without waiting for gather, took %v", took)
+	}
+	if ansSDP == "" {
+		t.Fatal("empty answer SDP")
+	}
+	select {
+	case c := <-gotCand:
+		if c.Candidate == "" {
+			t.Fatal("empty trickled candidate")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("expected at least one trickled local candidate")
+	}
+}

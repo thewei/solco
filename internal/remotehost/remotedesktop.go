@@ -29,8 +29,15 @@ type RemoteDesktop interface {
 	DisconnectDevice(deviceID string)
 }
 
+// RemoteDesktopTrickle is optionally implemented by *remotedesktop.Service to exchange incremental ICE candidates.
+type RemoteDesktopTrickle interface {
+	SetOnICECandidate(fn func(deviceID, sessionID string, cand protocol.ICECandidate))
+	AddICECandidates(deviceID, sessionID string, candidates []protocol.ICECandidate) error
+}
+
 // offerBodyLimit bounds one SDP offer body (a real one is a few KiB).
 const offerBodyLimit = 96 << 10
+const iceBodyLimit = 32 << 10
 
 func (s *Server) remoteDesktopOn() bool {
 	return s.opts.RemoteDesktop != nil && s.opts.RemoteDesktop.Enabled()
@@ -62,6 +69,34 @@ func (s *Server) handleRemoteDesktopSession(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	writeJSON(w, http.StatusOK, answer)
+}
+
+func (s *Server) handleRemoteDesktopICE(w http.ResponseWriter, r *http.Request, dev Device) {
+	if !s.remoteDesktopOn() {
+		writeError(w, http.StatusNotFound, string(protocol.CodeDisabled), "")
+		return
+	}
+	trickle, ok := s.opts.RemoteDesktop.(RemoteDesktopTrickle)
+	if !ok {
+		writeError(w, http.StatusNotFound, string(protocol.CodeUnavailable), "")
+		return
+	}
+	sessionID := r.PathValue("id")
+	if sessionID == "" {
+		writeError(w, http.StatusBadRequest, string(protocol.CodeBadRequest), "")
+		return
+	}
+	var batch protocol.ICECandidatesBatch
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, iceBodyLimit)).Decode(&batch); err != nil {
+		writeError(w, http.StatusBadRequest, string(protocol.CodeBadRequest), "")
+		return
+	}
+	if err := trickle.AddICECandidates(dev.ID, sessionID, batch.Candidates); err != nil {
+		code := protocol.CodeOf(err)
+		writeError(w, remoteDesktopStatus(code), string(code), "")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // remoteDesktopStatus maps a stable refusal code to its HTTP status. Bodies carry the code only —

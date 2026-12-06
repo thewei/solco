@@ -205,6 +205,8 @@ type InfoCapabilities struct {
 	Region bool `json:"region,omitempty"`
 	// Native: `view.region` with `native` is answered too (the whole picture at the display's own pixels). Announced with Region.
 	Native bool `json:"native,omitempty"`
+	// TrickleICE: incremental ICE candidates over POST /remote-desktop/session/{id}/ice and WS /events rd.ice.
+	TrickleICE bool `json:"trickleIce,omitempty"`
 }
 
 // StageScale is the pixel density of the Stage: always 2× (Retina), whatever the Mac's own displays are.

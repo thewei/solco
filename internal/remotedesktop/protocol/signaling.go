@@ -44,6 +44,20 @@ type Offer struct {
 	WindowID   string    `json:"windowId,omitempty"`
 	Viewport   *Viewport `json:"viewport,omitempty"`
 	StageWidth float64   `json:"stageWidth,omitempty"`
+	// Trickle requests immediate Answer return without waiting for ICE gathering; candidates stream incrementally.
+	Trickle bool `json:"trickle,omitempty"`
+}
+
+// ICECandidate is one trickle ICE candidate (same shape as WebRTC RTCIceCandidateInit). Never log Candidate verbatim.
+type ICECandidate struct {
+	Candidate     string  `json:"candidate"`
+	SDPMid        *string `json:"sdpMid,omitempty"`
+	SDPMLineIndex *uint16 `json:"sdpMLineIndex,omitempty"`
+}
+
+// ICECandidatesBatch is POST /remote-desktop/session/{id}/ice.
+type ICECandidatesBatch struct {
+	Candidates []ICECandidate `json:"candidates"`
 }
 
 // Answer is the reply to an accepted Offer.

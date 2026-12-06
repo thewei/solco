@@ -108,11 +108,13 @@ type Service struct {
 	cfg Config
 	log *slog.Logger
 
-	mu       sync.Mutex
-	settings Settings
-	opening  bool // an offer is in approval / setup: counts as busy
-	active   *session.Session
-	closed   bool
+	mu             sync.Mutex
+	settings       Settings
+	opening        bool // an offer is in approval / setup: counts as busy
+	active         *session.Session
+	activePeer     *rtc.Peer
+	onICECandidate func(deviceID, sessionID string, cand protocol.ICECandidate)
+	closed         bool
 
 	approvalTimeout time.Duration
 	pending         pendingRestore
@@ -200,7 +202,7 @@ func (s *Service) Info(ctx context.Context) protocol.Info {
 	default:
 		info.State = protocol.StateReady
 	}
-	info.Capabilities = &protocol.InfoCapabilities{ScrollFling: true}
+	info.Capabilities = &protocol.InfoCapabilities{ScrollFling: true, TrickleICE: true}
 	if ms, ok := s.cfg.Backend.(platform.MediaSupport); ok && ms.ClipboardMediaSupported() {
 		info.Capabilities.ClipboardMedia = true
 	}
@@ -328,8 +330,17 @@ func (s *Service) Open(ctx context.Context, device protocol.DeviceInfo, offer pr
 		return protocol.Answer{}, err
 	}
 	peer, sdp, err := rtc.Answer(ctx, offer.SDP, rtc.Options{
-		ICEServers: s.iceServersFor(ctx, offer.SDP), InterfaceFilter: s.cfg.InterfaceFilter,
+		ICEServers: s.iceServersFor(ctx, offer.SDP, offer.Trickle), InterfaceFilter: s.cfg.InterfaceFilter,
 		StartKbps: protocol.Specs[tier].WithFPS(offer.FPS).BitrateKbps, AllowHigh: true,
+		Trickle: offer.Trickle,
+		OnCandidate: func(c rtc.ICECandidate) {
+			s.mu.Lock()
+			fn := s.onICECandidate
+			s.mu.Unlock()
+			if fn != nil {
+				fn(device.ID, id, protocol.ICECandidate{Candidate: c.Candidate, SDPMid: c.SDPMid, SDPMLineIndex: c.SDPMLineIndex})
+			}
+		},
 		Trace: func(event string, kv ...any) {
 			s.log.Info("remote desktop "+event, append([]any{"session", id}, kv...)...)
 		},
@@ -364,6 +375,7 @@ func (s *Service) Open(ctx context.Context, device protocol.DeviceInfo, offer pr
 		return protocol.Answer{}, protocol.Errf(protocol.CodeDisabled, "off")
 	}
 	s.active = sess
+	s.activePeer = peer
 	s.mu.Unlock()
 	sess.Attach(peer)
 	s.log.Info("remote desktop session admitted", "session", id, "device", device.ID, "mode", string(mode), "tier", string(tier),
@@ -405,10 +417,34 @@ func (s *Service) authorize(ctx context.Context, device protocol.DeviceInfo, mod
 	return dec, nil
 }
 
+// SetOnICECandidate registers the callback that forwards Mac trickle ICE candidates to the paired device.
+func (s *Service) SetOnICECandidate(fn func(deviceID, sessionID string, cand protocol.ICECandidate)) {
+	s.mu.Lock()
+	s.onICECandidate = fn
+	s.mu.Unlock()
+}
+
+// AddICECandidates applies trickled remote ICE candidates from deviceID to its active session.
+func (s *Service) AddICECandidates(deviceID, sessionID string, candidates []protocol.ICECandidate) error {
+	s.mu.Lock()
+	act, peer := s.active, s.activePeer
+	s.mu.Unlock()
+	if act == nil || peer == nil || act.ID() != sessionID || act.DeviceID() != deviceID {
+		return protocol.Errf(protocol.CodeBadRequest, "unknown session")
+	}
+	for _, c := range candidates {
+		if err := peer.AddICECandidate(rtc.ICECandidate{Candidate: c.Candidate, SDPMid: c.SDPMid, SDPMLineIndex: c.SDPMLineIndex}); err != nil {
+			return protocol.Errf(protocol.CodeBadRequest, "candidate")
+		}
+	}
+	return nil
+}
+
 func (s *Service) ended(sess *session.Session) {
 	s.mu.Lock()
 	if s.active == sess {
 		s.active = nil
+		s.activePeer = nil
 	}
 	s.mu.Unlock()
 	s.changed()
@@ -476,8 +512,9 @@ func newID() string {
 // gathered reflexive or relayed candidates itself (it asks for ICE servers only off-LAN), so its offer
 // says so; a phone on the LAN or Tailscale offers host candidates alone and a dead STUN server must never
 // delay it.
-func (s *Service) iceServersFor(ctx context.Context, sdp string) []rtc.ICEServer {
-	if s.cfg.ICEServers == nil || !offersOffLAN(sdp) {
+func (s *Service) iceServersFor(ctx context.Context, sdp string, trickle ...bool) []rtc.ICEServer {
+	wantTrickle := len(trickle) > 0 && trickle[0]
+	if s.cfg.ICEServers == nil || (!wantTrickle && !offersOffLAN(sdp)) {
 		return nil
 	}
 	return s.cfg.ICEServers(ctx)

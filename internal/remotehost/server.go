@@ -17,6 +17,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/thewei/solco/internal/remotedesktop/protocol"
+
 	"github.com/thewei/solco/internal/chatsession"
 	"github.com/thewei/solco/internal/herdr"
 	"github.com/thewei/solco/internal/history"
@@ -204,7 +206,7 @@ type Server struct {
 	paRevision     uint64                           // Assistants change counter (NotifyPersonalAgent)
 	paNeeds        int                              // the last "needs you" count NotifyPersonalAgent saw
 	paNeedsKnown   bool                             // paNeeds is set (the first call only records)
-	notices        map[chan map[string]any]struct{} // open events sockets' queues for one-off frames (NotifyAutomation)
+	notices        map[chan map[string]any]string // open events sockets' queues -> deviceID (NotifyAutomation / NotifyDevice)
 	netStop        chan struct{}                    // closed by Close; stops the address watcher (watch.go)
 	netDone        chan struct{}                    // closed by the watcher goroutine on exit; Close joins it
 
@@ -256,6 +258,15 @@ func New(opts Options) (*Server, error) {
 	}
 	devices.OnRevoke(s.closeDevice)
 	devices.OnRevokeKey(s.disconnectKey)
+	if trickle, ok := opts.RemoteDesktop.(RemoteDesktopTrickle); ok {
+		trickle.SetOnICECandidate(func(deviceID, sessionID string, cand protocol.ICECandidate) {
+			s.NotifyDevice(deviceID, map[string]any{
+				"t":         "rd.ice",
+				"sessionId": sessionID,
+				"candidate": cand,
+			})
+		})
+	}
 	return s, nil
 }
 
@@ -701,6 +712,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST "+apiPrefix+"/voice/transcribe", s.auth(s.handleVoiceTranscribe))
 	mux.Handle("GET "+apiPrefix+"/remote-desktop", s.auth(s.handleRemoteDesktopInfo))
 	mux.Handle("POST "+apiPrefix+"/remote-desktop/session", s.auth(s.handleRemoteDesktopSession))
+	mux.Handle("POST "+apiPrefix+"/remote-desktop/session/{id}/ice", s.auth(s.handleRemoteDesktopICE))
 	mux.Handle("GET "+apiPrefix+"/sessions/{id}/conversation", s.auth(s.handleSessionConversation))
 	mux.Handle("POST "+apiPrefix+"/sessions/{id}/continue", s.auth(s.handleSessionContinue))
 	mux.Handle("POST "+apiPrefix+"/sessions/{id}/trash", s.auth(s.handleSessionTrash))
@@ -1153,14 +1165,33 @@ func (s *Server) NotifyAutomation(kind, name, runID string) {
 	}
 }
 
-// subscribeNotices registers one events socket's frame queue.
-func (s *Server) subscribeNotices() (q chan map[string]any, unsubscribe func()) {
-	q = make(chan map[string]any, 16)
+// NotifyDevice sends a one-off frame to all open /events sockets belonging to deviceID (e.g. trickle ICE candidates).
+func (s *Server) NotifyDevice(deviceID string, frame map[string]any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for q, owner := range s.notices {
+		if owner != deviceID {
+			continue
+		}
+		select {
+		case q <- frame:
+		default:
+		}
+	}
+}
+
+// subscribeNotices registers one events socket's frame queue (optionally scoped to a deviceID).
+func (s *Server) subscribeNotices(deviceID ...string) (q chan map[string]any, unsubscribe func()) {
+	owner := ""
+	if len(deviceID) > 0 {
+		owner = deviceID[0]
+	}
+	q = make(chan map[string]any, 64)
 	s.mu.Lock()
 	if s.notices == nil {
-		s.notices = map[chan map[string]any]struct{}{}
+		s.notices = map[chan map[string]any]string{}
 	}
-	s.notices[q] = struct{}{}
+	s.notices[q] = owner
 	s.mu.Unlock()
 	return q, func() {
 		s.mu.Lock()

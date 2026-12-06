@@ -65,6 +65,13 @@ type ICEServer struct {
 	Credential string
 }
 
+// ICECandidate is one trickle ICE candidate (never logged verbatim).
+type ICECandidate struct {
+	Candidate     string
+	SDPMid        *string
+	SDPMLineIndex *uint16
+}
+
 // State is the transport state surfaced to the session.
 type State string
 
@@ -106,6 +113,9 @@ type Options struct {
 	// AllowHigh lets the answer use H.264 High when the phone's offer lists it (it is better at the same bitrate); false
 	// keeps Constrained Baseline, which every phone decodes.
 	AllowHigh bool
+	// Trickle returns the Answer SDP immediately after SetLocalDescription and streams local ICE candidates via OnCandidate.
+	Trickle     bool
+	OnCandidate func(ICECandidate)
 	// Trace receives link diagnostics (ICE state, nominated pair types — never addresses); nil is silent.
 	Trace    func(event string, kv ...any)
 	Handlers Handlers
@@ -272,6 +282,15 @@ func Answer(ctx context.Context, offerSDP string, opts Options) (*Peer, string, 
 		if c == nil {
 			return
 		}
+		if opts.Trickle && opts.OnCandidate != nil {
+			init := c.ToJSON()
+			opts.OnCandidate(ICECandidate{
+				Candidate:     init.Candidate,
+				SDPMid:        init.SDPMid,
+				SDPMLineIndex: init.SDPMLineIndex,
+			})
+			return
+		}
 		if hostOnly && c.Typ == webrtc.ICECandidateTypeHost {
 			earlyOnce.Do(func() { time.AfterFunc(gatherHostGrace, func() { close(early) }) })
 			return
@@ -283,18 +302,38 @@ func Answer(ctx context.Context, offerSDP string, opts Options) (*Peer, string, 
 	if err := pc.SetLocalDescription(answer); err != nil {
 		return fail(err)
 	}
-	select {
-	case <-gathered:
-	case <-early:
-	case <-time.After(gatherTimeout):
-	case <-ctx.Done():
-		return fail(ctx.Err())
+	if !opts.Trickle {
+		select {
+		case <-gathered:
+		case <-early:
+		case <-time.After(gatherTimeout):
+		case <-ctx.Done():
+			return fail(ctx.Err())
+		}
 	}
 	ld := pc.LocalDescription()
 	if ld == nil {
 		return fail(errors.New("rtc: no local description"))
 	}
 	return p, ld.SDP, nil
+}
+
+// AddICECandidate adds one trickled remote ICE candidate to the live peer connection.
+func (p *Peer) AddICECandidate(c ICECandidate) error {
+	if c.Candidate == "" {
+		return nil
+	}
+	p.mu.Lock()
+	closed := p.closed
+	p.mu.Unlock()
+	if closed {
+		return nil
+	}
+	return p.pc.AddICECandidate(webrtc.ICECandidateInit{
+		Candidate:     c.Candidate,
+		SDPMid:        c.SDPMid,
+		SDPMLineIndex: c.SDPMLineIndex,
+	})
 }
 
 // ErrBadOffer marks an offer Pion could not accept.
