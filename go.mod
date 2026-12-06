@@ -5,13 +5,13 @@ go 1.27.3
 tool github.com/egoist/mygo/cmd/mygo
 
 // LOCAL FRAMEWORK PATCH (F146/F147 + OSC 7501 + tray, user-approved):
-// the vendored fork under third_party/mygo is v0.11.1 plus six local
+// the vendored fork under third_party/mygo is v0.11.1 plus seven local
 // deltas — terminal Options.LocalDragSelect (scrollback panes select
 // text and get a right-click menu while the wheel keeps reporting),
 // multi-display tray flyout anchoring and the tray popover following the
 // anchor's space on macOS, the OSC 7501 program-status scanner
 // (Options.OnProgramStatus / OnProgramStatusControl), terminal
-// SelectionText/SelectAll/AltScreen helpers, and the page's
+// SelectionText/SelectAll/AltScreen helpers, an Options.NoContextMenu switch, and the page's
 // bridge posting through the scheme handler instead of
 // WKScriptMessageHandler (JavaScriptCore heap-collector crash). Remove
 // this replace, bump the pin, and delete third_party/mygo once upstream

@@ -1,11 +1,22 @@
 # Local patch over mygo v0.11.1
 
-Six deltas (1, 3, 4, 5, 6, 7), re-applied by hand after every pin bump. They live outside
+Seven deltas (1, 3, 4, 5, 6, 7, 8), re-applied by hand after every pin bump. They live outside
 Solco and stay as small as deletion allows. The numbering keeps its gap:
 the former Delta 2 (a field focuses its input) is gone — upstream #793
 ships the same delegation (`ui/input.go` `Focus` hands the focus to
 `focusTo`, set in `ui/combobox.go` `field`), and the vendored copy took
 upstream's version wholesale.
+
+## Delta 8: terminal context menu can be turned off at runtime (2026-12-06)
+
+`plugins/terminal`: adds `Options.NoContextMenu`, `Terminal.SetNoContextMenu(bool)` and
+`Terminal.SetRightClick(RightClickAction)` so Solco can attach its own context menu
+(with submenus) to the terminal view without colliding with the built-in one, and can
+follow a changed right-click setting on a live terminal.
+
+Site: the option field and two lock-guarded setters in `plugins/terminal/terminal.go`
+(next to `SetScrollMultiplier`), plus a 3-line guard around `e.ContextMenu(v.menu)` in
+`plugins/terminal/view.go`.
 
 ## Delta 7: terminal selection & alt-screen helpers (2026-12-03)
 

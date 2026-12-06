@@ -49,7 +49,9 @@ func View(c *ui.Context, t *Terminal) ui.Element {
 	e.HandleInput(v.input)
 	e.TextCaret(v.caret())
 	e.Draw(v.paint)
-	e.ContextMenu(v.menu)
+	if !t.noContextMenu() {
+		e.ContextMenu(v.menu)
+	}
 	return e
 }
 

@@ -162,6 +162,11 @@ type Options struct {
 	// right-click-action: show the context menu when zero. A program that
 	// takes the mouse gets the click instead, unless Shift is held.
 	RightClick RightClickAction
+
+	// NoContextMenu disables the built-in terminal context menu so callers
+	// can attach their own menu (including submenus) to the view without
+	// colliding with the default menu on the same element.
+	NoContextMenu bool
 	// NoClipboardWrite keeps programs from writing to the clipboard (OSC
 	// 52, OSC 5522), as Ghostty's clipboard-write = deny. Writes go
 	// through unless it is set; reads are governed by ClipboardRead.
@@ -1082,6 +1087,28 @@ func (t *Terminal) SetScrollMultiplier(m ScrollMultiplier) {
 	t.mu.Lock()
 	t.opts.ScrollMultiplier = m
 	t.mu.Unlock()
+}
+
+// SetRightClick changes what a secondary click does, as Options.RightClick.
+func (t *Terminal) SetRightClick(a RightClickAction) {
+	t.mu.Lock()
+	t.opts.RightClick = a
+	t.mu.Unlock()
+}
+
+// SetNoContextMenu toggles the built-in terminal context menu, as
+// Options.NoContextMenu.
+func (t *Terminal) SetNoContextMenu(disable bool) {
+	t.mu.Lock()
+	t.opts.NoContextMenu = disable
+	t.mu.Unlock()
+}
+
+func (t *Terminal) noContextMenu() bool {
+	t.mu.Lock()
+	v := t.opts.NoContextMenu
+	t.mu.Unlock()
+	return v
 }
 
 // SetMinimumContrast changes the least contrast of text with its
