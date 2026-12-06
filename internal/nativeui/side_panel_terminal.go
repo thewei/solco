@@ -9,6 +9,7 @@ package nativeui
 
 import (
 	"log/slog"
+	"time"
 
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/ui"
@@ -38,42 +39,7 @@ func (s *Shell) isSidePanelTab(tabID string) bool {
 // moveSidePanelPaneToNewTab extracts paneID into a new tab in workspaceID and
 // selects that new tab inside the right panel without touching center selection.
 func (s *Shell) moveSidePanelPaneToNewTab(paneID, workspaceID string) {
-	if paneID == "" || workspaceID == "" || s.activeInstance == "" || s.runtime == nil {
-		return
-	}
-	instance := s.activeInstance
-	existing := make(map[string]bool)
-	for _, tab := range tabsForProject(s.projection, workspaceID) {
-		existing[tab.ID] = true
-	}
-	s.dispatch(func() {
-		projection, err := s.runtime.MovePane(instance, paneID, herdr.PaneMoveDestination{
-			Type:        "new_tab",
-			WorkspaceID: workspaceID,
-		}, true)
-		s.applyOnWindow(func() {
-			if err != nil {
-				slog.Warn("side panel move pane to new tab failed", "pane_id", paneID, "error", err)
-				return
-			}
-			if s.activeInstance != instance {
-				return
-			}
-			for _, tab := range tabsForProject(projection, workspaceID) {
-				if !existing[tab.ID] {
-					s.sidePanel.termTabID = tab.ID
-					s.sidePanel.termPaneID = ""
-					if s.sidePanel.termTabByProject == nil {
-						s.sidePanel.termTabByProject = make(map[string]string)
-					}
-					s.sidePanel.termTabByProject[workspaceID] = tab.ID
-					s.sidePanel.focusTerminal = true
-					break
-				}
-			}
-			s.applyMutationResult(projection, false)
-		})
-	})
+	s.splitPaneToNewTabAt(paneID, workspaceID, -1, true)
 }
 func (s *Shell) isSidePanelPane(paneID string) bool {
 	if paneID == "" || !s.sidePanelTerminalVisible() {
@@ -165,10 +131,18 @@ func (s *Shell) selectSidePanelTerminalTab(tabID string) {
 }
 
 // selectSidePanelPane focuses one pane inside the right panel's active tab
-// without disturbing the center's selectedPaneID.
+// without disturbing the center's selectedPaneID. When the right panel's active
+// tab is zoomed, it moves Herdr's zoom focus to paneID via the non-stealing
+// navigation zoom seam so hidden panes become visible immediately.
 func (s *Shell) selectSidePanelPane(paneID string) {
 	if paneID == "" {
 		return
+	}
+	if pane := paneByID(s.projection, paneID); pane != nil {
+		if target, mode, ok := navigationZoomMutation(s.projection, pane.TabID, pane.ID); ok {
+			s.sidePanel.focusTerminal = true
+			s.runNavigationZoom(target, mode)
+		}
 	}
 	s.sidePanel.termPaneID = paneID
 	for _, surface := range s.sidePanelTerminals {
@@ -241,11 +215,10 @@ func (s *Shell) createSidePanelTerminal(project herdr.Project) {
 	})
 }
 
-// closeSidePanelTerminalTab closes a non-Agent Terminal tab from the right
-// panel's tab strip without switching the center view, and advances the right
-// panel selection to a remaining tab if one exists.
-func (s *Shell) closeSidePanelTerminalTab(tabID string) {
-	if tabID == "" || s.activeInstance == "" || s.runtime == nil {
+// advanceSidePanelTabBeforeClose advances the right panel's remembered tab
+// selection when tabID is about to be closed via the shared confirm dialog.
+func (s *Shell) advanceSidePanelTabBeforeClose(tabID string) {
+	if tabID == "" || s.sidePanel.termTabID != tabID {
 		return
 	}
 	tabs := s.sidePanelTerminalTabs()
@@ -260,36 +233,141 @@ func (s *Shell) closeSidePanelTerminalTab(tabID string) {
 			break
 		}
 	}
-	if s.sidePanel.termTabID == tabID {
-		s.sidePanel.termTabID = nextID
-		s.sidePanel.termPaneID = ""
-		if project := s.selectedProject(); project != nil && s.sidePanel.termTabByProject != nil {
-			if nextID != "" {
-				s.sidePanel.termTabByProject[project.ID] = nextID
-			} else {
-				delete(s.sidePanel.termTabByProject, project.ID)
-			}
+	s.sidePanel.termTabID = nextID
+	s.sidePanel.termPaneID = ""
+	if project := s.selectedProject(); project != nil && s.sidePanel.termTabByProject != nil {
+		if nextID != "" {
+			s.sidePanel.termTabByProject[project.ID] = nextID
+		} else {
+			delete(s.sidePanel.termTabByProject, project.ID)
 		}
 	}
+}
+
+// closeSidePanelTerminalTab routes a right-panel tab close through the shared
+// confirm dialog so every tab/pane close requires explicit confirmation.
+func (s *Shell) closeSidePanelTerminalTab(tabID string) {
+	s.closeTabAction(tabID)
+}
+
+// sidePanelNonAgentPaneCount returns how many non-Agent panes live in tabID.
+func (s *Shell) sidePanelNonAgentPaneCount(tabID string) int {
+	if tabID == "" {
+		return 0
+	}
+	count := 0
+	for _, p := range panesForTab(s.projection, tabID) {
+		if s.isNonAgentPane(p) {
+			count++
+		}
+	}
+	return count
+}
+
+// splitSidePanelPane splits paneID inside the right panel and focuses the
+// newly created pane without disturbing the center selection.
+func (s *Shell) splitSidePanelPane(paneID, direction string) {
+	if paneID == "" || s.activeInstance == "" || s.runtime == nil || s.loading {
+		return
+	}
+	pane := paneByID(s.projection, paneID)
+	if pane == nil {
+		return
+	}
+	tabID := pane.TabID
 	instance := s.activeInstance
+	existing := make(map[string]bool)
+	for _, p := range panesForTab(s.projection, tabID) {
+		existing[p.ID] = true
+	}
 	s.dispatch(func() {
-		projection, err := s.runtime.CloseTab(instance, tabID)
+		projection, err := s.runtime.SplitPane(instance, paneID, direction)
 		s.applyOnWindow(func() {
 			if err != nil {
-				slog.Warn("side panel close terminal failed", "tab", tabID, "error", err)
+				slog.Warn("side panel split pane failed", "pane_id", paneID, "direction", direction, "error", err)
+				s.pendingToast = "Could not split pane"
 				return
 			}
 			if s.activeInstance != instance {
 				return
+			}
+			for _, p := range panesForTab(projection, tabID) {
+				if !existing[p.ID] {
+					s.sidePanel.termPaneID = p.ID
+					s.sidePanel.focusTerminal = true
+					break
+				}
 			}
 			s.applyMutationResult(projection, false)
 		})
 	})
 }
 
+// advanceSidePanelPaneBeforeClose updates the right panel's remembered pane
+// (or tab when closing the last non-Agent pane) before a confirmed close-pane.
+func (s *Shell) advanceSidePanelPaneBeforeClose(paneID string) {
+	if paneID == "" || s.sidePanel.termTabID == "" {
+		return
+	}
+	pane := paneByID(s.projection, paneID)
+	if pane == nil || pane.TabID != s.sidePanel.termTabID {
+		return
+	}
+	var nonAgent []herdr.Pane
+	for _, p := range panesForTab(s.projection, pane.TabID) {
+		if s.isNonAgentPane(p) {
+			nonAgent = append(nonAgent, p)
+		}
+	}
+	if len(nonAgent) <= 1 {
+		s.advanceSidePanelTabBeforeClose(pane.TabID)
+		return
+	}
+	if s.sidePanel.termPaneID != paneID {
+		return
+	}
+	for i, p := range nonAgent {
+		if p.ID == paneID {
+			if i+1 < len(nonAgent) {
+				s.sidePanel.termPaneID = nonAgent[i+1].ID
+			} else if i > 0 {
+				s.sidePanel.termPaneID = nonAgent[i-1].ID
+			}
+			break
+		}
+	}
+}
+
+func (s *Shell) armSidePanelTabSpringLoad(tabID string) {
+	if tabID == "" || tabID == s.sidePanel.termTabID || s.sidePanel.springTab == tabID {
+		return
+	}
+	s.clearSidePanelTabSpringLoad()
+	s.sidePanel.springTab = tabID
+	s.sidePanel.springTimer = time.AfterFunc(tabSpringLoadDelay, func() {
+		s.applyOnWindow(func() {
+			if s.sidePanel.springTab != tabID {
+				return
+			}
+			s.clearSidePanelTabSpringLoad()
+			s.selectSidePanelTerminalTab(tabID)
+		})
+	})
+}
+
+func (s *Shell) clearSidePanelTabSpringLoad() {
+	if s.sidePanel.springTimer != nil {
+		s.sidePanel.springTimer.Stop()
+		s.sidePanel.springTimer = nil
+	}
+	s.sidePanel.springTab = ""
+}
+
 // closeSidePanelTerminals detaches every terminal owned by the right panel.
 // Hidden right-panel tabs keep no attachment fleet.
 func (s *Shell) closeSidePanelTerminals() {
+	s.sidePanel.termFocused = false
+	s.clearSidePanelTabSpringLoad()
 	if len(s.sidePanelTerminals) == 0 {
 		return
 	}
@@ -357,6 +435,18 @@ func (s *Shell) syncSidePanelTerminals(projection herdr.Projection) {
 				continue
 			}
 			desired[key] = geom
+		}
+		// If a mixed tab (Agent + non-Agent) is zoomed on its Agent pane,
+		// visiblePaneGeometry returns only that Agent pane. Fall back to the
+		// right panel's own non-Agent pane so the panel never stalls on
+		// "Connecting…".
+		if len(desired) == 0 && focusedPaneID != "" {
+			if pane := paneByID(projection, focusedPaneID); pane != nil && pane.TerminalID != "" && s.isNonAgentPane(*pane) {
+				if _, heldByCenter := s.terminals[pane.TerminalID]; !heldByCenter {
+					unit := herdr.LayoutRect{Width: 1, Height: 1}
+					desired[pane.TerminalID] = paneGeometry{pane: *pane, area: unit, rect: unit, focused: true}
+				}
+			}
 		}
 	}
 
@@ -442,7 +532,7 @@ func (s *Shell) sidePanelTerminalTabBar(c *ui.Context, k *gorexColors, project *
 		Padding(0, 6).Gap(4).AlignItems(ui.Center).
 		BorderWidth(0, 0, 1, 0).BorderColor(tokens.BorderSubtle).Children(func() {
 		ui.ScrollHorizontal(c).Grow(1).MinWidth(0).FillHeight().Children(func() {
-			ui.Row(c).Gap(2).AlignItems(ui.Center).FillHeight().Children(func() {
+			ui.Row(c).Gap(2).AlignItems(ui.Center).FillHeight().MinWidthPercent(100).Children(func() {
 				for _, herdrTab := range tabs {
 					herdrTab := herdrTab
 					panes := panesForTab(s.projection, herdrTab.ID)
@@ -455,6 +545,38 @@ func (s *Shell) sidePanelTerminalTabBar(c *ui.Context, k *gorexColors, project *
 					}
 					s.sidePanelTabChip(c, k, projectID, tab, herdrTab)
 				}
+				if projectID != "" {
+					tail := ui.Row(c.Key("sp-tabbar-tail-drop")).Grow(1).MinWidth(12).FillHeight().AlignItems(ui.Center)
+					tailOver := false
+					if dragged, over := ui.DragOver[treeNodeDrag](tail); over && s.canDropPaneToNewTab(dragged, projectID) {
+						tailOver = true
+					}
+					if dragged, dropped := ui.Drop[treeNodeDrag](tail); dropped && s.canDropPaneToNewTab(dragged, projectID) {
+						s.splitPaneToNewTabAt(dragged.ID, projectID, -1, true)
+					}
+					tail.Children(func() {
+						pillHost := ui.Row(c.Key("sp-new-tab-drop-host")).Height(24).AlignItems(ui.Center).Shrink(0)
+						targetW := float32(0)
+						if tailOver {
+							targetW = 78
+						}
+						pillW := pillHost.Animate("w", targetW, dropGhostAnim)
+						if pillW > 1 {
+							pillHost.Children(func() {
+								ui.Row(c.Key("sp-new-tab-drop-pill")).Width(pillW).Height(22).
+									Padding(0, 6).Gap(3).Radius(Radius().Control).Clip().
+									Justify(ui.Center).AlignItems(ui.Center).Background(t.Accent.Alpha(0.14)).
+									Border(1.5, t.Accent).PassThrough().
+									Children(func() {
+										ui.Icon(c, iconPlus).FontSize(11).TextColor(t.Accent).PassThrough()
+										ui.Text(c, "New Tab").FontSize(Typography().Caption).FontWeight(WeightSemibold).
+											TextColor(t.Accent).SingleLine().PassThrough()
+									})
+							})
+						}
+						ui.Box(c).Grow(1).MinWidth(0).PassThrough()
+					})
+				}
 			})
 		})
 		if project != nil {
@@ -464,10 +586,7 @@ func (s *Shell) sidePanelTerminalTabBar(c *ui.Context, k *gorexColors, project *
 				dropNew = true
 			}
 			if dragged, dropped := ui.Drop[treeNodeDrag](addBox); dropped && s.canDropPaneToNewTab(dragged, projectID) {
-				s.movePaneDrop(dragged.ID, herdr.PaneMoveDestination{
-					Type:        "new_tab",
-					WorkspaceID: projectID,
-				})
+				s.splitPaneToNewTabAt(dragged.ID, projectID, -1, true)
 			}
 			addBox.Children(func() {
 				addBtn := gorexIconButton(c, k, iconPlus, "New Terminal", "New Terminal", false, gorexPaneBtn, gorexPaneGlyph)
@@ -493,33 +612,67 @@ func (s *Shell) sidePanelTabChip(c *ui.Context, k *gorexColors, projectID string
 	slot := ui.Row(c.Key("sp-tab-slot:" + tab.ID)).Shrink(0).AlignItems(ui.Center)
 	var gapBefore, gapAfter float32
 	var dragged treeNodeDrag
-	insertBefore, tabMerge, mergeOver := false, false, false
+	insertBefore := s.tabDrop.id == "sp:"+tab.ID && s.tabDrop.before
+	tabMerge := s.tabDrop.id == "sp:"+tab.ID && s.tabDrop.merge
+	mergeOver := false
 	if drag != nil {
-		if value, over := ui.DragOver[treeNodeDrag](slot); over && drag.Accept(value) {
-			dragged = value
+		if value, over := ui.DragOver[treeNodeDrag](slot); over {
 			switch value.Kind {
 			case "tab":
-				zone := s.tabZoneAt(slot, "sp:"+tab.ID, s.canMergeTabs(value, self))
-				insertBefore, tabMerge = zone == tabZoneBefore, zone == tabZoneMerge
-				s.tabDrop = tabDropSide{id: "sp:" + tab.ID, before: insertBefore, merge: tabMerge}
-				switch zone {
-				case tabZoneMerge:
-					mergeOver = true
-				case tabZoneBefore:
-					gapBefore = tabChipGap
-				default:
-					gapAfter = tabChipGap
+				if drag.Accept(value) {
+					dragged = value
+					zone := s.tabZoneAt(slot, "sp:"+tab.ID, s.canMergeTabs(value, self))
+					insertBefore, tabMerge = zone == tabZoneBefore, zone == tabZoneMerge
+					s.tabDrop = tabDropSide{id: "sp:" + tab.ID, before: insertBefore, merge: tabMerge}
+					switch zone {
+					case tabZoneMerge:
+						mergeOver = true
+					case tabZoneBefore:
+						gapBefore = tabChipGap
+					default:
+						gapAfter = tabChipGap
+					}
 				}
 			case "pane":
-				mergeOver = true
+				canMerge := drag.Accept(value)
+				canSplit := s.canDropPaneToNewTab(value, projectID)
+				if canSplit {
+					dragged = value
+					zone := s.tabZoneAt(slot, "sp:"+tab.ID, canMerge)
+					insertBefore, tabMerge = zone == tabZoneBefore, zone == tabZoneMerge
+					s.tabDrop = tabDropSide{id: "sp:" + tab.ID, before: insertBefore, merge: tabMerge}
+					switch zone {
+					case tabZoneMerge:
+						mergeOver = true
+						s.armSidePanelTabSpringLoad(tab.ID)
+					case tabZoneBefore:
+						gapBefore = tabChipGap
+						if s.sidePanel.springTab == tab.ID {
+							s.clearSidePanelTabSpringLoad()
+						}
+					default:
+						gapAfter = tabChipGap
+						if s.sidePanel.springTab == tab.ID {
+							s.clearSidePanelTabSpringLoad()
+						}
+					}
+				} else if canMerge {
+					mergeOver = true
+					s.armSidePanelTabSpringLoad(tab.ID)
+				}
 			}
-		} else if s.tabDrop.id == "sp:"+tab.ID {
-			s.tabDrop = tabDropSide{}
+		} else {
+			if s.tabDrop.id == "sp:"+tab.ID {
+				s.tabDrop = tabDropSide{}
+			}
+			if s.sidePanel.springTab == tab.ID {
+				s.clearSidePanelTabSpringLoad()
+			}
 		}
 	}
 
 	slot.Children(func() {
-		before := s.tabGap(c, gapBefore, "sp:"+tab.ID+":before", insertBefore && dragged.ID != "")
+		before := s.tabGapWithHeight(c, gapBefore, 24, "sp:"+tab.ID+":before", insertBefore && dragged.ID != "")
 		if s.tabGapBefore == nil {
 			s.tabGapBefore = map[string]float32{}
 		}
@@ -541,21 +694,42 @@ func (s *Shell) sidePanelTabChip(c *ui.Context, k *gorexColors, projectID string
 			if b.Dragging() {
 				b.Opacity(0.38).Cursor(ui.CursorGrabbing)
 			}
-			if value, dropped := ui.Drop[treeNodeDrag](slot); dropped && drag.Accept(value) {
+			if value, dropped := ui.Drop[treeNodeDrag](slot); dropped {
 				switch value.Kind {
 				case "tab":
-					if s.tabDrop.id != "sp:"+tab.ID {
-						zone := s.tabZoneAt(slot, "sp:"+tab.ID, s.canMergeTabs(value, self))
-						insertBefore, tabMerge = zone == tabZoneBefore, zone == tabZoneMerge
+					if drag.Accept(value) {
+						if s.tabDrop.id != "sp:"+tab.ID {
+							zone := s.tabZoneAt(slot, "sp:"+tab.ID, s.canMergeTabs(value, self))
+							insertBefore, tabMerge = zone == tabZoneBefore, zone == tabZoneMerge
+						}
+						if tabMerge {
+							s.mergeTabsWithSelection(value, self, false)
+						} else {
+							drag.Drop(value, insertBefore)
+						}
+						s.tabDrop = tabDropSide{}
 					}
-					if tabMerge {
-						s.mergeTabsWithSelection(value, self, false)
-					} else {
-						drag.Drop(value, insertBefore)
-					}
-					s.tabDrop = tabDropSide{}
 				case "pane":
-					drag.Drop(value, false)
+					s.clearSidePanelTabSpringLoad()
+					s.draggingPaneID = ""
+					canMerge := drag.Accept(value)
+					canSplit := s.canDropPaneToNewTab(value, projectID)
+					if canSplit {
+						if s.tabDrop.id != "sp:"+tab.ID {
+							zone := s.tabZoneAt(slot, "sp:"+tab.ID, canMerge)
+							insertBefore, tabMerge = zone == tabZoneBefore, zone == tabZoneMerge
+						}
+						s.tabDrop = tabDropSide{}
+						if tabMerge && canMerge {
+							drag.Drop(value, false)
+						} else {
+							idx := tabInsertIndexForProject(s.projection, projectID, tab.ID, insertBefore)
+							s.splitPaneToNewTabAt(value.ID, projectID, idx, true)
+						}
+					} else if canMerge {
+						s.tabDrop = tabDropSide{}
+						drag.Drop(value, false)
+					}
 				}
 			}
 		}
@@ -563,7 +737,6 @@ func (s *Shell) sidePanelTabChip(c *ui.Context, k *gorexColors, projectID string
 		if tab.Selected || b.Hovered() {
 			ink = t.Text
 		}
-		closed := false
 		b.Children(func() {
 			if tab.Mark.svg != nil || tab.Mark.bmp != nil {
 				ui.Box(c).Size(12, 12).Shrink(0).PassThrough().Children(func() {
@@ -583,23 +756,15 @@ func (s *Shell) sidePanelTabChip(c *ui.Context, k *gorexColors, projectID string
 					statusIndicatorTone(c, tab.Tone, tab.Detail)
 				}
 			}
-			if tab.Selected || b.Hovered() {
-				closeBtn := gorexIconButton(c, k, iconClose, "Close Tab", "Close Tab", false, 18, 10)
-				if closeBtn.Clicked() {
-					closed = true
-				}
-			}
 		})
 		tippedCard(c, b, tabTipSpec(tab, s.workspaceLabel()))
-		if closed {
-			s.closeSidePanelTerminalTab(tab.ID)
-		} else if b.Clicked() && !tab.Selected {
+		if b.Clicked() && !tab.Selected {
 			s.selectSidePanelTerminalTab(tab.ID)
 		}
 		b.ContextMenu(func(m *ui.Menu) {
 			s.tabMenuItems(m, herdrTab)
 		})
-		s.tabGap(c, gapAfter, "sp:"+tab.ID+":after", !insertBefore && dragged.ID != "")
+		s.tabGapWithHeight(c, gapAfter, 24, "sp:"+tab.ID+":after", !insertBefore && dragged.ID != "")
 	})
 }
 
@@ -636,9 +801,14 @@ func (s *Shell) sidePanelTerminalInCenterNotice(c *ui.Context, project *herdr.Pr
 	})
 }
 
+// sidePanelPaneMinWidth lets right-panel terminal splits stay side-by-side at
+// the default 400px right-panel width instead of collapsing into vertical
+// stacks under the center canvas's 400px terminalPaneMinWidth floor.
+const sidePanelPaneMinWidth float32 = 140
+
 // sidePanelTerminalCanvas lays out the right panel's attached non-Agent
 // terminal surface(s) with full pane-card parity: pane headers (logo, stacked
-// count badge, drag-to-swap/4-edge split, Run command, ⋯ More menu, × Close)
+// count badge, drag-to-swap/4-edge split, Run command, ⋯ More menu)
 // and draggable Herdr split dividers when multiple panes are visible.
 func (s *Shell) sidePanelTerminalCanvas(c *ui.Context, k *gorexColors, activeTabID string) {
 	surfaces := make([]*terminalSurface, 0, len(s.sidePanelTerminals))
@@ -648,6 +818,7 @@ func (s *Shell) sidePanelTerminalCanvas(c *ui.Context, k *gorexColors, activeTab
 		}
 	}
 	if len(surfaces) == 0 {
+		s.sidePanel.termFocused = false
 		ui.Column(c).Grow(1).FillWidth().Center().Children(func() {
 			ui.Text(c, "Connecting…").FontSize(Typography().BodySmall).TextColor(c.Theme().TextMuted)
 		})
@@ -655,6 +826,7 @@ func (s *Shell) sidePanelTerminalCanvas(c *ui.Context, k *gorexColors, activeTab
 	}
 
 	canvas := ui.Box(c.Key("side-panel-term-canvas")).Grow(1).FillWidth().MinHeight(0)
+	s.sidePanel.termFocused = canvas.FocusWithin()
 	bounds := canvas.Bounds()
 	inner := gorexInsetRect(ui.Rect{W: bounds.W, H: bounds.H}, gorexCardsPad)
 	if inner.W <= 0 || inner.H <= 0 {
@@ -664,7 +836,7 @@ func (s *Shell) sidePanelTerminalCanvas(c *ui.Context, k *gorexColors, activeTab
 		return
 	}
 
-	frames := paneFrames(surfaces, bounds.W)
+	frames := paneFramesWithMinWidth(surfaces, bounds.W, sidePanelPaneMinWidth)
 	canvas.Children(func() {
 		if len(frames) == 1 {
 			ui.Box(c.Key("sp-term-frame:" + frames[0].surface.key)).Fill().Children(func() {
@@ -688,8 +860,8 @@ func (s *Shell) sidePanelTerminalCanvas(c *ui.Context, k *gorexColors, activeTab
 					s.sidePanelPaneCard(c, k, pf.surface, activeTabID, len(frames))
 				})
 		}
-		if layout, ok := layoutForTab(s.projection, activeTabID); ok && !layout.Zoomed && len(surfaces) > 1 && len(layout.Splits) > 0 && !panesStacked(surfaces, bounds.W) {
-			s.renderSplitDividers(c, inner, layout)
+		if layout, ok := layoutForTab(s.projection, activeTabID); ok && !layout.Zoomed && len(surfaces) > 1 && len(layout.Splits) > 0 && !panesStackedWithMinWidth(surfaces, bounds.W, sidePanelPaneMinWidth) {
+			s.renderSplitDividers(c, inner, layout, false, "sp-")
 		}
 	})
 }
@@ -730,6 +902,9 @@ func (s *Shell) sidePanelPaneCard(c *ui.Context, k *gorexColors, surface *termin
 			view := terminal.View(c, surface.term).Fill()
 			if s.settings.Terminal.EffectiveRightClickAction() == "menu" && (surface.dragSelect || herdr.ParseRef(s.activeInstance).Core) {
 				view.ContextMenu(func(m *ui.Menu) {
+					if surface.paneID != s.sidePanel.termPaneID {
+						s.selectSidePanelPane(surface.paneID)
+					}
 					s.terminalPaneMenu(c, m, surface)
 				})
 			}
@@ -804,6 +979,9 @@ func (s *Shell) sidePanelPaneHeader(c *ui.Context, k *gorexColors, surface *term
 	h := ui.Row(c.Key("sp-pane-head:"+surface.paneID)).Height(30).Shrink(0).
 		Padding(0, 6, 0, 10).Gap(6).AlignItems(ui.Center).MinWidth(0)
 	h.ContextMenu(func(m *ui.Menu) {
+		if surface.paneID != s.sidePanel.termPaneID {
+			s.selectSidePanelPane(surface.paneID)
+		}
 		s.terminalPaneMenu(c, m, surface)
 	})
 	if h.DoubleClicked() {
@@ -843,6 +1021,7 @@ func (s *Shell) sidePanelPaneHeader(c *ui.Context, k *gorexColors, surface *term
 					SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 			}
 		})
+		s.paneZoomStackPill(c, surface, true)
 		show := focused || hovered
 		ui.Row(c).Gap(1).AlignItems(ui.Center).Shrink(0).Children(func() {
 			if show {
@@ -852,19 +1031,15 @@ func (s *Shell) sidePanelPaneHeader(c *ui.Context, k *gorexColors, surface *term
 			if !show {
 				more.Opacity(0.5)
 			}
+			if more.Clicked() && surface.paneID != s.sidePanel.termPaneID {
+				s.selectSidePanelPane(surface.paneID)
+			}
 			more.Menu(func(m *ui.Menu) {
+				if surface.paneID != s.sidePanel.termPaneID {
+					s.selectSidePanelPane(surface.paneID)
+				}
 				s.terminalPaneMenu(c, m, surface)
 			})
-			if hovered {
-				closeBtn := gorexIconButton(c, k, iconClose, "Close Pane", "Close Pane", false, gorexPaneBtn, gorexPaneGlyph)
-				if !closeBtn.Hovered() {
-					closeBtn.Opacity(0.65)
-				}
-				if closeBtn.Clicked() {
-					s.selectSidePanelPane(surface.paneID)
-					s.closePaneAction(surface.paneID)
-				}
-			}
 		})
 	})
 }

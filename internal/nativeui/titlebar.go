@@ -218,6 +218,9 @@ func (s *Shell) workspaceTitlebarPaneTools(singleTerminal *terminalSurface) func
 		return func(c *ui.Context) {
 			k := gorexColorsOf(c.Theme().Dark)
 			ui.Row(c).Gap(2).AlignItems(ui.Center).Shrink(0).Children(func() {
+				if s.chatPaneID != "" {
+					s.paneZoomStackPillByID(c, s.chatPaneID, false)
+				}
 				s.detailReturnButton(c, k, gorexIconBtn, gorexIconGlyph)
 				s.surfaceToggle(c, k, WorkspaceSurfaceChat, s.chatPaneID)
 			})
@@ -226,7 +229,9 @@ func (s *Shell) workspaceTitlebarPaneTools(singleTerminal *terminalSurface) func
 		if singleTerminal == nil {
 			return nil
 		}
-		hasTools := s.hasPaneRunCommandControl(singleTerminal) ||
+		zoomed, _, _ := s.paneZoomStackInfo(singleTerminal.paneID, false)
+		hasTools := zoomed ||
+			s.hasPaneRunCommandControl(singleTerminal) ||
 			s.hasTUIComposerHeaderButton(singleTerminal, true) ||
 			s.surface.detailKind() != "" ||
 			s.paneAgent(singleTerminal.paneID) != nil
@@ -236,6 +241,7 @@ func (s *Shell) workspaceTitlebarPaneTools(singleTerminal *terminalSurface) func
 		return func(c *ui.Context) {
 			k := gorexColorsOf(c.Theme().Dark)
 			ui.Row(c).Gap(2).AlignItems(ui.Center).Shrink(0).Children(func() {
+				s.paneZoomStackPill(c, singleTerminal, false)
 				s.paneRunCommandControlSized(c, k, singleTerminal, gorexIconBtn, gorexIconGlyph)
 				s.renderTUIComposerHeaderButtonSized(c, k, singleTerminal, true, gorexIconBtn, gorexIconGlyph)
 				s.detailReturnButton(c, k, gorexIconBtn, gorexIconGlyph)

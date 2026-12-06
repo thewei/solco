@@ -110,6 +110,14 @@ type sidePanelState struct {
 	// terminal after an explicit tab click or creation (never stealing focus
 	// from the center Agent on background refreshes).
 	focusTerminal bool
+	// termFocused mirrors whether keyboard focus is currently inside the right
+	// panel's terminal canvas so pane shortcuts (⌘D, ⌘⇧↩, ⌘⌥arrows, ⌘W) target
+	// the right panel rather than hijacking or closing the center Agent.
+	termFocused bool
+	// springTab / springTimer power 500ms spring-loading when dragging a pane
+	// over another right-panel tab chip's merge zone.
+	springTab   string
+	springTimer *time.Timer
 }
 
 // sidePanelLayout is the panel's geometry in a window this wide whose sidebar

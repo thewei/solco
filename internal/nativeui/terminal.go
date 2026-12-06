@@ -194,6 +194,8 @@ func (s *Shell) syncLiveTerminalSettings() {
 	}
 	opts := terminalOptionsFromSettings(s.settings.Terminal)
 	applyGorexTerminalTheme(&opts, s.settings.General.Appearance, s.settings.Terminal.ThemeName)
+	isCore := herdr.ParseRef(s.activeInstance).Core
+	wantMenu := s.settings.Terminal.EffectiveRightClickAction() == "menu"
 	apply := func(surfaces map[string]*terminalSurface) {
 		for _, surface := range surfaces {
 			if surface == nil || surface.term == nil {
@@ -202,6 +204,8 @@ func (s *Shell) syncLiveTerminalSettings() {
 			surface.term.SetFont(opts.Font)
 			surface.term.SetCopyOnSelect(opts.CopyOnSelect)
 			surface.term.SetScrollMultiplier(opts.ScrollMultiplier)
+			surface.term.SetRightClick(opts.RightClick)
+			surface.term.SetNoContextMenu(wantMenu && (surface.dragSelect || isCore))
 			surface.term.SetTheme(opts.Theme, opts.DarkTheme)
 		}
 	}
@@ -318,7 +322,7 @@ func (s *Shell) terminalCanvas(c *ui.Context) {
 			})
 		}
 		if layout, ok := layoutForTab(s.projection, s.selectedTabID); ok && !layout.Zoomed && len(surfaces) > 1 && len(layout.Splits) > 0 && !panesStacked(surfaces, bounds.W) {
-			s.renderSplitDividers(c, inner, layout)
+			s.renderSplitDividers(c, inner, layout, true, "")
 		}
 	})
 }
@@ -335,7 +339,7 @@ func gorexInsetRect(r ui.Rect, d float32) ui.Rect {
 // semantics were probed against the live session (2026-10-12): pane.resize
 // moves the target pane's nearest boundary in `direction` by `amount`, a
 // ratio delta of the boundary's controlling split, clamped to [0.1, 0.9].
-func (s *Shell) renderSplitDividers(c *ui.Context, inner ui.Rect, layout herdr.Layout) {
+func (s *Shell) renderSplitDividers(c *ui.Context, inner ui.Rect, layout herdr.Layout, flushTop bool, keyPrefix string) {
 	area := layout.Area
 	if area.Width == 0 || area.Height == 0 || len(layout.Splits) == 0 {
 		return
@@ -360,7 +364,7 @@ func (s *Shell) renderSplitDividers(c *ui.Context, inner ui.Rect, layout herdr.L
 			topPct := float32(split.Rect.Y-area.Y) / float32(area.Height)
 			hPct := float32(split.Rect.Height) / float32(area.Height)
 			topInset := float32(gorexFrameInset)
-			if topPct == 0 {
+			if flushTop && topPct == 0 {
 				topInset = 0
 			}
 			d = splitDivider{split: split, vertical: true,
@@ -398,7 +402,7 @@ func (s *Shell) renderSplitDividers(c *ui.Context, inner ui.Rect, layout herdr.L
 	anyVerticalHeld, anyHorizontalHeld := false, false
 	for i := range dividers {
 		d := &dividers[i]
-		handle := ui.Box(c.Key("split-div-" + d.split.ID)).
+		handle := ui.Box(c.Key(keyPrefix + "split-div-" + d.split.ID)).
 			Absolute().
 			Left(d.x).
 			Top(d.y).
@@ -772,10 +776,14 @@ func (s *Shell) paneCard(c *ui.Context, k *gorexColors, surface *terminalSurface
 				}
 				if s.settings.Terminal.EffectiveRightClickAction() == "menu" && (surface.dragSelect || herdr.ParseRef(s.activeInstance).Core) {
 					view.ContextMenu(func(m *ui.Menu) {
+						if surface.paneID != s.selectedPaneID {
+							s.selectPane(surface.paneID)
+						}
 						s.terminalPaneMenu(c, m, surface)
 					})
 				}
-				if surface.focused && !s.terminalFind.open && !s.tuiComposerBlocksTerminalFocus(surface.paneID) {
+				if surface.focused && !s.terminalFind.open && !s.tuiComposerBlocksTerminalFocus(surface.paneID) &&
+					!s.sidePanel.termFocused && !s.sidePanel.focusTerminal {
 					view.AutoFocus()
 				}
 				if view.Focused() {
@@ -934,39 +942,142 @@ func (s *Shell) paneStackInfo(paneID string) (bool, int) {
 	return layout.Zoomed, len(layout.Panes)
 }
 
-// paneLogoView renders the pane card's visual identity mark. When a split
-// tab is maximized (zoomed, stacking the other panes beneath it), the mark
-// carries a count badge with the number of Panes in the Tab (2026-10-13
-// badge round: no overlapping stacked art — the number is the indicator),
-// plus an informative tooltip, click-to-select and double-click unzoom.
-func (s *Shell) paneLogoView(c *ui.Context, k *gorexColors, surface *terminalSurface, mark visualMark, isStacked bool, stackCount int) {
-	if !isStacked {
-		ui.Box(c).Size(15, 15).Shrink(0).Children(func() {
-			markView(c, mark, 14.5, k.text)
-		})
+// paneZoomStackInfo resolves the ordered sibling panes of a zoomed multi-pane
+// tab along with the 1-based index of paneID. In the right panel only
+// non-Agent panes are included so the pill never offers hidden Agent panes.
+func (s *Shell) paneZoomStackInfo(paneID string, sidePanel bool) (bool, int, []herdr.Pane) {
+	pane := paneByID(s.projection, paneID)
+	if pane == nil {
+		return false, 0, nil
+	}
+	layout, ok := layoutForTab(s.projection, pane.TabID)
+	if !ok || !layout.Zoomed || len(layout.Panes) <= 1 {
+		return false, 0, nil
+	}
+	all := panesForTab(s.projection, pane.TabID)
+	sortPanesByLayout(s.projection, pane.TabID, all)
+	panes := all
+	if sidePanel {
+		panes = make([]herdr.Pane, 0, len(all))
+		for _, p := range all {
+			if s.isNonAgentPane(p) {
+				panes = append(panes, p)
+			}
+		}
+	}
+	if len(panes) <= 1 {
+		return false, 0, nil
+	}
+	currentIdx := 1
+	for i, p := range panes {
+		if p.ID == paneID {
+			currentIdx = i + 1
+			break
+		}
+	}
+	return true, currentIdx, panes
+}
+
+func (s *Shell) paneZoomMenuTitle(pane herdr.Pane, index int) string {
+	if a := s.paneAgent(pane.ID); a != nil {
+		if title, ok := s.agentCardTitleForPane(pane.ID); ok && title != "" {
+			return fmt.Sprintf("%d. %s", index, title)
+		}
+	}
+	if runName, _, _ := s.paneRunningLabel(pane); runName != "" {
+		return fmt.Sprintf("%d. %s", index, withDirSuffix(pane.CWD, runName))
+	}
+	label := strings.TrimSpace(pane.Label)
+	if isDefaultPaneLabel(pane) || isKnownAgentProviderLabel(label) {
+		if suffix := dirSuffixForCWD(pane.CWD); suffix != "" {
+			label = suffix
+		} else {
+			label = "Terminal"
+		}
+	}
+	return fmt.Sprintf("%d. %s", index, label)
+}
+
+// paneZoomStackPill renders an interactive stacked-panes pill ([layers 1/3])
+// in the pane header when a multi-pane tab is zoomed. Clicking opens a compact
+// menu to switch directly to any hidden sibling pane or restore the split.
+func (s *Shell) paneZoomStackPill(c *ui.Context, surface *terminalSurface, sidePanel bool) {
+	if surface == nil {
 		return
 	}
+	s.paneZoomStackPillByID(c, surface.paneID, sidePanel)
+}
 
-	tooltip := fmt.Sprintf("%d panes in this tab • Double-click title to restore", stackCount)
-	box := tipped(c, ui.Box(c).Size(15, 15).Shrink(0).Cursor(ui.CursorPointer), tooltip)
-	focusTarget := func() {
-		if s.isSidePanelPane(surface.paneID) {
-			s.selectSidePanelPane(surface.paneID)
-			return
+func (s *Shell) paneZoomStackPillByID(c *ui.Context, paneID string, sidePanel bool) {
+	zoomed, currentIdx, panes := s.paneZoomStackInfo(paneID, sidePanel)
+	if !zoomed {
+		return
+	}
+	t := c.Theme()
+	countText := fmt.Sprintf("%d/%d", currentIdx, len(panes))
+	tooltip := fmt.Sprintf("Zoomed pane %d of %d · Click to switch panes or restore split", currentIdx, len(panes))
+	keyPrefix := "zoom-pill:"
+	if sidePanel {
+		keyPrefix = "sp-zoom-pill:"
+	}
+	pill := ui.ButtonBase(c.Key(keyPrefix+paneID)).
+		Height(20).Radius(999).Padding(0, 7).Gap(4).
+		AlignItems(ui.Center).Shrink(0).FocusRing(false).
+		Cursor(ui.CursorPointer).
+		Label(fmt.Sprintf("Zoomed pane %d of %d", currentIdx, len(panes))).
+		Transition(ui.ElementTransition{Colors: true, Duration: motionRow})
+	baseAlpha := float32(0.13)
+	if t.Dark {
+		baseAlpha = 0.18
+	}
+	switch {
+	case pill.Pressed():
+		pill.Background(t.Accent.Alpha(baseAlpha+0.12)).Border(1, t.Accent.Alpha(0.60))
+	case pill.Hovered():
+		pill.Background(t.Accent.Alpha(baseAlpha+0.08)).Border(1, t.Accent.Alpha(0.50))
+	default:
+		pill.Background(t.Accent.Alpha(baseAlpha)).Border(1, t.Accent.Alpha(0.32))
+	}
+	pill.Children(func() {
+		ui.Icon(c, iconCopy).Size(11, 11).TextColor(t.Accent).Shrink(0).PassThrough()
+		ui.Text(c, countText).FontSize(Typography().Caption).FontWeight(WeightSemibold).
+			TextColor(t.Accent).SingleLine().Shrink(0).PassThrough()
+	})
+	tipped(c, pill, tooltip)
+	pill.Menu(func(m *ui.Menu) {
+		for i, p := range panes {
+			p := p
+			title := s.paneZoomMenuTitle(p, i+1)
+			if m.Item(title).Checked(p.ID == paneID).Chosen() && p.ID != paneID {
+				if sidePanel {
+					s.selectSidePanelPane(p.ID)
+				} else {
+					s.selectPane(p.ID)
+				}
+			}
 		}
-		s.selectPane(surface.paneID)
-	}
-	if box.DoubleClicked() {
-		focusTarget()
-		s.zoomPaneAction(surface.paneID)
-	} else if box.Clicked() {
-		focusTarget()
-	}
-	box.Children(func() {
+		m.Separator()
+		if m.Item("Restore Split (Unzoom)").Shortcut(ui.Cmd|ui.Shift, ui.KeyEnter).Chosen() {
+			if sidePanel {
+				s.selectSidePanelPane(paneID)
+			} else {
+				if paneID != s.selectedPaneID {
+					s.selectPane(paneID)
+				}
+				if s.surface.current() == WorkspaceSurfaceChat {
+					s.showViewTerminal()
+				}
+			}
+			s.zoomPaneAction(paneID)
+		}
+	})
+}
+
+// paneLogoView renders the pane card's clean 15×15 visual identity mark.
+// Zoomed multi-pane state is presented by the interactive paneZoomStackPill.
+func (s *Shell) paneLogoView(c *ui.Context, k *gorexColors, surface *terminalSurface, mark visualMark, isStacked bool, stackCount int) {
+	ui.Box(c).Size(15, 15).Shrink(0).Children(func() {
 		markView(c, mark, 14.5, k.text)
-		// The count badge floats at the mark's top-right corner (titlebar
-		// activity badge idiom): theme status color, inverted numeral.
-		countBadge(c, stackCount, ToneInfo).Left(6).Top(-2)
 	})
 }
 
@@ -993,6 +1104,9 @@ func (s *Shell) paneCardHeader(c *ui.Context, k *gorexColors, surface *terminalS
 	// header is the pointer-owned pane-menu affordance (with the sidebar
 	// rows and the title-bar Actions menu; one paneOverflowItems builder).
 	h.ContextMenu(func(m *ui.Menu) {
+		if surface.paneID != s.selectedPaneID {
+			s.selectPane(surface.paneID)
+		}
 		s.terminalPaneMenu(c, m, surface)
 	})
 	if h.DoubleClicked() {
@@ -1037,6 +1151,7 @@ func (s *Shell) paneCardHeader(c *ui.Context, k *gorexColors, surface *terminalS
 					SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 			}
 		})
+		s.paneZoomStackPill(c, surface, false)
 		show := focused || hovered
 		ui.Row(c).Gap(1).AlignItems(ui.Center).Shrink(0).Children(func() {
 			// Unified right-edge action cluster (matching chatSurfaceHeader):
@@ -1060,19 +1175,15 @@ func (s *Shell) paneCardHeader(c *ui.Context, k *gorexColors, surface *terminalS
 			if !show {
 				more.Opacity(0.5)
 			}
+			if more.Clicked() && surface.paneID != s.selectedPaneID {
+				s.selectPane(surface.paneID)
+			}
 			more.Menu(func(m *ui.Menu) {
+				if surface.paneID != s.selectedPaneID {
+					s.selectPane(surface.paneID)
+				}
 				s.terminalPaneMenu(c, m, surface)
 			})
-			if hovered {
-				closeBtn := gorexIconButton(c, k, iconClose, "Close Pane", "Close Pane", false, gorexPaneBtn, gorexPaneGlyph)
-				if !closeBtn.Hovered() {
-					closeBtn.Opacity(0.65)
-				}
-				if closeBtn.Clicked() {
-					s.selectPane(surface.paneID)
-					s.closePaneAction(surface.paneID)
-				}
-			}
 		})
 	})
 }
@@ -1167,6 +1278,7 @@ func (s *Shell) attachTerminalSurface(key string, geometry paneGeometry, isCore 
 	slog.Info("attach native terminal", "instance", s.activeInstance, "pane_id", geometry.pane.ID, "terminal_id", geometry.pane.TerminalID)
 	options := terminalOptionsFromSettings(s.settings.Terminal)
 	options.LocalDragSelect = localDragSelectFor(geometry, isCore)
+	options.NoContextMenu = s.settings.Terminal.EffectiveRightClickAction() == "menu" && (options.LocalDragSelect || isCore)
 	applyGorexTerminalTheme(&options, s.settings.General.Appearance, s.settings.Terminal.ThemeName)
 	var conn *attachConn
 	if c, err := newAttachConn(command, s.activeInstance, geometry.pane.ID, geometry.pane.TerminalID); err == nil {
@@ -1377,7 +1489,11 @@ type paneFrame struct {
 // use. The test reads Herdr's own rects, not the stacked geometry, so it cannot
 // feed back on itself; Herdr's layout is untouched and returns as the canvas widens.
 func panesStacked(surfaces []*terminalSurface, canvasW float32) bool {
-	if len(surfaces) < 2 || canvasW <= 0 {
+	return panesStackedWithMinWidth(surfaces, canvasW, terminalPaneMinWidth)
+}
+
+func panesStackedWithMinWidth(surfaces []*terminalSurface, canvasW, minW float32) bool {
+	if len(surfaces) < 2 || canvasW <= 0 || minW <= 0 {
 		return false
 	}
 	narrowest := float32(100)
@@ -1385,7 +1501,7 @@ func panesStacked(surfaces []*terminalSurface, canvasW float32) bool {
 		_, _, width, _ := surfacePercent(surface.area, surface.rect)
 		narrowest = min(narrowest, width)
 	}
-	return canvasW*narrowest/100 < terminalPaneMinWidth
+	return canvasW*narrowest/100 < minW
 }
 
 // paneFrames is the one owner of pane geometry on the canvas: terminalCanvas
@@ -1393,8 +1509,12 @@ func panesStacked(surfaces []*terminalSurface, canvasW float32) bool {
 // cannot disagree about where a pane is. It follows Herdr's layout, except
 // that a canvas too narrow for the split stacks the panes in reading order (top, then left).
 func paneFrames(surfaces []*terminalSurface, canvasW float32) []paneFrame {
+	return paneFramesWithMinWidth(surfaces, canvasW, terminalPaneMinWidth)
+}
+
+func paneFramesWithMinWidth(surfaces []*terminalSurface, canvasW, minW float32) []paneFrame {
 	frames := make([]paneFrame, 0, len(surfaces))
-	if panesStacked(surfaces, canvasW) {
+	if panesStackedWithMinWidth(surfaces, canvasW, minW) {
 		ordered := slices.Clone(surfaces)
 		slices.SortFunc(ordered, func(a, b *terminalSurface) int {
 			return cmp.Or(cmp.Compare(a.rect.Y, b.rect.Y), cmp.Compare(a.rect.X, b.rect.X), strings.Compare(a.key, b.key))
