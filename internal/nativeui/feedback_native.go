@@ -543,7 +543,23 @@ func (s *Shell) renderNativeFeedbackAsk(c *ui.Context, ask *feedback.Ask, mdOpts
 					if ph == "" {
 						ph = "Type your answer…"
 					}
-					textArea(c.Key("fb-txt:"+ask.ID+":"+q.ID), &custom).FillWidth().Height(64).Placeholder(ph).Label(q.Text)
+					field := textArea(c.Key("fb-txt:"+ask.ID+":"+q.ID), &custom).FillWidth().Height(64).Placeholder(ph).Label(q.Text)
+					// ↵ sends the answer once the required questions are answered; ⇧↵ keeps the newline (an IME's
+					// composing ↵ never reaches this hook). Unanswered required questions leave ↵ a newline.
+					qid := q.ID
+					field.OnTextKey(func(k ui.TextKey) bool {
+						if k.Key != ui.KeyEnter || k.Mods&ui.Shift != 0 || nf.submitting {
+							return false
+						}
+						draft := nf.answerFor(ask.ID, qid)
+						draft.Custom = k.Text()
+						nf.setAnswer(ask.ID, qid, draft)
+						if !feedbackAnswersReady(ask, nf) {
+							return false
+						}
+						s.submitFeedbackAnswer(ask)
+						return true
+					})
 					if custom != cur.Custom {
 						cur.Custom = custom
 						nf.setAnswer(ask.ID, q.ID, cur)

@@ -164,3 +164,61 @@ func TestFeedbackSubmitWaitsForRequiredAnswers(t *testing.T) {
 		t.Fatal("blank text is not an answer")
 	}
 }
+
+// ↵ in a feedback answer's text box sends the answer; ⇧↵ keeps the newline; an unanswered required question leaves ↵
+// a newline. With no feedback client the send fails as ErrOffline, which is how the test sees that a send was attempted.
+func TestFeedbackEnterSendsTheTextAnswer(t *testing.T) {
+	newShell := func(required bool) *Shell {
+		s := NewShell()
+		s.feedback.native.lastPoll = time.Now()
+		s.feedback.native.selected = "th-1"
+		s.feedback.native.view = &FeedbackView{
+			Online: true, Waiting: 1, Selected: "th-1",
+			Threads: []feedback.ThreadSummary{{ID: "th-1", Title: "Deploy check", Project: "solco", Client: "claude", Waiting: 1}},
+			Detail: &feedback.Thread{ID: "th-1", Title: "Deploy check", Project: "solco", Waiting: 1, Asks: []*feedback.Ask{{
+				ID: "ask-1", ThreadID: "th-1", State: feedback.StatePending,
+				Questions: []feedback.Question{
+					{ID: "q1", Text: "Why?", Type: "text", Required: true},
+					{ID: "q2", Text: "Pick one", Type: "single", Options: []string{"A", "B"}, Required: required},
+				},
+			}}},
+		}
+		return s
+	}
+	attempted := func(s *Shell) bool {
+		return s.feedback.native.submitting || s.feedback.native.errMsg != ""
+	}
+
+	s := newShell(false)
+	tester := ui.NewTester(func(c *ui.Context) { s.nativeFeedbackPage(c) }, 1100, 760)
+	tester.Frame()
+	tester.Click("Why?")
+	tester.Frame()
+	tester.Type("line 1")
+	tester.Key(ui.Shift, ui.KeyEnter)
+	tester.Type("line 2")
+	tester.Frame()
+	if attempted(s) {
+		t.Fatal("⇧↵ must not send")
+	}
+	if got := s.feedback.native.answerFor("ask-1", "q1").Custom; got != "line 1\nline 2" {
+		t.Fatalf("answer after ⇧↵ = %q, want two lines", got)
+	}
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	if !attempted(s) {
+		t.Fatal("↵ in the answer box must send the answer")
+	}
+
+	blocked := newShell(true) // q2 is required and unanswered
+	tester = ui.NewTester(func(c *ui.Context) { blocked.nativeFeedbackPage(c) }, 1100, 760)
+	tester.Frame()
+	tester.Click("Why?")
+	tester.Frame()
+	tester.Type("because")
+	tester.Key(0, ui.KeyEnter)
+	tester.Frame()
+	if attempted(blocked) {
+		t.Fatal("↵ must not send while a required question is unanswered")
+	}
+}
