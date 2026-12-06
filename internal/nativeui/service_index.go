@@ -131,6 +131,28 @@ type sidebarServiceIndex struct {
 	Projects map[string]paneServiceActivity
 }
 
+// ignoredServiceDaemons lists global system/dev-tool background daemons
+// (such as Android's `adb` fork-server on :5037) that inherit whatever CWD
+// happened to spawn them and must never be misattributed to a workspace pane
+// as a running project service.
+var ignoredServiceDaemons = map[string]bool{
+	"adb":       true,
+	"ssh-agent": true,
+	"gpg-agent": true,
+	"watchman":  true,
+	"controlce": true,
+	"rapportd":  true,
+	"raycast":   true,
+	"onedrive":  true,
+	"wechat":    true,
+	"solco":     true,
+	"solco-hos": true,
+}
+
+func isIgnoredServiceDaemon(cmd string) bool {
+	return ignoredServiceDaemons[normalizeProcBase(cmd)]
+}
+
 // computeSidebarServices crosses the projection with the listener snapshot:
 // foreground processes first (exact Pane attribution), then leftover
 // listeners matched by working directory.
@@ -139,6 +161,7 @@ func computeSidebarServices(projection herdr.Projection, listeners map[int]servi
 		Panes:    make(map[string]paneServiceActivity),
 		Projects: make(map[string]paneServiceActivity),
 	}
+	shellIdle := computeShellIdlePanes(projection.Panes, infos)
 	attributed := make(map[int]bool)
 	for _, pane := range projection.Panes {
 		act, consumed := foregroundPaneService(infos[pane.ID], listeners)
@@ -151,7 +174,7 @@ func computeSidebarServices(projection herdr.Projection, listeners map[int]servi
 	}
 
 	for pid, snap := range listeners {
-		if attributed[pid] || snap.CWD == "" {
+		if attributed[pid] || snap.CWD == "" || isIgnoredServiceDaemon(snap.Command) {
 			continue
 		}
 		daemon := paneServiceActivity{Proc: snap.Command, Ports: sortedPorts(snap.Ports)}
@@ -165,7 +188,11 @@ func computeSidebarServices(projection herdr.Projection, listeners map[int]servi
 				matches = append(matches, pane)
 			}
 		}
-		if len(exactMatches) == 1 {
+		// Never attribute an unowned background daemon to a pane that is
+		// measured idle at its bare shell prompt: that turns an empty shell
+		// into a ghost Service row. Let it fall through to Project-level
+		// "Other listeners" instead.
+		if len(exactMatches) == 1 && !shellIdle[exactMatches[0].ID] {
 			pane := exactMatches[0]
 			extra := index.Panes[pane.ID]
 			extra.Proc = firstText(extra.Proc, daemon.Proc)

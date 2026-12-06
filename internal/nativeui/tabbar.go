@@ -149,6 +149,22 @@ func withDirSuffix(cwd, label string) string {
 	return label + " · " + suffix
 }
 
+// isKnownAgentProviderLabel reports whether label is an auto-assigned Agent
+// launch display name (such as "Oh My Pi", "Claude Code", "Codex"). Once the
+// Agent exits back to a bare shell, that label is stale and should fall back
+// to the pane's directory / "Terminal".
+func isKnownAgentProviderLabel(label string) bool {
+	switch strings.ToLower(strings.TrimSpace(label)) {
+	case "oh my pi", "omp", "pi", "claude", "claude code", "codex",
+		"cursor", "cursor agent", "grok", "grok build", "antigravity",
+		"antigravity cli", "agy", "gemini", "gemini cli", "opencode",
+		"copilot", "github copilot", "kiro", "kimi", "deepseek", "command code":
+		return true
+	default:
+		return false
+	}
+}
+
 func isDefaultTabLabel(tab herdr.Tab, focused *herdr.Pane) bool {
 	l := strings.TrimSpace(tab.Label)
 	if l == "" || l == "Tab" || l == tab.ID || l == "Terminal" || l == "Shell" || isShell(l) {
@@ -192,13 +208,15 @@ func (s *Shell) resolveTabDisplay(tab herdr.Tab, panes []herdr.Pane, activity ma
 			}
 		} else if runName, _, _ := s.paneRunningLabel(*focused); runName != "" {
 			label = withDirSuffix(focused.CWD, runName)
-		} else if isDefaultTabLabel(tab, focused) {
+		} else if isDefaultTabLabel(tab, focused) || isKnownAgentProviderLabel(tab.Label) {
 			if suffix := dirSuffixForCWD(focused.CWD); suffix != "" {
-				if !isDefaultPaneLabel(*focused) && !titleSpellsOutDir(focused.Label, focused.CWD) {
+				if !isDefaultPaneLabel(*focused) && !isKnownAgentProviderLabel(focused.Label) && !titleSpellsOutDir(focused.Label, focused.CWD) {
 					label = withDirSuffix(focused.CWD, focused.Label)
 				} else {
 					label = suffix
 				}
+			} else if isKnownAgentProviderLabel(tab.Label) {
+				label = "Terminal"
 			}
 		}
 	}

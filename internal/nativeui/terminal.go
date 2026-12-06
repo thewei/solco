@@ -189,20 +189,24 @@ func parseTerminalFileLink(link, cwd string) (absPath string, line, col int, ok 
 // theme, copy-on-select) to every currently attached terminal surface without
 // reattaching its PTY.
 func (s *Shell) syncLiveTerminalSettings() {
-	if len(s.terminals) == 0 {
+	if len(s.terminals) == 0 && len(s.sidePanelTerminals) == 0 {
 		return
 	}
 	opts := terminalOptionsFromSettings(s.settings.Terminal)
 	applyGorexTerminalTheme(&opts, s.settings.General.Appearance, s.settings.Terminal.ThemeName)
-	for _, surface := range s.terminals {
-		if surface == nil || surface.term == nil {
-			continue
+	apply := func(surfaces map[string]*terminalSurface) {
+		for _, surface := range surfaces {
+			if surface == nil || surface.term == nil {
+				continue
+			}
+			surface.term.SetFont(opts.Font)
+			surface.term.SetCopyOnSelect(opts.CopyOnSelect)
+			surface.term.SetScrollMultiplier(opts.ScrollMultiplier)
+			surface.term.SetTheme(opts.Theme, opts.DarkTheme)
 		}
-		surface.term.SetFont(opts.Font)
-		surface.term.SetCopyOnSelect(opts.CopyOnSelect)
-		surface.term.SetScrollMultiplier(opts.ScrollMultiplier)
-		surface.term.SetTheme(opts.Theme, opts.DarkTheme)
 	}
+	apply(s.terminals)
+	apply(s.sidePanelTerminals)
 }
 
 // fontStack keeps one user-chosen family first and proven monospace
@@ -290,6 +294,7 @@ func (s *Shell) terminalCanvas(c *ui.Context) {
 		return
 	}
 	canvas.Children(func() {
+		showHeader := s.tabsInTitleBar() || len(surfaces) > 1
 		for _, pf := range paneFrames(surfaces, bounds.W) {
 			surface, left, top, width, height := pf.surface, pf.left, pf.top, pf.width, pf.height
 			topInset := float32(gorexFrameInset)
@@ -309,7 +314,7 @@ func (s *Shell) terminalCanvas(c *ui.Context) {
 				Width(w).
 				Height(h)
 			frame.Children(func() {
-				s.paneCard(c, k, surface)
+				s.paneCard(c, k, surface, showHeader)
 			})
 		}
 		if layout, ok := layoutForTab(s.projection, s.selectedTabID); ok && !layout.Zoomed && len(surfaces) > 1 && len(layout.Splits) > 0 && !panesStacked(surfaces, bounds.W) {
@@ -664,7 +669,15 @@ const dropGhostAnim = 140 * time.Millisecond
 // paneDropGhostRect returns the target overlay rectangle inside a pane card for
 // each of the 5 drop zones (inset swap frame or 50% split half).
 func paneDropGhostRect(action paneCardDropAction, cardW, cardH float32) (x, y, w, h float32) {
-	bodyY := float32(gorexHeaderH) + 6
+	return paneDropGhostRectFor(action, cardW, cardH, true)
+}
+
+func paneDropGhostRectFor(action paneCardDropAction, cardW, cardH float32, hasHeader bool) (x, y, w, h float32) {
+	headerH := float32(0)
+	if hasHeader {
+		headerH = float32(gorexHeaderH)
+	}
+	bodyY := headerH + 6
 	bodyW := max(0, cardW-12)
 	bodyH := max(0, cardH-bodyY-6)
 	switch action {
@@ -679,7 +692,7 @@ func paneDropGhostRect(action paneCardDropAction, cardW, cardH float32) (x, y, w
 		half := max(0, bodyH/2-3)
 		return 6, bodyY + bodyH - half, bodyW, half
 	default: // paneCardDropSwap
-		return 8, float32(gorexHeaderH) + 8, max(0, cardW-16), max(0, cardH-float32(gorexHeaderH)-16)
+		return 8, headerH + 8, max(0, cardW-16), max(0, cardH-headerH-16)
 	}
 }
 
@@ -687,7 +700,7 @@ func paneDropGhostRect(action paneCardDropAction, cardW, cardH float32) (x, y, w
 // surface with a hairline border — accent-tinted when the Pane is the
 // selected one — the pane header over its terminal. The gutter lives in the
 // frame (see terminalCanvas); the card fills its frame exactly.
-func (s *Shell) paneCard(c *ui.Context, k *gorexColors, surface *terminalSurface) {
+func (s *Shell) paneCard(c *ui.Context, k *gorexColors, surface *terminalSurface, showHeader bool) {
 	focused := surface.focused
 	card := ui.Column(c).Fill().Radius(gorexCardR).Clip().MinWidth(0).MinHeight(0)
 	// 纸色、边和阴影都由 paneCardFaceOf 提供。选中卡片只增加中性细边，阴影与同组一致。
@@ -716,10 +729,16 @@ func (s *Shell) paneCard(c *ui.Context, k *gorexColors, surface *terminalSurface
 	card.Transition(ui.ElementTransition{Colors: true, Duration: motionPanel})
 	hovered := card.Hovered()
 	card.Children(func() {
-		s.paneCardHeader(c, k, surface, focused, hovered)
+		if showHeader {
+			s.paneCardHeader(c, k, surface, focused, hovered)
+		}
 		tuiOpen := surface.focused && !surface.takenOver && !surface.heldElsewhere && !surface.disconnected &&
 			s.paneAgent(surface.paneID) != nil && s.tuiComposerOpenFor(surface.paneID)
-		body := ui.Column(c).Grow(1).MinHeight(0).Padding(0, 5, 6, 5)
+		topPad := float32(0)
+		if !showHeader {
+			topPad = 6
+		}
+		body := ui.Column(c).Grow(1).MinHeight(0).Padding(topPad, 5, 6, 5)
 		bodyBounds := body.Bounds()
 		body.Children(func() {
 			tuiNativeH := float32(0)
@@ -798,10 +817,10 @@ func (s *Shell) paneCard(c *ui.Context, k *gorexColors, surface *terminalSurface
 		// host.Animate; automatically snaps when Reduce Motion is enabled).
 		ghostHost := ui.Box(c.Key("drop-ghost:" + surface.paneID)).Absolute().Fill().PassThrough()
 		targetAlpha := float32(0)
-		tx, ty, tw, th := paneDropGhostRect(paneCardDropSwap, bounds.W, bounds.H)
+		tx, ty, tw, th := paneDropGhostRectFor(paneCardDropSwap, bounds.W, bounds.H, showHeader)
 		if dropAction != paneCardDropNone {
 			targetAlpha = 1
-			tx, ty, tw, th = paneDropGhostRect(dropAction, bounds.W, bounds.H)
+			tx, ty, tw, th = paneDropGhostRectFor(dropAction, bounds.W, bounds.H, showHeader)
 		}
 		gx := ghostHost.Animate("x", tx, dropGhostAnim)
 		gy := ghostHost.Animate("y", ty, dropGhostAnim)
@@ -869,8 +888,12 @@ func (s *Shell) paneHeaderVisuals(surface *terminalSurface, dark bool) (visualMa
 	}
 
 	title := surface.label
-	if title == "" {
-		title = "Terminal"
+	if title == "" || isKnownAgentProviderLabel(title) {
+		if suffix := dirSuffixForCWD(surface.cwd); suffix != "" && isKnownAgentProviderLabel(title) {
+			title = suffix
+		} else {
+			title = "Terminal"
+		}
 	}
 	detail := shortDir(surface.cwd)
 	// Shell labels are already "host:cwd" — repeating the same path in the
@@ -1103,185 +1126,9 @@ func (s *Shell) syncTerminals(projection herdr.Projection) error {
 			// test would leak processes into the developer's runtime.
 			continue
 		}
-		command, err := s.runtime.TerminalAttachCommand(s.activeInstance, geometry.pane.TerminalID)
-		if s.takeBack[key] { // the user's explicit "Take Back": the only attach that takes over
-			delete(s.takeBack, key)
-			command, err = s.runtime.TerminalTakeoverCommand(s.activeInstance, geometry.pane.TerminalID)
-		}
+		surface, err := s.attachTerminalSurface(key, geometry, isCore, s.terminals)
 		if err != nil {
 			return err
-		}
-		slog.Info("attach native terminal", "instance", s.activeInstance, "pane_id", geometry.pane.ID, "terminal_id", geometry.pane.TerminalID)
-		options := terminalOptionsFromSettings(s.settings.Terminal)
-		options.LocalDragSelect = localDragSelectFor(geometry, isCore)
-		// The gorex palettes (2026-10-06), or the pinned Ghostty theme.
-		applyGorexTerminalTheme(&options, s.settings.General.Appearance, s.settings.Terminal.ThemeName)
-		// Prefer the app-owned pty Conn: it carries the real-terminal mouse
-		// semantics (F144) — Write routes reported SGR pointer events into
-		// routeAttachMouse. Without a local pty, fall back to the plugin's
-		// own spawn (no router: the daemon drops reported events, the view
-		// still Shift+drag-selects locally).
-		var conn *attachConn
-		if c, err := newAttachConn(command, s.activeInstance, geometry.pane.ID, geometry.pane.TerminalID); err == nil {
-			conn = c
-			options.Conn = conn
-			options.Command = nil
-		} else {
-			slog.Warn("native attach pty unavailable; unfiltered attach", "error", err)
-			options.Command = command
-		}
-		surface := &terminalSurface{
-			key:         key,
-			paneID:      geometry.pane.ID,
-			label:       geometry.pane.Label,
-			area:        geometry.area,
-			rect:        geometry.rect,
-			focused:     geometry.focused,
-			cwd:         geometry.pane.CWD,
-			agent:       geometry.pane.Agent,
-			agentStatus: geometry.pane.AgentStatus,
-			dragSelect:  options.LocalDragSelect,
-			conn:        conn,
-		}
-		// The terminal invokes callbacks from its reader goroutine. Marshal
-		// every mutation onto the window lane; reject late callbacks from
-		// a detached/replaced attachment (or another Herdr instance).
-		instance := s.activeInstance
-		options.OnProgramStatus = func(body []byte) {
-			s.applyOnWindow(func() {
-				if s.activeInstance == instance && s.terminals[key] == surface {
-					s.applyProgramStatus(surface.paneID, body)
-				}
-			})
-		}
-		options.OnProgramStatusControl = func(control terminal.ProgramStatusControl) {
-			s.applyOnWindow(func() {
-				if s.activeInstance == instance && s.terminals[key] == surface {
-					s.applyProgramStatusControl(surface.paneID, control)
-				}
-			})
-		}
-		options.OnExit = func(int) {
-			var takenOver, heldElsewhere bool
-			if conn != nil {
-				// The farewell line and the exit race: give the reader a moment to deliver it.
-				for i := 0; i < 20 && !conn.takenOver.Load(); i++ {
-					time.Sleep(25 * time.Millisecond)
-				}
-				takenOver = conn.takenOver.Load()
-				heldElsewhere = conn.heldElsewhere.Load()
-			}
-			s.applyOnWindow(func() {
-				if s.activeInstance != instance || s.terminals[key] != surface {
-					return
-				}
-				if takenOver {
-					surface.takenOver = true
-					surface.heldElsewhere = heldElsewhere
-					return
-				}
-				surface.disconnected = true
-			})
-		}
-		// herdr-core's attach is a plain terminal stream: the program's own mouse
-		// modes reach the view and its pointer reports go back through Write to
-		// the program, so there is nothing to route (the router exists because
-		// the Herdr TUI's attach drops mouse bytes).
-		if conn != nil && !isCore {
-			conn.onMouse = func(seq string) {
-				s.applyOnWindow(func() { s.routeAttachMouse(surface, seq) })
-			}
-		}
-		options.OnKey = func(mods ui.Modifiers, k ui.Key) bool {
-			if seq := macTerminalLineEditSeq(mods, k); len(seq) > 0 && surface.term != nil {
-				surface.term.Send(seq)
-				return true
-			}
-			return false
-		}
-		options.OpenLink = func(link string) bool {
-			absPath, line, col, ok := parseTerminalFileLink(link, surface.cwd)
-			if !ok {
-				return false
-			}
-			if line > 0 {
-				s.openFileAt(absPath, line-1, max(0, col-1), 0)
-			} else {
-				s.openFileDetail(absPath)
-			}
-			return true
-		}
-		options.OnZoom = func(z terminal.Zoom) bool {
-			next := zoomTerminalFontSize(s.settings.Terminal.FontSize, z)
-			if next == s.settings.Terminal.FontSize {
-				return true
-			}
-			s.applySettings(func(v *settings.Settings) error {
-				v.Terminal.FontSize = next
-				return nil
-			})
-			return true
-		}
-		options.OnCopy = func(text string, by terminal.CopySource) {
-			if text != "" && by != terminal.CopyProgram {
-				s.pendingToast = "Copied to clipboard"
-			}
-		}
-		options.OnNotify = func(title, body string) {
-			msg := strings.TrimSpace(title)
-			if b := strings.TrimSpace(body); b != "" {
-				if msg != "" {
-					msg += ": " + b
-				} else {
-					msg = b
-				}
-			}
-			if msg == "" {
-				return
-			}
-			s.applyOnWindow(func() {
-				if s.activeInstance == instance && s.terminals[key] == surface {
-					s.pendingToast = msg
-				}
-			})
-		}
-		options.OnSearch = func(st terminal.SearchStatus) {
-			if s.activeInstance != instance || s.terminals[key] != surface {
-				return
-			}
-			s.applyNativeTerminalSearchStatus(key, st)
-		}
-		options.OnClear = func(terminal.Clear) bool {
-			if isCore {
-				return false // let MyGo clear the local screen & scrollback natively
-			}
-			// Under Herdr TUI, reset the authoritative scroll viewport to live
-			// bottom and send Ctrl+L so the daemon redraws a clean screen
-			// instead of restoring stale rows on the next frame.
-			if surface.scrollOffset > 0 {
-				surface.scrollOffset = 0
-				s.dispatchPaneScroll(surface.paneID, 0)
-			}
-			if surface.term != nil {
-				surface.term.Send([]byte{0x0c})
-			}
-			return true
-		}
-		options.OnBell = func() {
-			s.applyOnWindow(func() {
-				if s.activeInstance == instance && s.terminals[key] == surface {
-					s.status = "Terminal bell"
-				}
-			})
-		}
-		term, err := terminal.New(options)
-		if err != nil {
-			return fmt.Errorf("open Pane %s terminal: %w", geometry.pane.ID, err)
-		}
-		surface.term = term
-		if ps := geometry.pane.Scroll; ps != nil {
-			surface.scrollOffset = ps.OffsetFromBottom
-			surface.scrollMax = ps.MaxOffsetFromBottom
 		}
 		s.terminals[key] = surface
 		spawned++
@@ -1293,7 +1140,179 @@ func (s *Shell) syncTerminals(projection herdr.Projection) error {
 	if spawned > 0 || closed > 0 {
 		slog.Info("native terminals synced", "instance", s.activeInstance, "spawned", spawned, "closed", closed, "duration_ms", time.Since(started).Milliseconds())
 	}
+	s.syncSidePanelTerminals(projection)
 	return nil
+}
+
+// attachTerminalSurface creates one MyGo terminal attachment wired to Herdr's
+// PTY attach command, mouse routing, OSC 7501 status, link opening, zoom and
+// takeover callbacks. Both the center canvas (s.terminals) and the right-panel
+// Terminal view (s.sidePanelTerminals) share this exact attachment path.
+func (s *Shell) attachTerminalSurface(key string, geometry paneGeometry, isCore bool, owner map[string]*terminalSurface) (*terminalSurface, error) {
+	command, err := s.runtime.TerminalAttachCommand(s.activeInstance, geometry.pane.TerminalID)
+	if s.takeBack[key] { // the user's explicit "Take Back": the only attach that takes over
+		delete(s.takeBack, key)
+		command, err = s.runtime.TerminalTakeoverCommand(s.activeInstance, geometry.pane.TerminalID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	slog.Info("attach native terminal", "instance", s.activeInstance, "pane_id", geometry.pane.ID, "terminal_id", geometry.pane.TerminalID)
+	options := terminalOptionsFromSettings(s.settings.Terminal)
+	options.LocalDragSelect = localDragSelectFor(geometry, isCore)
+	applyGorexTerminalTheme(&options, s.settings.General.Appearance, s.settings.Terminal.ThemeName)
+	var conn *attachConn
+	if c, err := newAttachConn(command, s.activeInstance, geometry.pane.ID, geometry.pane.TerminalID); err == nil {
+		conn = c
+		options.Conn = conn
+		options.Command = nil
+	} else {
+		slog.Warn("native attach pty unavailable; unfiltered attach", "error", err)
+		options.Command = command
+	}
+	surface := &terminalSurface{
+		key:         key,
+		paneID:      geometry.pane.ID,
+		label:       geometry.pane.Label,
+		area:        geometry.area,
+		rect:        geometry.rect,
+		focused:     geometry.focused,
+		cwd:         geometry.pane.CWD,
+		agent:       geometry.pane.Agent,
+		agentStatus: geometry.pane.AgentStatus,
+		dragSelect:  options.LocalDragSelect,
+		conn:        conn,
+	}
+	instance := s.activeInstance
+	options.OnProgramStatus = func(body []byte) {
+		s.applyOnWindow(func() {
+			if s.activeInstance == instance && owner[key] == surface {
+				s.applyProgramStatus(surface.paneID, body)
+			}
+		})
+	}
+	options.OnProgramStatusControl = func(control terminal.ProgramStatusControl) {
+		s.applyOnWindow(func() {
+			if s.activeInstance == instance && owner[key] == surface {
+				s.applyProgramStatusControl(surface.paneID, control)
+			}
+		})
+	}
+	options.OnExit = func(int) {
+		var takenOver, heldElsewhere bool
+		if conn != nil {
+			for i := 0; i < 20 && !conn.takenOver.Load(); i++ {
+				time.Sleep(25 * time.Millisecond)
+			}
+			takenOver = conn.takenOver.Load()
+			heldElsewhere = conn.heldElsewhere.Load()
+		}
+		s.applyOnWindow(func() {
+			if s.activeInstance != instance || owner[key] != surface {
+				return
+			}
+			if takenOver {
+				surface.takenOver = true
+				surface.heldElsewhere = heldElsewhere
+				return
+			}
+			surface.disconnected = true
+		})
+	}
+	if conn != nil && !isCore {
+		conn.onMouse = func(seq string) {
+			s.applyOnWindow(func() { s.routeAttachMouse(surface, seq) })
+		}
+	}
+	options.OnKey = func(mods ui.Modifiers, k ui.Key) bool {
+		if seq := macTerminalLineEditSeq(mods, k); len(seq) > 0 && surface.term != nil {
+			surface.term.Send(seq)
+			return true
+		}
+		return false
+	}
+	options.OpenLink = func(link string) bool {
+		absPath, line, col, ok := parseTerminalFileLink(link, surface.cwd)
+		if !ok {
+			return false
+		}
+		if line > 0 {
+			s.openFileAt(absPath, line-1, max(0, col-1), 0)
+		} else {
+			s.openFileDetail(absPath)
+		}
+		return true
+	}
+	options.OnZoom = func(z terminal.Zoom) bool {
+		next := zoomTerminalFontSize(s.settings.Terminal.FontSize, z)
+		if next == s.settings.Terminal.FontSize {
+			return true
+		}
+		s.applySettings(func(v *settings.Settings) error {
+			v.Terminal.FontSize = next
+			return nil
+		})
+		return true
+	}
+	options.OnCopy = func(text string, by terminal.CopySource) {
+		if text != "" && by != terminal.CopyProgram {
+			s.pendingToast = "Copied to clipboard"
+		}
+	}
+	options.OnNotify = func(title, body string) {
+		msg := strings.TrimSpace(title)
+		if b := strings.TrimSpace(body); b != "" {
+			if msg != "" {
+				msg += ": " + b
+			} else {
+				msg = b
+			}
+		}
+		if msg == "" {
+			return
+		}
+		s.applyOnWindow(func() {
+			if s.activeInstance == instance && owner[key] == surface {
+				s.pendingToast = msg
+			}
+		})
+	}
+	options.OnSearch = func(st terminal.SearchStatus) {
+		if s.activeInstance != instance || owner[key] != surface {
+			return
+		}
+		s.applyNativeTerminalSearchStatus(key, st)
+	}
+	options.OnClear = func(terminal.Clear) bool {
+		if isCore {
+			return false
+		}
+		if surface.scrollOffset > 0 {
+			surface.scrollOffset = 0
+			s.dispatchPaneScroll(surface.paneID, 0)
+		}
+		if surface.term != nil {
+			surface.term.Send([]byte{0x0c})
+		}
+		return true
+	}
+	options.OnBell = func() {
+		s.applyOnWindow(func() {
+			if s.activeInstance == instance && owner[key] == surface {
+				s.status = "Terminal bell"
+			}
+		})
+	}
+	term, err := terminal.New(options)
+	if err != nil {
+		return nil, fmt.Errorf("open Pane %s terminal: %w", geometry.pane.ID, err)
+	}
+	surface.term = term
+	if ps := geometry.pane.Scroll; ps != nil {
+		surface.scrollOffset = ps.OffsetFromBottom
+		surface.scrollMax = ps.MaxOffsetFromBottom
+	}
+	return surface, nil
 }
 
 func visiblePaneGeometry(projection herdr.Projection, selectedTabID, selectedPaneID string) map[string]paneGeometry {
@@ -1405,4 +1424,5 @@ func (s *Shell) closeAllTerminals() {
 		_ = surface.term.Close()
 		delete(s.terminals, key)
 	}
+	s.closeSidePanelTerminals()
 }

@@ -157,7 +157,7 @@ func (s *Shell) sidebarSearchRow(c *ui.Context) {
 			field := ui.ButtonBase(c).Grow(1).MinWidth(0).Height(gorexIconBtn).PaddingX(sp.M).Gap(sp.M).
 				Radius(Radius().Control).Border(1, tokens.BorderSubtle).Label("Search")
 			if field.Hovered() {
-				field.Background(tokens.PanelHover)
+				field.Background(tokens.SidebarHover)
 			}
 			field.Transition(rowFade)
 			field.Children(func() {
@@ -784,8 +784,11 @@ func (s *Shell) sidebarWorkspaceTrigger(c *ui.Context) {
 	btn := ui.ButtonBase(c.Key("sidebar-workspace-selector")).Grow(1).MinWidth(0).Height(gorexIconBtn).
 		PaddingX(sp.M).Gap(sp.S).Radius(Radius().Control).Border(1, border).
 		AlignItems(ui.Center).FocusRing(false).Label("Filter Workspace")
-	if btn.Hovered() || s.workspaceSelectorOpen {
-		btn.Background(tokens.PanelHover)
+	switch {
+	case s.workspaceSelectorOpen:
+		btn.Background(tokens.SidebarSelect)
+	case btn.Hovered():
+		btn.Background(tokens.SidebarHover)
 	}
 	btn.Transition(rowFade)
 	btn.Children(func() {

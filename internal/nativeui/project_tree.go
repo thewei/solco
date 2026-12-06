@@ -159,7 +159,7 @@ func (s *Shell) renderProjectTabs(c *ui.Context, project herdr.Project, tabs []h
 		rowLabel := disp.Label
 		if singleFilteredPane {
 			rowSelected = s.treeShowsSelection() && panes[0].ID == s.selectedPaneID
-			if runName, _, _ := s.paneRunningLabel(panes[0]); runName == "" && !isDefaultPaneLabel(panes[0]) {
+			if runName, _, _ := s.paneRunningLabel(panes[0]); runName == "" && !isDefaultPaneLabel(panes[0]) && !isKnownAgentProviderLabel(panes[0].Label) {
 				rowLabel = panes[0].Label
 			}
 		}
@@ -210,6 +210,9 @@ func (s *Shell) renderProjectTabs(c *ui.Context, project herdr.Project, tabs []h
 			}
 			mark, isAgent := s.agentMarkForPane(pane.ID, dark)
 			if !isAgent {
+				if isKnownAgentProviderLabel(pane.Label) {
+					label = fallbackText(dirSuffixForCWD(pane.CWD), "Terminal")
+				}
 				// A Pane running a recognizable program shows that
 				// program's brand (2026-10-06 A11); the rest keep the
 				// terminal glyph.

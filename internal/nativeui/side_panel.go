@@ -10,7 +10,7 @@ import (
 
 /**
  * [INPUT]: 依赖 workspace_surface.go 的主表面状态机、git_service* 的快照/刷新、right_panel*.go 的 Files 树与预览、panel_motion.go 的 slideWidth、gorex_style 的卡片面、tooltip.go 的 tipped、shortcuts.go 的 sidePanelToggleBinding
- * [OUTPUT]: 对外提供 Shell.sidePanel（右侧面板状态：开合/页/宽度，随会话持久化）、sidePanelLayout（几何纯函数：停靠宽度或浮层）、toggleSidePanel/closeSidePanel、sidePanelHost（/workspace 内容列的右侧停靠槽，窄窗口为浮层）、sidePanelToggleButton（标题栏右端开关）、sidePanelCard（与终端窗格卡片同一纸色/无边/柔影）/sidePanelHeader（Changes | Files 页头）、sidePanelRefreshChanges 定时刷新
+ * [OUTPUT]: 对外提供 Shell.sidePanel（右侧面板状态：开合/页/宽度，随会话持久化）、sidePanelLayout（几何纯函数：停靠宽度或浮层）、toggleSidePanel/closeSidePanel、sidePanelHost（/workspace 内容列的右侧停靠槽，窄窗口为浮层）、sidePanelToggleButton（标题栏右端开关）、sidePanelCard（与终端窗格卡片同一纸色/细边/柔影/顶缘贴齐标题栏）/sidePanelHeader（Changes | Files 页头）、sidePanelRefreshChanges 定时刷新
  * [POS]: 2026-11-07 决定「Solco Git and the right panel」第 2 条、2026-11-08 决定「The panel is a list」：T3 式右侧面板，只列条目（Changes 的文件列表 + 一行提交条，Files 的树与搜索），点击的条目在中心以 Detail 卡片显示（detail_surface.go）；只在 /workspace 的 Terminal/Chat/Detail 表面旁出现，从不自动打开；中心表面的唯一所有者仍是 WorkspacePrimarySurface，面板不是第二个表面，也不是第二套 Git/Files 实现——Git 整页与 Files 整页已于 G5 退役，更重的功能在 Solco Git
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -61,14 +61,15 @@ const (
 type sidePanelPage string
 
 const (
-	sidePanelChanges sidePanelPage = "changes"
-	sidePanelFiles   sidePanelPage = "files"
+	sidePanelChanges  sidePanelPage = "changes"
+	sidePanelFiles    sidePanelPage = "files"
+	sidePanelTerminal sidePanelPage = "terminal"
 )
 
 // parseSidePanelPage reads a persisted page; anything unknown is "no choice yet".
 func parseSidePanelPage(value string) sidePanelPage {
 	switch sidePanelPage(value) {
-	case sidePanelChanges, sidePanelFiles:
+	case sidePanelChanges, sidePanelFiles, sidePanelTerminal:
 		return sidePanelPage(value)
 	}
 	return ""
@@ -95,6 +96,18 @@ type sidePanelState struct {
 	zoomed bool
 	// tick is the Changes page's re-reading timer (nil = not armed).
 	tick *time.Timer
+	// termTabID is the currently selected non-Agent Terminal tab inside the
+	// right panel; termTabByProject remembers one per workspace so switching
+	// Agents across workspaces restores each workspace's right-panel terminal.
+	termTabID        string
+	termTabByProject map[string]string
+	// creatingTerm guards against concurrent or looping auto-creation while a
+	// right-panel CreateTab RPC is in flight.
+	creatingTerm bool
+	// focusTerminal requests a one-shot keyboard focus on the right-panel
+	// terminal after an explicit tab click or creation (never stealing focus
+	// from the center Agent on background refreshes).
+	focusTerminal bool
 }
 
 // sidePanelLayout is the panel's geometry in a window this wide whose sidebar
@@ -195,6 +208,7 @@ func (s *Shell) toggleSidePanel() {
 	s.sidePanel.open = !s.sidePanel.open
 	if !s.sidePanel.open {
 		s.sidePanelRelaxTick()
+		s.closeSidePanelTerminals()
 	}
 }
 
@@ -202,6 +216,7 @@ func (s *Shell) toggleSidePanel() {
 func (s *Shell) closeSidePanel() {
 	s.sidePanel.open = false
 	s.sidePanelRelaxTick()
+	s.closeSidePanelTerminals()
 }
 
 // openSidePanelChanges is what "review these changes" does now that the Git
@@ -227,6 +242,19 @@ func (s *Shell) openSidePanelChanges(path string) {
 	}
 }
 
+// sidePanelTerminalAvailable reports whether the right panel offers the
+// Terminal tab: only when "Show Tabs in Sidebar" is OFF (TabsInTitleBar is
+// true) and an active workspace is selected.
+func (s *Shell) sidePanelTerminalAvailable() bool {
+	return s.tabsInTitleBar() && s.selectedProject() != nil
+}
+
+// sidePanelTerminalVisible reports whether the right panel is currently
+// displaying its Terminal page on screen.
+func (s *Shell) sidePanelTerminalVisible() bool {
+	return s.sidePanelShown() && s.sidePanelPageNow() == sidePanelTerminal
+}
+
 // setSidePanelPage switches pages and re-reads what the new page shows.
 func (s *Shell) setSidePanelPage(page sidePanelPage) {
 	if s.sidePanel.page == page {
@@ -238,8 +266,14 @@ func (s *Shell) setSidePanelPage(page sidePanelPage) {
 
 // sidePanelPageNow is the page the panel shows. The first open has no
 // remembered page: Changes when the worktree has changes, else Files.
+// If Terminal was remembered while "Show Tabs in Sidebar" is now enabled,
+// fall back cleanly to Changes/Files.
 func (s *Shell) sidePanelPageNow() sidePanelPage {
-	if s.sidePanel.page != "" {
+	if s.sidePanel.page == sidePanelTerminal {
+		if s.sidePanelTerminalAvailable() {
+			return sidePanelTerminal
+		}
+	} else if s.sidePanel.page != "" {
 		return s.sidePanel.page
 	}
 	if snap := s.gitSnapshot(); snap != nil && len(snap.Files) > 0 {
@@ -258,17 +292,27 @@ func (s *Shell) sidePanelChangeCount() int {
 
 // sidePanelPrepare readies the page that is about to show: the Changes page
 // reads the worktree, the Files page fences its tree to the selected Tab's
-// folder. The first call also makes the page choice sticky.
+// folder, and the Terminal page ensures a non-Agent terminal tab exists
+// (creating one if the workspace has none) and attaches it. The first call
+// also makes the page choice sticky.
 func (s *Shell) sidePanelPrepare() {
-	s.sidePanel.page = s.sidePanelPageNow()
-	switch s.sidePanel.page {
+	page := s.sidePanelPageNow()
+	if s.sidePanel.page == "" || (s.sidePanel.page == sidePanelTerminal && page != sidePanelTerminal) {
+		s.sidePanel.page = page
+	}
+	switch page {
 	case sidePanelChanges:
+		s.closeSidePanelTerminals()
 		s.syncGitContext()
 		s.ensureGitSnapshot(false)
 		s.sidePanelArmTick()
 	case sidePanelFiles:
+		s.closeSidePanelTerminals()
 		s.syncRightPanelRoot()
 		s.sidePanelRelaxTick()
+	case sidePanelTerminal:
+		s.sidePanelRelaxTick()
+		s.prepareSidePanelTerminal()
 	}
 }
 
@@ -350,6 +394,7 @@ func (s *Shell) sidePanelHost(c *ui.Context) {
 	if !s.sidePanelAvailable() {
 		s.sidePanel.wasShown = false
 		s.sidePanel.dragging = false
+		s.closeSidePanelTerminals()
 		return
 	}
 	if !s.sidebarCollapsed {
@@ -362,6 +407,8 @@ func (s *Shell) sidePanelHost(c *ui.Context) {
 	shown := s.sidePanel.open && !s.sidePanel.zoomed
 	if shown && !s.sidePanel.wasShown {
 		s.sidePanelPrepare()
+	} else if !shown && s.sidePanel.wasShown {
+		s.closeSidePanelTerminals()
 	}
 	if overlay {
 		s.sidePanelFloating(c, width, shown)
@@ -380,7 +427,7 @@ func (s *Shell) sidePanelHost(c *ui.Context) {
 	}
 	host.Width(slide).Clip()
 	host.Children(func() {
-		ui.Row(c).Width(full).Shrink(0).AlignItems(ui.Stretch).Padding(gorexGap, gorexGap, gorexGap, 0).Children(func() {
+		ui.Row(c).Width(full).Shrink(0).AlignItems(ui.Stretch).Padding(0, gorexGap, gorexGap, 0).Children(func() {
 			s.sidePanelCard(c, width, false)
 		})
 		s.sidePanelSeam(c, width, windowW, sidebarW)
@@ -433,8 +480,8 @@ func (s *Shell) sidePanelFloating(c *ui.Context, width float32, shown bool) {
 		s.closeSidePanel()
 		return
 	}
-	ui.Row(c.Key("side-panel-overlay")).Absolute().Top(0).Bottom(0).Right(0).Width(width + 2*gorexGap).
-		AlignItems(ui.Stretch).Padding(gorexGap).Transition(ui.ElementTransition{
+	ui.Row(c.Key("side-panel-overlay")).Absolute().Top(0).Bottom(0).Right(0).Width(width+2*gorexGap).
+		AlignItems(ui.Stretch).Padding(0, gorexGap, gorexGap, gorexGap).Transition(ui.ElementTransition{
 		Enter: &ui.Motion{X: 24}, Exit: &ui.Motion{X: 24}, Duration: motionPanel,
 	}).Children(func() {
 		s.sidePanelCard(c, width, true)
@@ -447,11 +494,12 @@ func (s *Shell) sidePanelFloating(c *ui.Context, width float32, shown bool) {
 func (s *Shell) sidePanelCard(c *ui.Context, width float32, floating bool) {
 	t := c.Theme()
 	k := gorexColorsOf(t.Dark)
-	// The panel is a pane card in every respect (2026-11-08): the same paper,
-	// edge and soft shadow as a Terminal card, resting state; only the
-	// floating one, which lies over the center, casts the deeper tip shadow.
+	// The panel is a pane card in every respect: flush under the title bar
+	// with the same paper, hairline border and soft shadow as the focused
+	// Terminal and Chat cards; only the floating overlay casts the deeper
+	// tip shadow.
 	card := ui.Column(c.Key("side-panel-card")).Width(width).Shrink(0).Radius(gorexCardR).Clip().MinHeight(0).Label("Right panel")
-	paneCardFaceOf(t.Dark, false, false).dress(card)
+	paneCardFaceOf(t.Dark, true, false).dress(card)
 	if floating {
 		card.Shadow(0, 8, 28, 0, tipShadow(t))
 	}
@@ -461,10 +509,12 @@ func (s *Shell) sidePanelCard(c *ui.Context, width float32, floating bool) {
 			s.sidePanelBuilding, s.sidePanelCardW = true, width
 			defer func() { s.sidePanelBuilding = false }()
 			_, windowH := c.Size()
-			body := windowH - titlebarHeight(c.TitleBar().Height) - 2*gorexGap - gorexHeaderH
+			body := windowH - titlebarHeight(c.TitleBar().Height) - gorexGap - gorexHeaderH
 			switch s.sidePanelPageNow() {
 			case sidePanelFiles:
 				s.sidePanelFilesPage(c, body)
+			case sidePanelTerminal:
+				s.sidePanelTerminalPage(c)
 			default:
 				s.sidePanelChangesPage(c, body)
 			}
@@ -472,31 +522,49 @@ func (s *Shell) sidePanelCard(c *ui.Context, width float32, floating bool) {
 	})
 }
 
-// sidePanelHeader is the card's strip: the Changes | Files switch, Open in
-// Solco Git (once Solco Git is found) and the close button.
+// sidePanelHeader is the card's strip: the Changes | Files (| Terminal) switch,
+// Open in Solco Git (once Solco Git is found, on Changes/Files) and the close button.
 func (s *Shell) sidePanelHeader(c *ui.Context, k *gorexColors) {
 	ui.Row(c).FillWidth().Height(gorexHeaderH).Shrink(0).Padding(0, 6, 0, 8).Gap(6).AlignItems(ui.Center).Children(func() {
-		chosen := 0
-		if s.sidePanelPageNow() == sidePanelFiles {
-			chosen = 1
+		showTerm := s.sidePanelTerminalAvailable()
+		pages := []sidePanelPage{sidePanelChanges, sidePanelFiles}
+		tabs := []segmentTab{{"Changes", iconFileDiff}, {"Files", iconFile}}
+		if showTerm {
+			pages = append(pages, sidePanelTerminal)
+			tabs = append(tabs, segmentTab{"Terminal", iconTerminal})
 		}
-		ui.Row(c).Width(sidePanelTabsW).Shrink(0).Children(func() {
-			moved := segmentTabs(c, "Right panel page", &chosen,
-				[]segmentTab{{"Changes", iconFileDiff}, {"Files", iconFile}},
+		pageNow := s.sidePanelPageNow()
+		chosen := 0
+		for i, p := range pages {
+			if p == pageNow {
+				chosen = i
+				break
+			}
+		}
+		strip := ui.Row(c)
+		if showTerm {
+			strip.Grow(1).MinWidth(0)
+		} else {
+			strip.Width(sidePanelTabsW).Shrink(0)
+		}
+		strip.Children(func() {
+			moved := segmentTabs(c, "Right panel page", &chosen, tabs,
 				func(i int) int {
 					if i == 0 {
 						return s.sidePanelChangeCount()
 					}
 					return 0
 				})
-			if moved {
-				s.setSidePanelPage([]sidePanelPage{sidePanelChanges, sidePanelFiles}[chosen])
+			if moved && chosen >= 0 && chosen < len(pages) {
+				s.setSidePanelPage(pages[chosen])
 			}
 		})
-		ui.Spacer(c)
+		if !showTerm {
+			ui.Spacer(c)
+		}
 		// Where the T3 panel offers "expand to the full page", this one hands
 		// the page to Solco Git, which draws the entry only once it is found.
-		if s.solcoGitReady() {
+		if pageNow != sidePanelTerminal && s.solcoGitReady() {
 			if gorexIconButton(c, k, iconOpen, "Open in Solco Git", "Open in Solco Git", false, gorexPaneBtn, gorexPaneGlyph).Clicked() {
 				s.openInSolcoGit(s.solcoGitPanelTarget())
 			}

@@ -212,9 +212,10 @@ type Shell struct {
 	gitMore              gitMoreState
 	gitNotice            gitNoticeState
 
-	terminals         map[string]*terminalSurface
-	terminalIdleTimer *time.Timer
-	chatComposing     bool
+	terminals          map[string]*terminalSurface
+	sidePanelTerminals map[string]*terminalSurface
+	terminalIdleTimer  *time.Timer
+	chatComposing      bool
 	// takeBack marks terminals whose next attach must take over (the user
 	// pressed "Take Back" on a phone-held card); consumed by syncTerminals.
 	takeBack map[string]bool
@@ -804,6 +805,7 @@ func NewShell(opts ...ShellOption) *Shell {
 		status:                "Loading Herdr workspaces…",
 		statusShown:           "Loading Herdr workspaces…",
 		terminals:             make(map[string]*terminalSurface),
+		sidePanelTerminals:    make(map[string]*terminalSurface),
 		statusStore:           agentstatus.NewStore(),
 
 		rightPanel: defaultRightPanelState(),

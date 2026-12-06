@@ -369,10 +369,11 @@ func countBadge(c *ui.Context, n int, tone StatusTone) ui.Element {
 	if n > 99 {
 		text = "99+"
 	}
-	badge := ui.Box(c).Absolute().MinWidth(11).Height(11).Padding(0, 2.5).Center().
-		Radius(Radius().Row).Background(designTokens(dark).StatusColor(tone, dark))
+	badge := ui.Box(c).Absolute().MinWidth(15).Height(15).Padding(0, 3.5).Center().
+		Radius(7.5).Background(designTokens(dark).StatusColor(tone, dark))
 	badge.Children(func() {
-		ui.Text(c, text).FontSize(Typography().Micro).FontWeight(WeightSemibold).TextColor(textColor)
+		ui.Text(c, text).FontSize(9.5).FixedLineHeight(15).FontWeight(WeightBold).
+			TextColor(textColor).SingleLine()
 	})
 	return badge
 }

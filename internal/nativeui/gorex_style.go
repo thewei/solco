@@ -311,7 +311,7 @@ func gorexIconFace(c *ui.Context, b ui.Element, k *gorexColors, svg *ui.SVG, too
 	b.Children(func() {
 		ui.Icon(c, svg).Size(iconSize, iconSize).TextColor(col)
 		if count > 0 {
-			countBadge(c, count, ToneAttention).Right(1).Top(1)
+			countBadge(c, count, ToneAttention).Right(0).Top(0)
 		}
 	})
 	return b
@@ -386,7 +386,9 @@ func applyGorexTerminalTheme(options *terminal.Options, appearance, themeName st
 	switch appearance {
 	case "light":
 		options.Theme = light
+		options.DarkTheme = light
 	case "dark":
+		options.Theme = dark
 		options.DarkTheme = dark
 	default:
 		options.Theme, options.DarkTheme = light, dark

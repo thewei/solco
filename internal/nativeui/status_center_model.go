@@ -54,6 +54,7 @@ func (s *Shell) BuildStatusCenterSnapshot() StatusCenterSnapshot {
 		snapshot.Interactions++
 	}
 
+	matchedInteractions := 0
 	for _, card := range s.workbenchCards() {
 		entry := StatusCenterEntry{Card: card, Bucket: agent.BucketOf(card)}
 		if interaction, ok := pendingByPane[card.PaneID]; ok {
@@ -61,6 +62,7 @@ func (s *Shell) BuildStatusCenterSnapshot() StatusCenterSnapshot {
 			entry.Pending = &interaction
 			entry.HasInteraction = true
 			entry.Bucket = agent.BucketNeedsAttention
+			matchedInteractions++
 		}
 		switch entry.Bucket {
 		case agent.BucketNeedsAttention:
@@ -71,6 +73,9 @@ func (s *Shell) BuildStatusCenterSnapshot() StatusCenterSnapshot {
 			snapshot.Working++
 		}
 		snapshot.Entries = append(snapshot.Entries, entry)
+	}
+	if unmatched := len(pendingByPane) - matchedInteractions; unmatched > 0 {
+		snapshot.NeedsAttention += unmatched
 	}
 
 	// Stable priority order.

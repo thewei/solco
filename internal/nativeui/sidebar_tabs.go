@@ -171,22 +171,48 @@ func (s *Shell) sidebarTabStrip(c *ui.Context) {
 	idx := sidebarTabIndexIn(tabsOnShow, s.currentSidebarTab())
 	attention := s.agentsWantAttention()
 	tokens := designTokens(t.Dark)
+	hc := highContrast.Load()
+
+	// Translucent vibrancy-friendly fills so the strip blends with a
+	// translucent sidebar in both dark and light appearances instead of
+	// reading as an opaque near-black or stark-white block.
+	var trackBg, trackBorder, chosenBg, chosenShadow, hoverBg ui.Color
+	if t.Dark {
+		trackBg = ui.RGBA(255, 255, 255, 0.06)
+		trackBorder = tokens.BorderSubtle
+		chosenBg = ui.RGBA(255, 255, 255, 0.14)
+		chosenShadow = ui.RGBA(0, 0, 0, 0.18)
+		hoverBg = ui.RGBA(255, 255, 255, 0.08)
+		if hc {
+			trackBg = ui.RGBA(255, 255, 255, 0.10)
+			chosenBg = ui.RGBA(255, 255, 255, 0.22)
+		}
+	} else {
+		trackBg = ui.RGBA(0, 0, 0, 0.055)
+		trackBorder = ui.RGBA(0, 0, 0, 0.05)
+		chosenBg = ui.RGBA(255, 255, 255, 0.72)
+		chosenShadow = ui.RGBA(0, 0, 0, 0.08)
+		hoverBg = ui.RGBA(0, 0, 0, 0.045)
+		if hc {
+			trackBg = ui.RGBA(0, 0, 0, 0.09)
+			trackBorder = tokens.BorderSubtle
+			chosenBg = ui.RGBA(255, 255, 255, 0.88)
+		}
+	}
 
 	ui.Row(c).FillWidth().Shrink(0).Padding(t.Space(1.5), t.Space(2.5), t.Space(1)).Children(func() {
 		tabs := ui.SegmentedBase(c, &idx, len(tabsOnShow))
 		segmentedTrack(c, tabs, "Sidebar view")
-		if !t.Dark {
-			// The light sidebar is a vibrancy material: the shared white
-			// track would read as a bright frame, so it is the soft ground
-			// with the chosen segment the white chip (as segmentTabs does).
-			tabs.Track.Background(designRoles(false).Grouped).Border(1, ui.RGBA(0, 0, 0, 0))
-		}
+		tabs.Track.Background(trackBg).Border(1, trackBorder)
 		tabs.Track.FillWidth().Children(func() {
 			for i, spec := range tabsOnShow {
 				chosen := i == idx
 				seg := segmentFace(c, tabs, i, chosen, spec.label+" list").Transition(sidebarTabMotion)
-				if !t.Dark && chosen {
-					seg.Background(t.Surface)
+				switch {
+				case chosen:
+					seg.Background(chosenBg).Shadow(0, 1, 2, 0, chosenShadow)
+				case seg.Hovered():
+					seg.Background(hoverBg)
 				}
 				ink := t.TextMuted
 				if chosen || seg.Hovered() {
