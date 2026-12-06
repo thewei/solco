@@ -13,8 +13,9 @@ const (
 const (
 	// DefaultTier is what a session starts with when the phone names none.
 	DefaultTier = TierStandard
-	// KeyframeIntervalSec is the periodic keyframe cadence; PLI/FIR requests fill the gaps.
-	KeyframeIntervalSec = 4
+	// KeyframeIntervalSec is the periodic keyframe cadence; PLI/FIR recovery and SharpenPolicy handle
+	// on-demand keyframes, so a long interval avoids periodic 100-250 KB IDR spikes that trip GCC.
+	KeyframeIntervalSec = 30
 	maxEncodeWidth      = 4096
 )
 

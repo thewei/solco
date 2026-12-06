@@ -35,6 +35,7 @@ type Offer struct {
 	Mode      Mode   `json:"mode,omitempty"`      // requested; the Mac user may downgrade
 	DisplayID string `json:"displayId,omitempty"` // default: the main display
 	Tier      Tier   `json:"tier,omitempty"`      // default: standard
+	FPS       int    `json:"fps,omitempty"`       // optional: 30 or 60 (0 = tier default 30) so 60 fps starts without a second capture restart
 	// Idle opens the session without capturing anything: the phone picks a window or display next
 	// (target.select), so no part of the desktop is captured before it has chosen.
 	Idle bool `json:"idle,omitempty"`

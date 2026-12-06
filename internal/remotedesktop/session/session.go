@@ -61,6 +61,7 @@ type Config struct {
 	Device    protocol.DeviceInfo
 	Mode      protocol.Mode
 	Tier      protocol.Tier
+	FPS       int    // 0 = tier default (30), 30 or 60
 	DisplayID string // "" = the main display
 	// Idle starts the session without capturing: the phone chooses a window or display first.
 	Idle     bool
@@ -222,6 +223,12 @@ func New(cfg Config) *Session {
 		ctx: ctx, cancel: cancel,
 		heldKeys: map[string]struct{}{}, heldButtons: map[string]struct{}{},
 		startedAt: cfg.Now(), canInput: cfg.Mode == protocol.ModeFullControl,
+		fps: func() int {
+			if cfg.FPS == protocol.FPS60 {
+				return protocol.FPS60
+			}
+			return 0
+		}(),
 	}
 	s.lastRXNano.Store(cfg.Now().UnixNano())
 	return s

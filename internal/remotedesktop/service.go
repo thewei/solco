@@ -232,6 +232,9 @@ func (s *Service) Open(ctx context.Context, device protocol.DeviceInfo, offer pr
 	if offer.Tier != "" && !offer.Tier.Valid() {
 		return protocol.Answer{}, protocol.Errf(protocol.CodeBadRequest, "tier")
 	}
+	if !protocol.ValidFPS(offer.FPS) {
+		return protocol.Answer{}, protocol.Errf(protocol.CodeBadRequest, "fps")
+	}
 
 	// The phone that already holds the session asks again (its link died on a network change before the
 	// Mac noticed): the old session is released so the new one starts at once instead of answering busy.
@@ -310,7 +313,7 @@ func (s *Service) Open(ctx context.Context, device protocol.DeviceInfo, offer pr
 	id := newID()
 	var sess *session.Session
 	sess = session.New(session.Config{
-		ID: id, Device: device, Mode: mode, Tier: tier, DisplayID: offer.DisplayID, Idle: offer.Idle, Capturer: capr, Log: s.log,
+		ID: id, Device: device, Mode: mode, Tier: tier, FPS: offer.FPS, DisplayID: offer.DisplayID, Idle: offer.Idle, Capturer: capr, Log: s.log,
 		UnlockSecret: s.cfg.UnlockSecret, AutoUnlock: s.cfg.AutoUnlock,
 		RestoreLater: s.restoreLater, ClaimPending: s.claimPending, Stage: s.stageEnabled, PrewarmStage: s.stagePrewarmed, TextSteps: s.cfg.TextSteps,
 		OnTransfer: s.cfg.OnTransfer,
@@ -322,7 +325,7 @@ func (s *Service) Open(ctx context.Context, device protocol.DeviceInfo, offer pr
 	}
 	peer, sdp, err := rtc.Answer(ctx, offer.SDP, rtc.Options{
 		ICEServers: s.iceServersFor(ctx, offer.SDP), InterfaceFilter: s.cfg.InterfaceFilter,
-		StartKbps: protocol.Specs[tier].BitrateKbps, AllowHigh: true,
+		StartKbps: protocol.Specs[tier].WithFPS(offer.FPS).BitrateKbps, AllowHigh: true,
 		Trace: func(event string, kv ...any) {
 			s.log.Info("remote desktop "+event, append([]any{"session", id}, kv...)...)
 		},
