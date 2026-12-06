@@ -223,13 +223,35 @@ func (b *relayBridge) writeLoop(ctx context.Context) {
 	}
 }
 
+func newRelayDialTransport() *http.Transport {
+	return &http.Transport{
+		Proxy: http.ProxyFromEnvironment,
+		DialContext: (&net.Dialer{
+			Timeout:   relayDialTimeout,
+			KeepAlive: 15 * time.Second,
+		}).DialContext,
+		TLSClientConfig:     relayTLSConfig(),
+		TLSHandshakeTimeout: relayDialTimeout,
+		ForceAttemptHTTP2:   false,
+	}
+}
+
+func newRelayLoopbackTransport() *http.Transport {
+	return &http.Transport{
+		Proxy:               nil,
+		MaxIdleConnsPerHost: 32,
+		IdleConnTimeout:     90 * time.Second,
+	}
+}
+
 func newRelayClient(s *Server, cfg RelayConfig, secret string) *relayClient {
-	transport := &http.Transport{TLSClientConfig: relayTLSConfig()}
+	dialTransport := newRelayDialTransport()
+	loopbackTransport := newRelayLoopbackTransport()
 	c := &relayClient{
-		tunnel: newTunnel(secret, &http.Client{Transport: transport}, relayChunkSize),
+		tunnel: newTunnel(secret, &http.Client{Transport: loopbackTransport}, relayChunkSize),
 		srv:    s, cfg: cfg, tokenHash: RelayTokenHash(secret),
-		transport:  transport,
-		dialFn:     dialRelay(transport),
+		transport:  dialTransport,
+		dialFn:     dialRelay(dialTransport),
 		backoffMin: time.Second,
 		backoffMax: 30 * time.Second,
 	}
