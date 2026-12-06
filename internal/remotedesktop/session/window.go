@@ -177,6 +177,84 @@ func (s *Session) selectWindow(id string) {
 	s.restartWindow()
 }
 
+// prepareInitialWindow selects (and optionally fits) the Offer's initial window during Prepare so the first
+// capture starts directly at the fitted window geometry without an intermediate full-window capture restart.
+// If the window no longer exists or window mode is unavailable, it degrades gracefully to idle (TargetNone).
+func (s *Session) prepareInitialWindow(ctx context.Context) {
+	id := s.cfg.WindowID
+	api, ok := s.windowsAPI()
+	if !ok {
+		s.mu.Lock()
+		s.state.Target = protocol.TargetNone
+		s.mu.Unlock()
+		return
+	}
+	list, err := api.ListWindows(ctx)
+	var info protocol.WindowInfo
+	found := false
+	if err == nil {
+		for _, w := range list {
+			if w.ID == id {
+				info, found = w, true
+				break
+			}
+		}
+	}
+	if !found {
+		s.mu.Lock()
+		s.state.Target = protocol.TargetNone
+		s.mu.Unlock()
+		return
+	}
+	inherited := s.claimPending(id)
+	frame := protocol.Rect{X: info.X, Y: info.Y, Width: info.Width, Height: info.Height}
+	s.mu.Lock()
+	s.win = windowMode{info: info, scale: s.scaleAtLocked(info), on: true}
+	s.win.geom = protocol.WindowGeometry{Source: frame, Windows: []protocol.Rect{frame}, OnScreen: info.OnScreen}
+	if inherited {
+		s.win.fitted, s.win.sized = true, true
+		s.win.stage = !s.onADisplayLocked(info)
+		if s.win.stage {
+			s.win.scale = protocol.StageScale
+		}
+	}
+	s.state.Fitted, s.state.Clamped = s.win.fitted, nil
+	s.state.Target = protocol.TargetWindow
+	s.state.Window = &protocol.WindowTarget{ID: info.ID, App: info.App, BundleID: info.BundleID, Title: info.Title, OnScreen: info.OnScreen}
+	s.setDisplayLocked(s.display, s.state.Displays)
+	control := s.cfg.Mode == protocol.ModeFullControl && s.canInput
+	s.mu.Unlock()
+
+	if control && info.OnScreen {
+		_ = api.RaiseWindow(ctx, info.ID)
+	}
+	if s.cfg.Viewport != nil && s.cfg.Viewport.Valid() && control {
+		if fitter, ok := s.fitAPI(); ok {
+			w, h := s.cfg.Viewport.Size()
+			if res, err := s.fitOnStageOrScreen(ctx, fitter, id, w, h, s.cfg.StageWidth); err == nil {
+				applied, clamped := res.Applied, res.Clamped
+				s.mu.Lock()
+				s.win.info.X, s.win.info.Y, s.win.info.Width, s.win.info.Height = applied.X, applied.Y, applied.Width, applied.Height
+				s.win.geom.Source = applied
+				s.win.geom.Windows = []protocol.Rect{applied}
+				s.win.scale = s.scaleAtLocked(s.win.info)
+				s.win.stage = res.OnStage
+				if res.OnStage {
+					s.win.scale = protocol.StageScale
+				}
+				s.win.fitted, s.win.viewport, s.win.stageWidth = true, *s.cfg.Viewport, s.cfg.StageWidth
+				s.state.Fitted = true
+				s.state.Clamped = nil
+				if clamped && applied.Width > w {
+					s.state.Clamped = &protocol.Clamped{MinW: applied.Width, Scale: w / applied.Width}
+				}
+				s.setDisplayLocked(s.display, s.state.Displays)
+				s.mu.Unlock()
+			}
+		}
+	}
+}
+
 // onADisplayLocked: the window's centre lies on one of the Mac's own displays (the Stage does not count).
 func (s *Session) onADisplayLocked(w protocol.WindowInfo) bool {
 	cx, cy := w.X+w.Width/2, w.Y+w.Height/2

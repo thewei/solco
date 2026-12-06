@@ -64,8 +64,11 @@ type Config struct {
 	FPS       int    // 0 = tier default (30), 30 or 60
 	DisplayID string // "" = the main display
 	// Idle starts the session without capturing: the phone chooses a window or display first.
-	Idle     bool
-	Capturer platform.Capturer
+	Idle       bool
+	WindowID   string
+	Viewport   *protocol.Viewport
+	StageWidth float64
+	Capturer   platform.Capturer
 	// OnEnd is called once, after teardown, with the reason.
 	OnEnd func(reason protocol.ErrorCode)
 	// UnlockSecret yields the saved Mac login password (ok=false when none is saved); it is called only to type it.
@@ -280,13 +283,19 @@ func (s *Session) Prepare(ctx context.Context) (protocol.SessionState, error) {
 	}
 	can := s.unlockAvailable()
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.state.CanUnlock = can
 	s.setDisplayLocked(d, displays)
-	if s.cfg.Idle {
+	if s.cfg.Idle && s.cfg.WindowID == "" {
 		s.state.Target = protocol.TargetNone
 	}
-	return s.state, nil
+	s.mu.Unlock()
+	if s.cfg.WindowID != "" {
+		s.prepareInitialWindow(ctx)
+	}
+	s.mu.Lock()
+	state := s.state
+	s.mu.Unlock()
+	return state, nil
 }
 
 // Attach binds the phone link (after the answer exists) and starts the session's loops.

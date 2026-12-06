@@ -39,6 +39,11 @@ type Offer struct {
 	// Idle opens the session without capturing anything: the phone picks a window or display next
 	// (target.select), so no part of the desktop is captured before it has chosen.
 	Idle bool `json:"idle,omitempty"`
+	// Optional initial window target + phone viewport/stageWidth so window-mode reconnects and direct opens
+	// fit and start capturing in one step without an intermediate un-fitted capture restart.
+	WindowID   string    `json:"windowId,omitempty"`
+	Viewport   *Viewport `json:"viewport,omitempty"`
+	StageWidth float64   `json:"stageWidth,omitempty"`
 }
 
 // Answer is the reply to an accepted Offer.

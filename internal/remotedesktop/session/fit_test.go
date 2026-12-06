@@ -598,3 +598,49 @@ func TestAFitKeepsTheNativePictureSoARotationRestartsTheCaptureOnce(t *testing.T
 		t.Fatalf("a repeated native ask restarted the capture: %d starts", got-before)
 	}
 }
+
+func TestOfferMergedWindowAndViewportStartsFittedInOneStep(t *testing.T) {
+	wc := &winCap{fakeCap: newFakeCap(), windows: []protocol.WindowInfo{
+		{ID: "w1", App: "Code", Title: "main.go", X: 100, Y: 100, Width: 1400, Height: 900, OnScreen: true},
+	}}
+	fc := &fitCap{winCap: wc}
+	vp := &protocol.Viewport{W: 390, H: 844, Scale: 3}
+	s := New(Config{
+		ID: "s-offer-fit", Mode: protocol.ModeFullControl, Tier: protocol.TierStandard,
+		Idle: true, WindowID: "w1", Viewport: vp, StageWidth: 600,
+		Stage: func() bool { return true }, Capturer: fc,
+	})
+	st, err := s.Prepare(context.Background())
+	if err != nil {
+		t.Fatalf("Prepare: %v", err)
+	}
+	if st.Target != protocol.TargetWindow || st.Window == nil || st.Window.ID != "w1" {
+		t.Fatalf("expected fitted window target w1, got %+v", st)
+	}
+	if !st.Fitted {
+		t.Fatalf("expected Fitted=true after Prepare with WindowID+Viewport")
+	}
+	if got := len(fc.fitted()); got != 1 {
+		t.Fatalf("expected 1 FitWindow call during Prepare, got %d", got)
+	}
+	s.Close(protocol.CodeSessionEnded)
+}
+
+func TestOfferMergedMissingWindowFallsBackToIdle(t *testing.T) {
+	wc := &winCap{fakeCap: newFakeCap(), windows: []protocol.WindowInfo{
+		{ID: "w1", App: "Code", Title: "main.go", X: 100, Y: 100, Width: 1400, Height: 900, OnScreen: true},
+	}}
+	fc := &fitCap{winCap: wc}
+	s := New(Config{
+		ID: "s-offer-missing", Mode: protocol.ModeFullControl, Tier: protocol.TierStandard,
+		Idle: true, WindowID: "gone-window", Capturer: fc,
+	})
+	st, err := s.Prepare(context.Background())
+	if err != nil {
+		t.Fatalf("Prepare: %v", err)
+	}
+	if st.Target != protocol.TargetNone {
+		t.Fatalf("expected TargetNone fallback when initial WindowID is missing, got %q", st.Target)
+	}
+	s.Close(protocol.CodeSessionEnded)
+}

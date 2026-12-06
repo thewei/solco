@@ -235,6 +235,9 @@ func (s *Service) Open(ctx context.Context, device protocol.DeviceInfo, offer pr
 	if !protocol.ValidFPS(offer.FPS) {
 		return protocol.Answer{}, protocol.Errf(protocol.CodeBadRequest, "fps")
 	}
+	if offer.Viewport != nil && !offer.Viewport.Valid() {
+		return protocol.Answer{}, protocol.Errf(protocol.CodeBadRequest, "viewport")
+	}
 
 	// The phone that already holds the session asks again (its link died on a network change before the
 	// Mac noticed): the old session is released so the new one starts at once instead of answering busy.
@@ -313,7 +316,8 @@ func (s *Service) Open(ctx context.Context, device protocol.DeviceInfo, offer pr
 	id := newID()
 	var sess *session.Session
 	sess = session.New(session.Config{
-		ID: id, Device: device, Mode: mode, Tier: tier, FPS: offer.FPS, DisplayID: offer.DisplayID, Idle: offer.Idle, Capturer: capr, Log: s.log,
+		ID: id, Device: device, Mode: mode, Tier: tier, FPS: offer.FPS, DisplayID: offer.DisplayID, Idle: offer.Idle,
+		WindowID: offer.WindowID, Viewport: offer.Viewport, StageWidth: offer.StageWidth, Capturer: capr, Log: s.log,
 		UnlockSecret: s.cfg.UnlockSecret, AutoUnlock: s.cfg.AutoUnlock,
 		RestoreLater: s.restoreLater, ClaimPending: s.claimPending, Stage: s.stageEnabled, PrewarmStage: s.stagePrewarmed, TextSteps: s.cfg.TextSteps,
 		OnTransfer: s.cfg.OnTransfer,
