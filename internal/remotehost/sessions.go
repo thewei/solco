@@ -19,7 +19,7 @@ import (
 
 const (
 	sessionsDefaultLimit = 50
-	sessionsMaxLimit     = 100
+	sessionsMaxLimit     = 300
 	sessionsMaxQuery     = 100
 )
 
