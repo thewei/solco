@@ -255,17 +255,18 @@ func detectTUIComposerRows(screen string, provider history.AgentID) int {
 	if lastNonEmpty < 0 {
 		return defaultTUIComposerRows(provider)
 	}
-	// Preserve at most 1 trailing blank padding row beneath the TUI footer.
+	// Preserve trailing blank padding rows beneath the TUI footer (up to 2).
+	trailingBlanks := len(rawLines) - 1 - lastNonEmpty
 	bottomIdx := lastNonEmpty
-	if len(rawLines)-1-lastNonEmpty == 1 {
+	if trailingBlanks > 0 && trailingBlanks <= 2 {
 		bottomIdx = len(rawLines) - 1
 	}
 
-	// Scan upward up to 7 rows from lastNonEmpty looking for the prompt glyph
+	// Scan upward up to 9 rows from lastNonEmpty looking for the prompt glyph
 	// and the top horizontal border that frames the bottom composer box.
 	// Stop at the first border immediately above the prompt line so horizontal
 	// rules inside the Agent's main output are never swallowed.
-	scanStart := max(0, lastNonEmpty-7)
+	scanStart := max(0, lastNonEmpty-9)
 	topBorderIdx := -1
 	promptIdx := -1
 	for i := lastNonEmpty; i >= scanStart; i-- {
@@ -284,6 +285,13 @@ func detectTUIComposerRows(screen string, provider history.AgentID) int {
 	switch {
 	case topBorderIdx >= 0:
 		rows = bottomIdx - topBorderIdx + 1
+		// libghostty's Terminal.Text() uses trim=true, which strips the
+		// trailing blank row Grok Build 2.x leaves below its `[unified]`
+		// hint footer. Add 1 row back when no trailing blank survived so the
+		// top border of Grok's rounded input box never pokes above our dock.
+		if provider == history.AgentGrok && trailingBlanks == 0 {
+			rows++
+		}
 	case promptIdx >= 0:
 		// No top border, just a prompt row (plus 1 row cushion above).
 		rows = bottomIdx - promptIdx + 2
@@ -294,8 +302,8 @@ func detectTUIComposerRows(screen string, provider history.AgentID) int {
 	if rows < 3 {
 		return 3
 	}
-	if rows > 8 {
-		return 8
+	if rows > 10 {
+		return 10
 	}
 	return rows
 }
@@ -427,21 +435,29 @@ func (s *Shell) renderTUIComposerOverlay(c *ui.Context, surface *terminalSurface
 // renderTUIComposerHeaderButton renders the TUI rich composer toggle icon
 // inside the Agent pane card's title header with clear active/inactive state.
 func (s *Shell) renderTUIComposerHeaderButton(c *ui.Context, k *gorexColors, surface *terminalSurface, show bool) {
-	if surface.takenOver || surface.heldElsewhere || surface.disconnected {
-		return
+	s.renderTUIComposerHeaderButtonSized(c, k, surface, show, gorexPaneBtn, gorexPaneGlyph)
+}
+
+func (s *Shell) hasTUIComposerHeaderButton(surface *terminalSurface, show bool) bool {
+	if surface == nil || surface.takenOver || surface.heldElsewhere || surface.disconnected {
+		return false
 	}
 	if s.paneAgent(surface.paneID) == nil {
+		return false
+	}
+	return show || s.tuiComposerOpenFor(surface.paneID)
+}
+
+func (s *Shell) renderTUIComposerHeaderButtonSized(c *ui.Context, k *gorexColors, surface *terminalSurface, show bool, btnSize, glyphSize float32) {
+	if !s.hasTUIComposerHeaderButton(surface, show) {
 		return
 	}
 	open := s.tuiComposerOpenFor(surface.paneID)
-	if !show && !open {
-		return
-	}
 	tip := "Show rich composer"
 	if open {
 		tip = "Hide rich composer"
 	}
-	btn := gorexIconButton(c.Key("tui-composer-hdr:"+surface.paneID), k, iconEdit, tip, tip, open, gorexPaneBtn, gorexPaneGlyph)
+	btn := gorexIconButton(c.Key("tui-composer-hdr:"+surface.paneID), k, iconEdit, tip, tip, open, btnSize, glyphSize)
 	if btn.Clicked() {
 		s.toggleTUIComposer(surface.paneID)
 	}
@@ -464,6 +480,9 @@ func detectTUIMode(screen string, provider history.AgentID) (mode string, sandbo
 	if strings.TrimSpace(screen) == "" {
 		return "", false
 	}
+	if provider == history.AgentGrok {
+		return grokTUIMode(screen), false
+	}
 	rawLines := strings.Split(strings.ReplaceAll(screen, "\r\n", "\n"), "\n")
 	var tail []string
 	for i := len(rawLines) - 1; i >= 0 && len(tail) < 3; i-- {
@@ -471,9 +490,6 @@ func detectTUIMode(screen string, provider history.AgentID) (mode string, sandbo
 		if line != "" {
 			tail = append(tail, strings.ToLower(line))
 		}
-	}
-	if provider == history.AgentGrok {
-		return grokTUIMode(screen), false
 	}
 	joined := strings.Join(tail, " ")
 	sandbox = strings.Contains(joined, "sandbox")

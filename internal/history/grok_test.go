@@ -206,3 +206,38 @@ func TestGrokLiveMatchesBatch(t *testing.T) {
 		}
 	}
 }
+
+func TestResolveGrokActiveSessionID(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("GROK_HOME", "")
+	sessionsRoot := grokSessionsRoot(home)
+	for _, id := range []string{"sess-old", "sess-new", "sess-cwd"} {
+		dir := filepath.Join(sessionsRoot, id)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, grokStoreName), []byte("sqlite"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	activeJSON := `[
+		{"session_id":"sess-old","pid":1001,"cwd":"/repo/a","opened_at":"2026-12-06T00:00:00Z"},
+		{"session_id":"sess-new","pid":1001,"cwd":"/repo/a","opened_at":"2026-12-06T00:05:00Z"},
+		{"session_id":"sess-cwd","pid":2002,"cwd":"/repo/b","opened_at":"2026-12-06T00:10:00Z"}
+	]`
+	if err := os.WriteFile(filepath.Join(grokHome(home), "active_sessions.json"), []byte(activeJSON), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Exact PID match picks the newest session opened by that PID.
+	if got := ResolveGrokActiveSessionID(home, []int{1001}, "/repo/a"); got != "sess-new" {
+		t.Fatalf("PID match = %q, want sess-new", got)
+	}
+	// Unambiguous CWD fallback works before foreground PIDs are populated.
+	if got := ResolveGrokActiveSessionID(home, nil, "/repo/b"); got != "sess-cwd" {
+		t.Fatalf("CWD fallback = %q, want sess-cwd", got)
+	}
+	// Unknown CWD returns empty.
+	if got := ResolveGrokActiveSessionID(home, nil, "/repo/none"); got != "" {
+		t.Fatalf("unknown CWD = %q, want empty", got)
+	}
+}

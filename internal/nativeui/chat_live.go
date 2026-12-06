@@ -29,18 +29,35 @@ import (
 const liveChatBackstop = 2 * time.Second
 
 // agentSessionIdentity returns the measured provider session identity of one
-// live Agent from the current Herdr projection, failing closed when the
-// agent is gone or its identity does not name a known provider.
+// live Agent from the current Herdr projection, falling back to Grok Build's
+// `~/.grok/active_sessions.json` when Herdr has not populated agent_session
+// for a live Grok pane.
 func (s *Shell) agentSessionIdentity(key agent.AgentKey) (history.AgentID, *herdr.AgentSessionIdentity) {
 	for _, runtimeAgent := range s.projection.Agents {
-		if runtimeAgent.TerminalID != key.TerminalID || runtimeAgent.AgentSession == nil {
+		if runtimeAgent.TerminalID != key.TerminalID {
 			continue
 		}
-		provider, ok := history.ParseAgentID(runtimeAgent.AgentSession.Agent)
-		if !ok {
-			return "", nil
+		if runtimeAgent.AgentSession != nil {
+			provider, ok := history.ParseAgentID(runtimeAgent.AgentSession.Agent)
+			if !ok {
+				return "", nil
+			}
+			return provider, runtimeAgent.AgentSession
 		}
-		return provider, runtimeAgent.AgentSession
+		if agentProvider(&runtimeAgent) == history.AgentGrok {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return "", nil
+			}
+			if sessionID := history.ResolveGrokActiveSessionID(home, s.paneForegroundPID[runtimeAgent.PaneID], runtimeAgent.CWD); sessionID != "" {
+				return history.AgentGrok, &herdr.AgentSessionIdentity{
+					Agent:  string(history.AgentGrok),
+					Kind:   "id",
+					Source: "grok:active_sessions",
+					Value:  sessionID,
+				}
+			}
+		}
 	}
 	return "", nil
 }
@@ -279,18 +296,21 @@ func (s *Shell) wakeLiveTail() {
 // delivery worker revalidates against (0.6 §11.3).
 func (s *Shell) liveFingerprintForPane(paneID string) string {
 	for _, runtimeAgent := range s.projection.Agents {
-		if runtimeAgent.PaneID != paneID || runtimeAgent.AgentSession == nil {
+		if runtimeAgent.PaneID != paneID {
 			continue
 		}
-		provider, ok := history.ParseAgentID(runtimeAgent.AgentSession.Agent)
-		if !ok {
+		provider, identity := s.agentSessionIdentity(agent.AgentKey{
+			InstanceID: s.activeInstance,
+			TerminalID: runtimeAgent.TerminalID,
+		})
+		if provider == "" || identity == nil {
 			return ""
 		}
 		return conversation.SessionIdentity{
 			Provider: string(provider),
-			Kind:     runtimeAgent.AgentSession.Kind,
-			Source:   runtimeAgent.AgentSession.Source,
-			Value:    runtimeAgent.AgentSession.Value,
+			Kind:     identity.Kind,
+			Source:   identity.Source,
+			Value:    identity.Value,
 		}.Fingerprint()
 	}
 	return ""

@@ -472,7 +472,8 @@ type Shell struct {
 	// foreground process group holds nothing beyond its own shell. Herdr's
 	// agent binding outlives the agent process, so this measurement is what
 	// retires a dead binding from the pane-Agent surfaces.
-	paneShellIdle map[string]bool
+	paneShellIdle     map[string]bool
+	paneForegroundPID map[string][]int
 	// previews owns persistent preview window controllers (GWB-007).
 	previews *previewManager
 	// updates manages update discovery and release notes aggregation.

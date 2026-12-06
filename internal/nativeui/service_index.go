@@ -715,6 +715,21 @@ func (s *Shell) scanPaneServices(instance string, panes []herdr.Pane, generation
 
 	busy := computePaneBusy(panes, infos)
 	shellIdle := computeShellIdlePanes(panes, infos)
+	fgPIDs := make(map[string][]int, len(infos))
+	for paneID, info := range infos {
+		if info == nil || len(info.ForegroundProcesses) == 0 {
+			continue
+		}
+		pids := make([]int, 0, len(info.ForegroundProcesses))
+		for _, fg := range info.ForegroundProcesses {
+			if fg.PID > 0 && fg.PID != info.ShellPID {
+				pids = append(pids, fg.PID)
+			}
+		}
+		if len(pids) > 0 {
+			fgPIDs[paneID] = pids
+		}
+	}
 	busyOrigins := s.resolveBusyOrigins(panes, busy)
 
 	var next sidebarServiceIndex
@@ -748,6 +763,7 @@ func (s *Shell) scanPaneServices(instance string, panes []herdr.Pane, generation
 		}
 		s.busyOrigins = busyOrigins
 		s.paneBusyIndex = busy
+		s.paneForegroundPID = fgPIDs
 		s.publishRemoteAgentFacts() // phones list the services beside each agent
 		s.paneShellIdle = shellIdle
 		if livenessChanged {

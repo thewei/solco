@@ -9,6 +9,7 @@
 package history
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -50,4 +51,79 @@ func grokStoreFile(sessionsRoot, sessionID string) (string, bool) {
 // SQLite message graph (read through CursorStoreSource).
 func usesCursorStore(agent AgentID) bool {
 	return agent == AgentCursor || agent == AgentGrok
+}
+
+type grokActiveSessionEntry struct {
+	SessionID string `json:"session_id"`
+	PID       int    `json:"pid"`
+	CWD       string `json:"cwd"`
+	OpenedAt  string `json:"opened_at"`
+}
+
+// ResolveGrokActiveSessionID resolves the active Grok Build session ID from
+// `~/.grok/active_sessions.json` when Herdr has not yet reported agent_session
+// for a live `grok` pane. It prefers an exact foreground PID match (choosing
+// the most recently opened session when one PID switched sessions), falling
+// back to an unambiguous CWD match whose `session.sqlite` exists on disk.
+func ResolveGrokActiveSessionID(home string, fgPIDs []int, cwd string) string {
+	if strings.TrimSpace(home) == "" {
+		return ""
+	}
+	raw, err := os.ReadFile(filepath.Join(grokHome(home), "active_sessions.json"))
+	if err != nil {
+		return ""
+	}
+	var entries []grokActiveSessionEntry
+	if err := json.Unmarshal(raw, &entries); err != nil || len(entries) == 0 {
+		return ""
+	}
+	sessionsRoot := grokSessionsRoot(home)
+
+	if len(fgPIDs) > 0 {
+		pidSet := make(map[int]bool, len(fgPIDs))
+		for _, pid := range fgPIDs {
+			if pid > 0 {
+				pidSet[pid] = true
+			}
+		}
+		var best grokActiveSessionEntry
+		for _, entry := range entries {
+			if !pidSet[entry.PID] {
+				continue
+			}
+			if _, ok := grokStoreFile(sessionsRoot, entry.SessionID); !ok {
+				continue
+			}
+			if best.SessionID == "" || entry.OpenedAt >= best.OpenedAt {
+				best = entry
+			}
+		}
+		if best.SessionID != "" {
+			return best.SessionID
+		}
+	}
+
+	cleanCWD := filepath.Clean(strings.TrimSpace(cwd))
+	if cleanCWD == "" || cleanCWD == "." {
+		return ""
+	}
+	matchedPIDs := make(map[int]bool)
+	var best grokActiveSessionEntry
+	for _, entry := range entries {
+		if filepath.Clean(strings.TrimSpace(entry.CWD)) != cleanCWD {
+			continue
+		}
+		if _, ok := grokStoreFile(sessionsRoot, entry.SessionID); !ok {
+			continue
+		}
+		matchedPIDs[entry.PID] = true
+		if best.SessionID == "" || entry.OpenedAt >= best.OpenedAt {
+			best = entry
+		}
+	}
+	// Only fall back to CWD when unambiguous (at most one Grok process in this CWD).
+	if len(matchedPIDs) == 1 && best.SessionID != "" {
+		return best.SessionID
+	}
+	return ""
 }

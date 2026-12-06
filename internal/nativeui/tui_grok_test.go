@@ -86,9 +86,11 @@ func TestGrokTUIComposerRowsFollowTheBoxBorders(t *testing.T) {
 			t.Errorf("%s: rows = %d, want %d", tc.name, got, tc.want)
 		}
 	}
-	// Footer on the very last row: no cushion row to keep.
-	if got := detectTUIComposerRows(strings.TrimRight(grokScreenIdle, "\n"), history.AgentGrok); got != 5 {
-		t.Errorf("no trailing blank: rows = %d, want 5", got)
+	// Terminal.Text() uses libghostty trim=true which strips Grok's trailing
+	// blank row beneath the [unified] footer: preserve the full 6-row box so
+	// the top border never peeks above the docked composer.
+	if got := detectTUIComposerRows(strings.TrimRight(grokScreenIdle, "\n"), history.AgentGrok); got != 6 {
+		t.Errorf("trimmed trailing blank: rows = %d, want 6", got)
 	}
 	if got := detectTUIComposerRows("", history.AgentGrok); got != grokTUIComposerRows {
 		t.Errorf("empty screen falls back to %d, got %d", grokTUIComposerRows, got)
