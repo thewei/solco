@@ -47,7 +47,16 @@
             {
               "paneId": "w1:p2",
               "terminalId": "term_b",
-              "label": "zsh"
+              "label": "zsh",
+              "background": [
+                {
+                  "kind": "service",
+                  "id": "svc:w1:p2",
+                  "title": "vite",
+                  "detail": ":4173",
+                  "state": "running"
+                }
+              ]
             }
           ]
         }

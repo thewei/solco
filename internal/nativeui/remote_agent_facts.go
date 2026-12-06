@@ -12,7 +12,7 @@ import (
 
 /**
  * [INPUT]: 依赖 workbench 已调和的 Agent 卡片（标题 = 会话标题 → agent name → provider 显示名；LastActive = 客户端观察到的转换 ∪ 会话文件 mtime）、agent.IsGeneratedAgentName
- * [OUTPUT]: remoteAgentFacts、Shell.publishRemoteAgentFacts（UI 线程，卡片调和后发布快照）、Shell.hostAgentFacts（Host goroutine 读快照）
+ * [OUTPUT]: remoteAgentFacts、Shell.publishRemoteAgentFacts（UI 线程，卡片调和后发布快照）、Shell.hostAgentFacts（Host goroutine 读快照）、Shell.remoteService（一个 pane 对外服务的端口；无 Agent 的普通终端也发布成只带 Background 的 fact，手机 Service 视图靠它）
  * [POS]: 手机端侧栏标题与桌面对齐的唯一来源——Host 只转发桌面已算好的标题/最近活动时间，不重新解析会话文件；只覆盖桌面当前显示的 Herdr session，其它 session 由 Host 退回 provider 显示名
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -44,6 +44,18 @@ func (s *Shell) publishRemoteAgentFacts() {
 			LastActive:   card.LastActive,
 			WorkingSince: card.WorkingSince,
 			Background:   s.remoteBackground(card, time.Now()),
+		}
+	}
+	// A pane with no agent still serves what runs in it: the phone's Service list shows these beside the agents' own.
+	for _, pane := range s.projection.Panes {
+		if pane.TerminalID == "" || pane.Agent != "" {
+			continue
+		}
+		if _, isCard := facts[pane.TerminalID]; isCard {
+			continue
+		}
+		if svc, ok := s.remoteService(pane.ID); ok {
+			facts[pane.TerminalID] = remotehost.AgentFact{Background: []remotehost.TreeBackground{svc}}
 		}
 	}
 	s.remoteFacts.mu.Lock()
@@ -82,11 +94,19 @@ func (s *Shell) remoteBackground(card agent.AgentCardModel, now time.Time) []rem
 		}
 		out = append(out, item)
 	}
-	if act, ok := s.serviceIndex.Panes[card.PaneID]; ok && len(act.Ports) > 0 && card.PaneID != "" {
-		name := firstText(act.Proc, "service")
-		out = append(out, remotehost.TreeBackground{Kind: "service", ID: "svc:" + card.PaneID, Title: name, Detail: servicePortsText(act), State: "running"})
+	if svc, ok := s.remoteService(card.PaneID); ok {
+		out = append(out, svc)
 	}
 	return out
+}
+
+// remoteService is the service a pane serves, as the phone lists it; ok is false when nothing listens in the pane.
+func (s *Shell) remoteService(paneID string) (remotehost.TreeBackground, bool) {
+	act, ok := s.serviceIndex.Panes[paneID]
+	if !ok || len(act.Ports) == 0 || paneID == "" {
+		return remotehost.TreeBackground{}, false
+	}
+	return remotehost.TreeBackground{Kind: "service", ID: "svc:" + paneID, Title: firstText(act.Proc, "service"), Detail: servicePortsText(act), State: "running"}, true
 }
 
 func subagentWireState(sub history.Subagent, now time.Time) string {

@@ -109,6 +109,9 @@ func TestGoldenAPIv3(t *testing.T) {
 		return map[string]AgentFact{"term_a": {Title: "Fix the parser", LastActive: time.UnixMilli(1785546001000), WorkingSince: time.UnixMilli(1785545760000), Background: []TreeBackground{
 			{Kind: "subagent", ID: "agent-a1", Title: "Explore", Detail: "Find the lexer entry points", State: "working", UpdatedMs: 1785546000000},
 			{Kind: "service", ID: "svc:w1:p1", Title: "node", Detail: ":3000, :5173", State: "running"},
+		}}, "term_b": {Background: []TreeBackground{
+			// a plain terminal's own service rides on the pane (pane.background), not under an agent
+			{Kind: "service", ID: "svc:w1:p2", Title: "vite", Detail: ":4173", State: "running"},
 		}}}
 	}
 	// the moment this Host first saw the agent terminal (agent.firstSeenMs) is pinned: the real one differs every run

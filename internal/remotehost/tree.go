@@ -14,7 +14,7 @@ import (
 
 /**
  * [INPUT]: 依赖 internal/herdr.Projection
- * [OUTPUT]: 对外提供 Tree/TreeWorkspace/TreeTab/TreePane/TreeAgent 线格式、BuildTree、Tree.hash、Tree.paneForTerminal
+ * [OUTPUT]: 对外提供 Tree/TreeWorkspace/TreeTab/TreePane/TreeAgent 线格式（无 Agent 的 pane 的 service 走 TreePane.Background，Agent pane 的在 Agent.Background）、BuildTree、Tree.hash、Tree.paneForTerminal
  * [POS]: Herdr 投影到 /api/v3/tree 的只读纯函数：全部不透明 ID、保持 Herdr 的顺序、绝不带「聚焦」字段（手机导航是客户端本地的）
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -47,6 +47,9 @@ type TreePane struct {
 	Label      string     `json:"label,omitempty"`
 	CWD        string     `json:"cwd,omitempty"`
 	Agent      *TreeAgent `json:"agent,omitempty"`
+	// Background of a pane with no agent is the service it serves (kind "service"), so the phone can list
+	// a dev server running in a plain terminal; an agent pane keeps its list under Agent.Background.
+	Background []TreeBackground `json:"background,omitempty"`
 }
 
 type TreeAgent struct {
@@ -133,6 +136,8 @@ func buildTree(instance string, p herdr.Projection, facts map[string]AgentFact, 
 						}
 					}
 					tp.Agent.Background = fact.Background
+				} else if fact, ok := facts[pane.TerminalID]; ok {
+					tp.Background = fact.Background
 				}
 				tt.Panes = append(tt.Panes, tp)
 			}

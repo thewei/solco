@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/thewei/solco/internal/agent"
+	"github.com/thewei/solco/internal/herdr"
 	"github.com/thewei/solco/internal/history"
 )
 
@@ -58,5 +59,29 @@ func TestCardServiceHidesWhenTheParentIsFolded(t *testing.T) {
 	s.toggleAgentServiceFold(card)
 	if _, ok := s.cardService(card); ok {
 		t.Fatal("folding the card's service must hide its nested row again")
+	}
+}
+
+// A plain terminal that serves a port is published as a fact of its own (Background only), so the phone's Service list
+// shows it; an idle plain pane and an agent pane (the card carries its service) add no second entry.
+func TestHostFactsCarryAPlainTerminalsService(t *testing.T) {
+	s := NewShell()
+	s.activeInstance = "default"
+	s.projection = herdr.Projection{
+		Panes: []herdr.Pane{
+			{ID: "p1", TerminalID: "term-shell"},
+			{ID: "p2", TerminalID: "term-idle"},
+		},
+	}
+	s.serviceIndex = sidebarServiceIndex{Panes: map[string]paneServiceActivity{"p1": {Proc: "vite", Ports: []uint16{4173}}}}
+	s.publishRemoteAgentFacts()
+
+	facts := s.hostAgentFacts("default")
+	got := facts["term-shell"].Background
+	if len(got) != 1 || got[0].Kind != "service" || got[0].ID != "svc:p1" || got[0].Title != "vite" || got[0].Detail != ":4173" {
+		t.Fatalf("plain terminal background = %+v", got)
+	}
+	if _, ok := facts["term-idle"]; ok {
+		t.Fatal("a pane that serves nothing must have no fact")
 	}
 }
