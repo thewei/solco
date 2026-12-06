@@ -5,6 +5,28 @@ Internal from the release's commits (see `.agents/skills/solco-release`). The
 current release's section is snapshotted into `internal/changelog/snapshot.md`
 at release time and shown in Settings → About.
 
+## v0.15.2 — 2026-12-06
+
+### New
+
+- Sidebar: switch between Agents, Workspace or Terminal, Services and Assistants with tabs; the chosen tab shows its name, the rest shrink to icons
+- Sidebar: closed sessions join the Agents list as one-line rows; click one to read it, hover for Continue and actions (the Sessions page is gone)
+- Sessions: search closed sessions from Command Center, filter by Agent in the Agents sort menu, manage the Trash in Settings → Sessions
+- Settings: Quota moves into Settings → Quota with an Overview | Sources switch
+- Agents: Grok Build support for history, status hooks, Composer, launch and resume, and Chat approvals
+
+### Fixed
+
+- Install: the solco command-line link never overwrites a real file named solco
+
+### Improved
+
+- Sidebar: Agent ports show a bare count, or `:port` when there is one; project and Git facts move into the row's hover tip
+
+### Internal
+
+- Release: DMG verification uses MyGo's real file name
+
 ## v0.15.1 — 2026-12-05
 
 ### New
