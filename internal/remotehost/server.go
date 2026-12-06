@@ -604,6 +604,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST "+apiPrefix+"/pair", s.handlePair)
 	mux.Handle("POST "+apiPrefix+"/connect/enroll", s.auth(s.handleEnroll))
+	mux.Handle("GET "+apiPrefix+"/ping", s.auth(s.handlePing))
 	mux.Handle("GET "+apiPrefix+"/bootstrap", s.auth(s.handleBootstrap))
 	mux.Handle("GET "+apiPrefix+"/tree", s.auth(s.handleTree))
 	mux.Handle("GET "+apiPrefix+"/events", s.auth(s.handleEvents))
@@ -849,6 +850,11 @@ func (s *Server) handlePair(w http.ResponseWriter, r *http.Request) {
 	slog.Info("remote host device paired", "device", dev.ID)
 	writeJSON(w, http.StatusOK, map[string]string{"deviceId": dev.ID, "token": token})
 	s.sweepWindowPeers() // the code is spent: anyone admitted only for the window and not bound goes
+}
+
+// handlePing is a zero-payload authenticated RTT probe for phone telemetry and P2P path verification.
+func (s *Server) handlePing(w http.ResponseWriter, _ *http.Request, _ Device) {
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request, _ Device) {
