@@ -39,8 +39,10 @@ type Settings struct {
 	RequireApproval bool
 	DefaultTier     protocol.Tier
 	// IsolatedStage lets a fitted window go on the Stage (a phone-shaped virtual display of the Mac's own) instead of
-	// being resized on the user's screen. Experimental, off by default (2026-11-15).
+	// being resized on the user's screen.
 	IsolatedStage bool
+	// PrewarmStage warms and keeps the Stage display online for the session so window fit/switching is instant.
+	PrewarmStage bool
 }
 
 // AuthRequest describes a phone asking to connect.
@@ -310,7 +312,7 @@ func (s *Service) Open(ctx context.Context, device protocol.DeviceInfo, offer pr
 	sess = session.New(session.Config{
 		ID: id, Device: device, Mode: mode, Tier: tier, DisplayID: offer.DisplayID, Idle: offer.Idle, Capturer: capr, Log: s.log,
 		UnlockSecret: s.cfg.UnlockSecret, AutoUnlock: s.cfg.AutoUnlock,
-		RestoreLater: s.restoreLater, ClaimPending: s.claimPending, Stage: s.stageEnabled, TextSteps: s.cfg.TextSteps,
+		RestoreLater: s.restoreLater, ClaimPending: s.claimPending, Stage: s.stageEnabled, PrewarmStage: s.stagePrewarmed, TextSteps: s.cfg.TextSteps,
 		OnTransfer: s.cfg.OnTransfer,
 		OnEnd:      func(protocol.ErrorCode) { s.ended(sess) },
 	})
@@ -504,4 +506,11 @@ func (s *Service) stageEnabled() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.settings.IsolatedStage
+}
+
+// stagePrewarmed says whether the Stage should be pre-warmed and kept online during a session.
+func (s *Service) stagePrewarmed() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.settings.IsolatedStage && s.settings.PrewarmStage
 }

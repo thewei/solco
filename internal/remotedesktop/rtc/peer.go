@@ -45,6 +45,9 @@ const (
 	gatherTimeout = 2500 * time.Millisecond
 	// gatherGrace is how long the answer waits for more candidates once a srflx/relay one exists.
 	gatherGrace = 700 * time.Millisecond
+	// gatherHostGrace bounds LAN/Tailscale gathering (no STUN/TURN servers): once a host candidate
+	// lands, wait briefly for sibling interfaces instead of blocking up to gatherTimeout.
+	gatherHostGrace = 150 * time.Millisecond
 	// disconnectGrace is how long a transient ICE "disconnected" may recover before the peer is
 	// declared gone (Wi-Fi roam, a brief stall).
 	disconnectGrace = 8 * time.Second
@@ -261,10 +264,19 @@ func Answer(ctx context.Context, offerSDP string, opts Options) (*Peer, string, 
 	gathered := webrtc.GatheringCompletePromise(pc)
 	// A dead TURN entry must not hold the answer for the whole timeout: once a reflexive or relayed candidate
 	// exists, wait only a short grace for the rest (the phone's own gather does the same).
+	// On LAN/Tailscale (no STUN/TURN configured), finish shortly after the first host candidate arrives.
 	early := make(chan struct{})
 	var earlyOnce sync.Once
+	hostOnly := len(ice) == 0
 	pc.OnICECandidate(func(c *webrtc.ICECandidate) {
-		if c != nil && (c.Typ == webrtc.ICECandidateTypeSrflx || c.Typ == webrtc.ICECandidateTypeRelay) {
+		if c == nil {
+			return
+		}
+		if hostOnly && c.Typ == webrtc.ICECandidateTypeHost {
+			earlyOnce.Do(func() { time.AfterFunc(gatherHostGrace, func() { close(early) }) })
+			return
+		}
+		if c.Typ == webrtc.ICECandidateTypeSrflx || c.Typ == webrtc.ICECandidateTypeRelay {
 			earlyOnce.Do(func() { time.AfterFunc(gatherGrace, func() { close(early) }) })
 		}
 	})

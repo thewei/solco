@@ -135,6 +135,9 @@ type RemoteDesktopSettings struct {
 	// it never moves the user's own screens. `isolated_stage` absent in an older file therefore means on; a person who
 	// turned it off has `false` written, which the pointer keeps.
 	IsolatedStage *bool `json:"isolated_stage,omitempty"`
+	// PrewarmStage warms and keeps the Stage virtual display ready during a session so the first
+	// window fit and window switches do not wait 1-4s for a cold CGVirtualDisplay creation. On by default.
+	PrewarmStage *bool `json:"prewarm_stage,omitempty"`
 	// TextSteps is the size each app's window is given on the phone, in steps of the app's own ⌘+ (bundle id → 0…8):
 	// the last size the person left that app at (2026-11-19, the way Snug's zoom book works). An app that is not in the
 	// map starts at DefaultTextSteps; one the person put back to its own size is kept here as 0. Only apps the helper
@@ -145,6 +148,11 @@ type RemoteDesktopSettings struct {
 // StageIsolated: the IsolatedStage switch, on unless the person turned it off.
 func (r RemoteDesktopSettings) StageIsolated() bool {
 	return r.IsolatedStage == nil || *r.IsolatedStage
+}
+
+// StagePrewarmed: the PrewarmStage switch, on unless the person turned it off (requires IsolatedStage).
+func (r RemoteDesktopSettings) StagePrewarmed() bool {
+	return r.StageIsolated() && (r.PrewarmStage == nil || *r.PrewarmStage)
 }
 
 const (
@@ -634,6 +642,7 @@ func (s Settings) Clone() Settings {
 	out.Remote.Enabled = cloneBoolPtr(s.Remote.Enabled)
 	out.RemoteDesktop.Trusted = slices.Clone(s.RemoteDesktop.Trusted)
 	out.RemoteDesktop.IsolatedStage = cloneBoolPtr(s.RemoteDesktop.IsolatedStage)
+	out.RemoteDesktop.PrewarmStage = cloneBoolPtr(s.RemoteDesktop.PrewarmStage)
 	out.RemoteDesktop.TextSteps = maps.Clone(s.RemoteDesktop.TextSteps)
 	out.Agents.Enabled = maps.Clone(s.Agents.Enabled)
 	out.Notifications.Channels = slices.Clone(s.Notifications.Channels)

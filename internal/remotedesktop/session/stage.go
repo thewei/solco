@@ -86,9 +86,38 @@ func (s *Session) makeStage(ctx context.Context, displays []protocol.DisplayInfo
 	return real, out, nil
 }
 
+// stagePrewarmEnabled reports whether the Stage should be pre-warmed and kept ready for the session.
+func (s *Session) stagePrewarmEnabled() bool {
+	return s.stageOffered() && s.cfg.PrewarmStage != nil && s.cfg.PrewarmStage()
+}
+
+// prewarmStage creates the Stage virtual display asynchronously right after attach so that
+// selecting a window does not block 1-4s waiting for a cold virtual display to come online.
+func (s *Session) prewarmStage() {
+	if !s.stagePrewarmEnabled() || s.stagePinned.Load() {
+		return
+	}
+	api, ok := s.stageDisplayer()
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(s.ctx, 15*time.Second)
+	defer cancel()
+	if _, err := api.EnsureStage(ctx); err != nil {
+		if protocol.CodeOf(err) == protocol.CodeStageUnavailable {
+			s.stageRefused.Store(true)
+		}
+		return
+	}
+	s.stagePinned.Store(true)
+}
+
 // letStageGoUnlessShown: after a change of target, the Stage this session held as a display is let go unless it is
-// still the display being shown (a window is not that, even when the display behind it is the Stage).
+// still the display being shown or PrewarmStage is keeping it warm for the session.
 func (s *Session) letStageGoUnlessShown() {
+	if s.stagePrewarmEnabled() {
+		return
+	}
 	s.mu.Lock()
 	shown := !s.win.active() && s.display.Stage
 	s.mu.Unlock()

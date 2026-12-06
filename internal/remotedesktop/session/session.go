@@ -81,6 +81,8 @@ type Config struct {
 	OnTransfer func(TransferNotice)
 	// Stage reports whether a fit may go on the Stage (the Mac owner's "Isolated stage" setting); nil = never.
 	Stage func() bool
+	// PrewarmStage reports whether the Stage virtual display should be warmed on attach and kept ready for the session.
+	PrewarmStage func() bool
 	// TextSteps is the Mac owner's memory of how large each app's text goes on the phone: a window put on the phone's
 	// screen starts at that size, and what the person leaves an app at there is written back. Optional; nil = nothing
 	// is enlarged by itself and nothing is remembered.
@@ -283,6 +285,7 @@ func (s *Session) Attach(link Link) {
 	s.link = link
 	s.mu.Unlock()
 	go sweepTransfers(s.transferRoot())
+	go s.prewarmStage()
 	s.wg.Add(4)
 	go func() { defer s.wg.Done(); s.screenLoop() }()
 	go func() { defer s.wg.Done(); s.frameLoop() }()
