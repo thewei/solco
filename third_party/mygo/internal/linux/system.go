@@ -1,4 +1,4 @@
-//go:build linux && (amd64 || arm64)
+//go:build linux && !android && (amd64 || arm64)
 
 package linux
 
@@ -123,7 +123,7 @@ func clip() ptr {
 }
 
 func (clipboard) ReadText() string        { return takeStr(gtkClipboardWaitForText(clip())) }
-func (c clipboard) WriteText(text string) { _ = c.WriteData(transfer.TextData(text), nil) }
+func (c clipboard) WriteText(text string) { _ = c.WriteData(transfer.TextData(text), false, nil) }
 
 func (clipboard) ReadHTML() string {
 	sd := gtkClipboardWaitForContents(clip(), gdkAtomIntern(cs("text/html"), false))
@@ -140,7 +140,7 @@ func (clipboard) ReadHTML() string {
 }
 
 func (c clipboard) WriteHTML(markup string) {
-	_ = c.WriteData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.HTML, []byte(markup)), transfer.Bytes(transfer.Text, []byte(markup)))), nil)
+	_ = c.WriteData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.HTML, []byte(markup)), transfer.Bytes(transfer.Text, []byte(markup)))), false, nil)
 }
 
 func (clipboard) ReadImage() []byte {
@@ -158,7 +158,7 @@ func (c clipboard) WriteImage(png []byte) error {
 		return err
 	}
 	defer gObjectUnref(pix)
-	return c.WriteData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, png))), nil)
+	return c.WriteData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, png))), false, nil)
 }
 
 func (clipboard) Clear() { gtkClipboardClear(clip()) }
@@ -181,9 +181,16 @@ func (clipboard) AvailableFormats() []string {
 
 type shell struct{}
 
+// launch opens uri in its default application, with the display's launch
+// context, which gives it startup notification or the activation token that
+// lets it take the focus: GNOME shows an app that has none behind, and
+// tells in a notification that it is ready.
 func launch(uri string) error {
+	loadLaunch()
+	ctx := gdkDisplayGetAppLaunchContext(gdkDisplayGetDefault())
+	defer gObjectUnref(ctx)
 	var gerr ptr
-	if !gAppInfoLaunchDefaultForURI(cs(uri), 0, &gerr) {
+	if !gAppInfoLaunchDefaultForURI(cs(uri), ctx, &gerr) {
 		return gErr(gerr)
 	}
 	return nil
@@ -200,11 +207,32 @@ func (shell) OpenPath(path string) error    { return launch(fileURI(path)) }
 
 func (s shell) ShowItemInFolder(path string) {
 	uri := fileURI(path)
-	uris := gVariantNewArray(gVariantTypeNew(cs("s")), unsafe.Pointer(&[]ptr{gVariantNewString(cs(uri))}[0]), 1)
-	params := tuple(uris, gVariantNewString(cs("")))
+	str := gVariantTypeNew(cs("s"))
+	uris := gVariantNewArray(str, unsafe.Pointer(&[]ptr{gVariantNewString(cs(uri))}[0]), 1)
+	gVariantTypeFree(str) // the array has its own
+	ctx, id := folderStartup()
+	defer gObjectUnref(ctx)
+	params := tuple(uris, gVariantNewString(cs(id)))
 	if _, err := dbusCall("org.freedesktop.FileManager1", "/org/freedesktop/FileManager1", "org.freedesktop.FileManager1", "ShowItems", params, ""); err != nil {
+		if id != "" {
+			gAppLaunchContextLaunchFailed(ctx, cs(id))
+		}
 		_ = s.OpenPath(filepath.Dir(path))
 	}
+}
+
+// folderStartup returns a launch context of the display and the startup ID
+// it gives the application that opens folders, which the file manager takes
+// to show its window in front, as an X11 startup notification or a Wayland
+// activation token; "" where no application opens folders.
+func folderStartup() (ctx ptr, id string) {
+	loadLaunch()
+	ctx = gdkDisplayGetAppLaunchContext(gdkDisplayGetDefault())
+	if info := gAppInfoGetDefaultForType(cs("inode/directory"), false); info != 0 {
+		id = takeStr(gAppLaunchContextGetStartupID(ctx, info, 0))
+		gObjectUnref(info)
+	}
+	return ctx, id
 }
 
 func (shell) TrashItem(path string) error {
@@ -216,6 +244,8 @@ func (shell) TrashItem(path string) error {
 	}
 	return nil
 }
+
+func (shell) PreviewItem(string) error { return platform.ErrUnsupported }
 
 func (shell) Beep() { gdkDisplayBeep(gdkDisplayGetDefault()) }
 
@@ -370,9 +400,9 @@ func doubleClick() platform.DoubleClick {
 	return platform.DoubleClick{Time: time.Duration(ms) * time.Millisecond, DX: float64(distance), DY: float64(distance)}
 }
 
-// Preferences reads GTK's animations setting, the accent, contrast and
-// text size the desktop portal gives, as GNOME's and KDE's do, and the
-// seat's pointing devices.
+// Preferences reads GTK's animations setting, the reduced motion, accent,
+// contrast and text size the desktop portal gives, as GNOME's and KDE's
+// do, and the seat's pointing devices.
 func (t theme) Preferences() platform.Preferences {
 	var p platform.Preferences
 	p.Pointer, p.AnyPointer, p.NoHover, p.NoAnyHover = pointingDevices()
@@ -388,6 +418,8 @@ func (t theme) Preferences() platform.Preferences {
 		return p
 	}
 	defer gVariantUnref(all)
+	// KDE's Instant animation speed reaches the portal, not GTK.
+	p.ReduceMotion = p.ReduceMotion || portalReducesMotion(all)
 	// The accent: red, green and blue between 0 and 1, others for none.
 	if v := portalSetting(all, appearanceSettings, "accent-color", "(ddd)"); v != 0 {
 		var rgb [3]float64
@@ -415,6 +447,23 @@ func (t theme) Preferences() platform.Preferences {
 		gVariantUnref(v)
 	}
 	return p
+}
+
+// portalReducesMotion tells whether the settings portalSettings read ask
+// for less motion: the appearance's reduced-motion of 1, or, for portals
+// without it, GNOME's animations turned off.
+func portalReducesMotion(all ptr) bool {
+	if v := portalSetting(all, appearanceSettings, "reduced-motion", "u"); v != 0 {
+		defer gVariantUnref(v)
+		if gVariantGetUint32(v) == 1 {
+			return true
+		}
+	}
+	if v := portalSetting(all, gnomeInterfaceSettings, "enable-animations", "b"); v != 0 {
+		defer gVariantUnref(v)
+		return !gVariantGetBoolean(v)
+	}
+	return false
 }
 
 // GdkInputSource's sources of pointing devices, and GdkSeatCapabilities'
@@ -593,7 +642,9 @@ func dbusCall(name, path, iface, method string, params ptr, replyType string) (p
 	}
 	var rt ptr
 	if replyType != "" {
+		// The call only reads it.
 		rt = gVariantTypeNew(cs(replyType))
+		defer gVariantTypeFree(rt)
 	}
 	var gerr ptr
 	res := gDBusConnectionCallSync(conn, cs(name), cs(path), cs(iface), cs(method), params, rt, 0, 3000, 0, &gerr)
@@ -691,10 +742,7 @@ func (b *Backend) showNotification(n *platform.Notification) error {
 			hints = append(hints, hint)
 		}
 	}
-	hintArray := gVariantNewArray(gVariantTypeNew(cs("{sv}")), nil, 0)
-	if len(hints) > 0 {
-		hintArray = gVariantNewArray(0, unsafe.Pointer(&hints[0]), uintptr(len(hints)))
-	}
+	hintArray := vardict(hints...)
 	body := n.Body
 	if n.Subtitle != "" {
 		body = n.Subtitle + "\n" + body

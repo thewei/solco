@@ -1,6 +1,6 @@
-# Local patch over mygo v0.8.1
+# Local patch over mygo v0.11.1
 
-Five deltas, re-applied by hand after every pin bump. They live outside
+Six deltas (1, 3, 4, 5, 6, 7), re-applied by hand after every pin bump. They live outside
 Solco and stay as small as deletion allows. The numbering keeps its gap:
 the former Delta 2 (a field focuses its input) is gone — upstream #793
 ships the same delegation (`ui/input.go` `Focus` hands the focus to
@@ -136,7 +136,33 @@ dismissal cleanup in `internal/darwin/popover.go`; `trayAnchorWin` field in
 
 ## Upgrade path
 
-Rebased onto v0.8.1 on 2026-11-07 via a three-way merge (ours =
+Rebased onto v0.11.1 on 2026-12-06 via a three-way merge (ours = v0.8.1 +
+deltas, base = pristine v0.8.1, theirs = pristine v0.11.1; the 0.9.x, 0.10 and
+0.11 releases), file by file with `git merge-file`. `popover.go` and the
+`plugins/terminal` files (`terminal.go`, `view.go`) auto-merged; the new files
+`osc7501.go` / `osc7501_test.go` carried over. Conflict resolutions:
+
+- `protocol.go` — additive: ours' `serveBridgeMessage` block stays beside
+  upstream's new `DownloadControl.write`; both are kept.
+- `internal/darwin/window.go` — the window struct keeps ours' `trayAnchorWin`
+  beside upstream's `popoverShown` and the `ignoreMouse`/`inputRegion` group.
+- `internal/darwin/menu.go` — the tray struct keeps ours' `clickScreen`/
+  `clickAnchor` beside upstream's `mono`; the tray teardown resets ours' two
+  fields before upstream's new autosave-position write-back.
+- `packages/bridge/src/bridge.ts` — upstream's new Android `mygoAndroid` branch
+  stays; the WKWebView branch keeps ours' `viaFetch(handler)` (Delta 5).
+- `internal/bridge/bridge.js` — regenerated with
+  `cd packages/bridge && bun run build` (`internal/windows/keys.js` came out
+  byte-identical to upstream's).
+
+All six deltas were verified present in the merged tree; `GOWORK=off go test`
+of `plugins/terminal`, the root package, `internal/darwin` and `internal/bridge`
+passes (937 tests). `go.mod`'s `require` moved to v0.11.1 and `go mod tidy`
+pulled the new indirect modules.
+
+---
+
+Earlier rebase (v0.8.1): rebased onto v0.8.1 on 2026-11-07 via a three-way merge (ours =
 v0.6.4+delta, base = pristine v0.6.4, theirs = pristine v0.8.1; 421
 upstream commits). Upstream shipped Delta 2 as #793, so the vendored
 copy drops it; upstream's `focusTo` declaration in `ui/element.go`'s

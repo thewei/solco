@@ -2,7 +2,7 @@
 
 # Solco — native macOS workspace for coding agents (Go / MyGo Native UI)
 
-Current implementation: Go 1.27.3 + MyGo Native UI (pinned v0.8.1, patched fork vendored under `third_party/mygo`) + official MyGo Terminal/Ghostty; Herdr remains the runtime authority. The previous Rust/GPUI implementation lives only on `rewrite/mygo`/`main`.
+Current implementation: Go 1.27.3 + MyGo Native UI (pinned v0.11.1, patched fork vendored under `third_party/mygo`) + official MyGo Terminal/Ghostty; Herdr remains the runtime authority. The previous Rust/GPUI implementation lives only on `rewrite/mygo`/`main`.
 
 <directory>
 frontend/ - Chat WebView 页唯一源码（桌面内嵌 dist + 手机单文件快照，见 frontend/CLAUDE.md）

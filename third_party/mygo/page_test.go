@@ -17,7 +17,7 @@ import (
 func TestPreloadAllFrames(t *testing.T) {
 	for _, all := range []bool{false, true} {
 		w := NewWindow(WindowOptions{Hidden: true, URL: "https://example.com/", Page: PageOptions{PreloadScript: "window.sniff = 1", PreloadAllFrames: all}})
-		fw := fb.Windows()[len(fb.Windows())-1]
+		fw := fakeWindow(w)
 		i := slices.IndexFunc(fw.Opts.UserScripts, func(s platform.UserScript) bool { return s.Source == "window.sniff = 1" })
 		if i < 0 || fw.Opts.UserScripts[i].AllFrames != all {
 			t.Errorf("PreloadAllFrames %v: scripts %+v", all, fw.Opts.UserScripts)
@@ -36,7 +36,7 @@ func TestPage(t *testing.T) {
 		PreloadScript: "window.preloaded = true", UserAgent: "agent", UserAgentSuffix: " MyApp/1.2 ", ZoomFactor: 1.5, DevTools: DevToolsEnabled,
 	}})
 	t.Cleanup(w.Destroy)
-	fw := fb.Windows()[len(fb.Windows())-1]
+	fw := fakeWindow(w)
 	p := w.Page()
 	if p == nil || p.Window() != w {
 		t.Fatalf("Page %v", p)
@@ -59,6 +59,13 @@ func TestPage(t *testing.T) {
 	if got := p.ProcessID(); got != 4242 {
 		t.Errorf("ProcessID %d, want 4242", got)
 	}
+	if got := p.GPUProcessID(); got != 0 {
+		t.Errorf("GPUProcessID before the backend knows one: %d", got)
+	}
+	fw.SetGPUProcessID(4343)
+	if got := p.GPUProcessID(); got != 4343 {
+		t.Errorf("GPUProcessID %d, want 4343", got)
+	}
 	if _, err := EvalAs[int]((*Page)(nil), "1"); !errors.Is(err, errNoPage) {
 		t.Errorf("EvalAs of no page: %v", err)
 	}
@@ -66,14 +73,21 @@ func TestPage(t *testing.T) {
 
 func TestPageProcessIDAfterClose(t *testing.T) {
 	w := NewWindow(WindowOptions{Hidden: true, URL: "https://example.com/"})
-	fb.Windows()[len(fb.Windows())-1].SetProcessID(7)
+	fakeWindow(w).SetProcessID(7)
+	fakeWindow(w).SetGPUProcessID(8)
 	p := w.Page()
 	if got := p.ProcessID(); got != 7 {
 		t.Fatalf("ProcessID %d, want 7", got)
 	}
+	if got := p.GPUProcessID(); got != 8 {
+		t.Fatalf("GPUProcessID %d, want 8", got)
+	}
 	w.Destroy()
 	if got := p.ProcessID(); got != 0 {
 		t.Errorf("ProcessID of a closed window's page: %d", got)
+	}
+	if got := p.GPUProcessID(); got != 0 {
+		t.Errorf("GPUProcessID of a closed window's page: %d", got)
 	}
 }
 
@@ -213,7 +227,7 @@ func TestPageBackgroundThrottling(t *testing.T) {
 		off        bool
 	}{{ThrottlingOn, false}, {ThrottlingOff, true}} {
 		w := NewWindow(WindowOptions{Hidden: true, Page: PageOptions{BackgroundThrottling: tt.throttling}})
-		fw := fb.Windows()[len(fb.Windows())-1]
+		fw := fakeWindow(w)
 		if got := fw.Opts.NoBackgroundThrottling; got != tt.off {
 			t.Errorf("window with throttling %d: NoBackgroundThrottling %v, want %v", tt.throttling, got, tt.off)
 		}
@@ -239,7 +253,7 @@ func TestPageAutoplay(t *testing.T) {
 		allow    bool
 	}{{AutoplayUserGesture, false}, {AutoplayAllow, true}} {
 		w := NewWindow(WindowOptions{Hidden: true, Page: PageOptions{Autoplay: tt.autoplay}})
-		fw := fb.Windows()[len(fb.Windows())-1]
+		fw := fakeWindow(w)
 		if got := fw.Opts.Autoplay; got != tt.allow {
 			t.Errorf("window with autoplay %d: Autoplay %v, want %v", tt.autoplay, got, tt.allow)
 		}

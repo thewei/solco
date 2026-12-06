@@ -34,7 +34,7 @@ git diff --cached --check
 ```
 
 - `bash .agents/skills/solco-development/scripts/gate.sh` runs exactly the checks your changed paths call for (Go vet/test, the nested plugin module, frontend typecheck, phone-side drift checks, shell tests) as parallel lanes and prints one table; `--list` previews it, `--build` adds `mygo build` plus the CI bundle checks. `scripts/sandbox.sh up <slug>` brings up an isolated second Solco for real-app verification (see `references/sandbox.md`).
-- `go.mod` pins Go 1.27.3 and MyGo v0.8.1 (checked elements: constructors return `ui.Element` values, persistent identity lives in `ui.Handle`); use `GOTOOLCHAIN=auto` so the repository pin does not require changing the user's global Go installation.
+- `go.mod` pins Go 1.27.3 and MyGo v0.11.1 (checked elements: constructors return `ui.Element` values, persistent identity lives in `ui.Handle`); use `GOTOOLCHAIN=auto` so the repository pin does not require changing the user's global Go installation.
 - `go.mod` carries a temporary, user-approved `replace github.com/egoist/mygo => ./third_party/mygo`: do not remove it or add a second framework source. Before touching `go.mod` or `third_party/`, read `third_party/mygo/LOCAL-PATCH.md` (the five vendored deltas, and when the replace may go).
 - Upstream v0.5.x additions stay unadopted until a task takes them: the Flyout API backs the quick panel (tray + header Agent popover), while `ui.WebView` (official Native-UI-embeddable WebView) does not by itself unfreeze the WebView presentation freeze — that needs an explicit product decision.- `GOTOOLCHAIN=auto go tool mygo vet .` (ordinary vet + type-aware element/Context checks) belongs in the check set beside `go test`.
 

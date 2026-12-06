@@ -191,20 +191,21 @@ func TestTooltipKeycapsAreChips(t *testing.T) {
 	}
 }
 
-// TestDisabledAnchorShowsNoTooltip keeps MyGo's rule through tipped: an
-// element that is disabled shows no tip, as with Element.Tooltip.
-func TestDisabledAnchorShowsNoTooltip(t *testing.T) {
+// TestDisabledAnchorShowsItsTooltip keeps MyGo's rule through tipped: since
+// v0.11 a disabled element shows its tip under the pointer, to tell why it is
+// disabled (as AppKit's and GTK's do), while it takes no click and no focus.
+func TestDisabledAnchorShowsItsTooltip(t *testing.T) {
 	tt := ui.NewTester(func(c *ui.Context) {
 		anchor := ui.ButtonBase(c).Absolute().Left(200).Top(200).Size(60, 28).Label("off").Disabled(true)
-		tipped(c, anchor, "Never shown")
+		tipped(c, anchor, "Shown anyway")
 	}, 600, 400)
 	settleFrames(tt, 2)
 	tt.Move(230, 214)
 	tt.Frame()
 	tt.Advance(700 * time.Millisecond)
 	tt.Frame()
-	if tt.HasText("Never shown") {
-		t.Fatalf("a disabled anchor shows its tooltip")
+	if !tt.HasText("Shown anyway") {
+		t.Fatalf("a disabled anchor shows no tooltip; texts %q", tt.Texts())
 	}
 }
 
